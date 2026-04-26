@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { buildApiRouter } from './routes.ts';
+import { handleOtlp } from './otlp-handler.ts';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -38,6 +39,17 @@ export async function startServer(opts: StartServerOpts): Promise<ServerHandle> 
     const url = req.url ?? '/';
     const method = req.method ?? 'GET';
     const path = url.split('?')[0] ?? '/';
+
+    if (method === 'POST' && (path === '/v1/logs' || path === '/v1/metrics')) {
+      const kind = path === '/v1/logs' ? 'logs' : 'metrics';
+      try {
+        await handleOtlp(opts.db, kind, req, res);
+      } catch (err) {
+        console.error('[otlp] handler error:', err);
+        respondJson(res, 200, { accepted: 0, deadlettered: 1, rejected_reason: 'internal_error' });
+      }
+      return;
+    }
 
     if (path.startsWith('/api/')) {
       const match = router.match(method, path);
