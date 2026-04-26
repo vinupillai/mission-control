@@ -134,15 +134,27 @@ export function eventsBySession(db: DatabaseSync, sessionId: string): Normalized
     tokens_input: number | null; tokens_output: number | null;
     tokens_cached: number | null; tokens_reasoning: number | null; raw_json: string;
   }>;
-  return rows.map((r) => ({
-    sessionId: r.session_id, runtime: r.runtime, kind: r.kind, ts: r.ts,
-    model: r.model ?? undefined, text: r.text ?? undefined,
-    tokens: (r.tokens_input ?? r.tokens_output ?? r.tokens_cached ?? r.tokens_reasoning) != null ? {
-      input: r.tokens_input ?? undefined, output: r.tokens_output ?? undefined,
-      cached: r.tokens_cached ?? undefined, reasoning: r.tokens_reasoning ?? undefined,
-    } : undefined,
-    raw: JSON.parse(r.raw_json),
-  }));
+  return rows.map((r) => {
+    const ev: NormalizedEvent = {
+      sessionId: r.session_id,
+      runtime: r.runtime,
+      kind: r.kind,
+      ts: r.ts,
+      raw: JSON.parse(r.raw_json),
+    };
+    if (r.model !== null) ev.model = r.model;
+    if (r.text !== null) ev.text = r.text;
+    const anyToken = r.tokens_input ?? r.tokens_output ?? r.tokens_cached ?? r.tokens_reasoning;
+    if (anyToken != null) {
+      const tokens: NonNullable<NormalizedEvent['tokens']> = {};
+      if (r.tokens_input !== null) tokens.input = r.tokens_input;
+      if (r.tokens_output !== null) tokens.output = r.tokens_output;
+      if (r.tokens_cached !== null) tokens.cached = r.tokens_cached;
+      if (r.tokens_reasoning !== null) tokens.reasoning = r.tokens_reasoning;
+      ev.tokens = tokens;
+    }
+    return ev;
+  });
 }
 
 export function toolCallsBySession(db: DatabaseSync, sessionId: string): ToolCall[] {

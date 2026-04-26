@@ -6,7 +6,10 @@
     "outDir": "dist/server",
     "rootDir": "src/server",
     "lib": ["ES2022"],
-    "types": ["node"]
+    "types": ["node"],
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true
   },
   "include": ["src/server/**/*.ts"]
 }
