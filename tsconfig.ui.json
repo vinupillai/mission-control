@@ -5,5 +5,6 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src/ui/**/*.ts", "src/ui/**/*.tsx"]
+  "include": ["src/ui/**/*.ts", "src/ui/**/*.tsx"],
+  "exclude": ["node_modules", "dist"]
 }

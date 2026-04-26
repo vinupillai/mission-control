@@ -15,5 +15,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
-  }
+  },
+  "exclude": ["node_modules", "dist", "src/ui"]
 }
