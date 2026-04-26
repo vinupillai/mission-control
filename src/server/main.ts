@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 import { openDatabase } from './db/connection.ts';
+import { refreshCostLedger } from './db/cost-ledger.ts';
 import { runMigrations } from './db/schema.ts';
 import { startServer } from './http/server.ts';
 import { syncClaudeOnce } from './sync/runner.ts';
@@ -12,6 +13,7 @@ import { startSyncLoop } from './sync/scheduler.ts';
 const PORT = Number(process.env.MC_PORT ?? 8765);
 const HOST = process.env.MC_HOST ?? '127.0.0.1';
 const SYNC_INTERVAL_MS = Number(process.env.MC_SYNC_INTERVAL_MS ?? 120_000);
+const COST_LEDGER_INTERVAL_MS = Number(process.env.MC_COST_LEDGER_INTERVAL_MS ?? 600_000); // 10 min
 const DB_PATH = process.env.MC_DB_PATH ?? join(homedir(), '.mission-control', 'db.sqlite');
 const CLAUDE_ROOT = process.env.MC_CLAUDE_ROOT ?? join(homedir(), '.claude');
 
@@ -39,8 +41,16 @@ async function bootstrap(): Promise<void> {
     }
   }, SYNC_INTERVAL_MS);
 
+  const stopCostLedger = startSyncLoop(async () => {
+    const result = refreshCostLedger(db);
+    if (result.rowsUpserted > 0) {
+      console.log(`[cost-ledger] refreshed ${result.rowsUpserted} rows`);
+    }
+  }, COST_LEDGER_INTERVAL_MS);
+
   const shutdown = async (): Promise<void> => {
     stopLoop();
+    stopCostLedger();
     await handle.close();
     db.close();
     process.exit(0);
