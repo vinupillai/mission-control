@@ -4,14 +4,17 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.5.0" },
+  "comments": {
+    "supplyChain": "Backend (src/server) has zero third-party runtime deps — it uses only Node 22 stdlib (node:http, node:sqlite, node:test). The browser bundle uses React, react-query, lucide-react, but it is pre-built on a connected dev machine and committed to dist/ui/. The office install never runs `npm install` and never executes any third-party JS at runtime. devDependencies therefore covers BOTH browser-bundle libs (React et al.) AND build tools (Vite, TypeScript, Tailwind, etc.); there is no top-level `dependencies` block by design."
+  },
   "scripts": {
-    "dev:server": "node --watch --experimental-strip-types src/server/main.ts",
+    "dev:server": "node --watch --disable-warning=ExperimentalWarning --experimental-strip-types src/server/main.ts",
     "dev:ui": "vite",
     "build:server": "tsc -p tsconfig.server.json",
     "build:ui": "vite build",
     "build": "npm run build:server && npm run build:ui",
     "start": "node dist/server/main.js",
-    "test": "node --test --experimental-strip-types tests/server/**/*.test.ts",
+    "test": "node --test --disable-warning=ExperimentalWarning --experimental-strip-types tests/server/",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
