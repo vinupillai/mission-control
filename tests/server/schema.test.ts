@@ -12,7 +12,7 @@ function tempDb() {
   return { db, dir, cleanup: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
-test('runMigrations creates all four core tables', () => {
+test('runMigrations creates the five Phase 0 core tables', () => {
   const { db, cleanup } = tempDb();
   try {
     runMigrations(db);
