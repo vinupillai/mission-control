@@ -70,3 +70,24 @@ test('GET /api/sessions/:id returns 404 marker for unknown id', () => {
     cleanup();
   }
 });
+
+test('GET /api/doctor returns deadletter count and last-refresh info', () => {
+  const { db, cleanup } = setupDb();
+  try {
+    // Insert a deadletter row
+    db.prepare(
+      `INSERT INTO events_deadletter (source, runtime_namespace, reason, payload_json)
+       VALUES ('otlp_logs', 'unknown', 'no_matching_adapter', '{}')`
+    ).run();
+
+    const router = buildApiRouter(db);
+    const m = router.match('GET', '/api/doctor');
+    assert.ok(m);
+    const body = m!.handler(m!.params) as { deadletterCount: number; deadletterRecent: any[]; costLedgerLastRefresh: string | null };
+    assert.equal(body.deadletterCount, 1);
+    assert.equal(body.deadletterRecent.length, 1);
+    assert.equal(body.deadletterRecent[0].reason, 'no_matching_adapter');
+  } finally {
+    cleanup();
+  }
+});
