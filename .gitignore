@@ -3,3 +3,19 @@ node_modules/
 *.log
 .env
 .env.local
+build-your-own-dashboard-prompt.md
+
+# Local archive of pre-v2 build (kept on disk, never committed)
+archive/
+
+# Vite build output for the v2 React app
+ui/dist/
+ui/node_modules/
+
+# Local-only design + planning + journals (kept on disk, never committed)
+specs/
+docs/
+dna/
+
+# Git worktrees for isolated implementation work
+.worktrees/
