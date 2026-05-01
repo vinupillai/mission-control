@@ -2,7 +2,6 @@
 """Charter hub — YAML loader + leverage-scoring + state aggregation."""
 from __future__ import annotations
 
-import json
 import os
 import yaml
 from pathlib import Path
@@ -12,7 +11,6 @@ from datetime import datetime, timedelta
 
 CHARTER_YAML = Path("docs/harness engineering/harness-doctrine-map.yml")
 HOME = Path(os.path.expanduser("~"))
-CLAUDE_HOME = HOME / ".claude"
 
 
 def load_doctrine_map() -> list[dict[str, Any]]:
@@ -23,7 +21,7 @@ def load_doctrine_map() -> list[dict[str, Any]]:
     return data.get("primitives", [])
 
 
-def is_deployed(primitive: dict) -> bool:
+def is_deployed(primitive: dict[str, Any]) -> bool:
     """Scan ~/.claude/ for the install path matching this primitive."""
     payload = primitive.get("action", {}).get("payload_template", {})
     raw_path = payload.get("path")
@@ -33,22 +31,29 @@ def is_deployed(primitive: dict) -> bool:
     return expanded.exists()
 
 
-def pain_count(primitive: dict, conn: sqlite3.Connection, days: int = 7) -> int:
-    """Count detected pattern fires in the last N days for this primitive."""
+def pain_count(primitive: dict[str, Any], conn: sqlite3.Connection, days: int = 7) -> int:
+    """Count detected pattern fires in the last N days for this primitive.
+
+    Patterns is YAML-controlled — placeholders are static `?`s, values bound.
+    Returns 0 when detected_patterns table doesn't exist yet (pre-Phase-3 deploys).
+    """
     patterns = primitive.get("patterns") or []
     if not patterns:
         return 0
     placeholders = ",".join("?" for _ in patterns)
     since = (datetime.now() - timedelta(days=days)).isoformat()
-    row = conn.execute(
-        f"""
-        SELECT COUNT(*) AS n
-        FROM detected_patterns
-        WHERE pattern_id IN ({placeholders})
-          AND created_at >= ?
-        """,
-        (*patterns, since),
-    ).fetchone()
+    try:
+        row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS n
+            FROM detected_patterns
+            WHERE pattern_id IN ({placeholders})
+              AND created_at >= ?
+            """,
+            (*patterns, since),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return 0
     return row["n"] if row else 0
 
 
@@ -58,8 +63,8 @@ def compute_state(conn: sqlite3.Connection) -> dict[str, Any]:
     if not primitives:
         return {"primitives": [], "hero": [], "matrix": _empty_matrix(), "summary": _empty_summary()}
 
-    enriched = []
-    pain_counts = []
+    enriched: list[dict[str, Any]] = []
+    pain_counts: list[int] = []
     for p in primitives:
         deployed = is_deployed(p)
         pain = pain_count(p, conn)
@@ -90,6 +95,9 @@ def compute_state(conn: sqlite3.Connection) -> dict[str, Any]:
     for e in enriched:
         if e["deployed"]:
             e["tier"] = "deployed"
+        elif e["leverage"] <= 0:
+            # Zero-leverage gaps don't deserve a priority bump even when p95 collapses to 0.
+            e["tier"] = "monitor"
         elif e["leverage"] >= p95:
             e["tier"] = "priority"
         elif e["leverage"] >= p75:
@@ -109,7 +117,7 @@ def compute_state(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def _build_matrix(primitives: list[dict]) -> dict[str, Any]:
+def _build_matrix(primitives: list[dict[str, Any]]) -> dict[str, Any]:
     """Group primitives by (component, control_type) and (component, extension_tier)."""
     components = ["agent-loop", "tools", "permissions", "context", "extensibility", "persistence", "sub-agents"]
     control_types = ["guide", "sensor", "action", "audit"]
@@ -121,16 +129,23 @@ def _build_matrix(primitives: list[dict]) -> dict[str, Any]:
         gap_count = sum(1 for m in members if not m["deployed"])
         active_pain = max((m["pain_norm"] for m in members), default=0.0)
         tiers = [m["tier"] for m in members]
-        priority = "priority" if "priority" in tiers else (
-            "candidate" if "candidate" in tiers else (
-                "consider" if "consider" in tiers else "monitor"
-            )
-        )
+        # Cell tier ladder: a fully-deployed cell reads as solved; otherwise pick
+        # the worst (highest-priority) gap tier present.
+        if members and gap_count == 0:
+            cell_tier = "deployed"
+        elif "priority" in tiers:
+            cell_tier = "priority"
+        elif "candidate" in tiers:
+            cell_tier = "candidate"
+        elif "consider" in tiers:
+            cell_tier = "consider"
+        else:
+            cell_tier = "monitor"
         return {
             "deployed": deployed_count,
             "gap": gap_count,
             "active_pain": active_pain,
-            "tier": priority,
+            "tier": cell_tier,
             "primitive_ids": [m["id"] for m in members],
         }
 
@@ -149,7 +164,7 @@ def _build_matrix(primitives: list[dict]) -> dict[str, Any]:
     }
 
 
-def _build_summary(primitives: list[dict], hero: list[dict]) -> dict[str, int]:
+def _build_summary(primitives: list[dict[str, Any]], hero: list[dict[str, Any]]) -> dict[str, int]:
     deployed = sum(1 for p in primitives if p["deployed"])
     total = len(primitives)
     active_pain_cells = sum(1 for p in primitives if p["pain_norm"] > 0.1)

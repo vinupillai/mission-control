@@ -1099,7 +1099,7 @@ export type CharterMatrixCell = {
   deployed: number;
   gap: number;
   active_pain: number;
-  tier: 'priority' | 'candidate' | 'consider' | 'monitor';
+  tier: 'deployed' | 'priority' | 'candidate' | 'consider' | 'monitor';
   primitive_ids: string[];
 };
 
