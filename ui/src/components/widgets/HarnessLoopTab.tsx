@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -26,22 +25,30 @@ import {
 import type { CharterPrimitive } from '@/lib/api';
 
 // ─── Loop graph data — the canonical agent loop ────────────────────────────
+//
+// This is a conceptual diagram of the four loop stages, not a live readout.
+// The pulse on `tool` and the muted warn on `context` are illustrative — they
+// label the *kinds* of states each stage can be in, not measurements. Per-stage
+// live health requires per-step OTEL spans which the API doesn't expose yet.
 
 type LoopNodeKind = 'model' | 'tool' | 'result' | 'context';
-type LoopHealth = 'ok' | 'warn' | 'pulse';
+type LoopRole = 'active' | 'state';
 type LoopNode = SimulationNodeDatum & {
   id: string;
   kind: LoopNodeKind;
   label: string;
-  health: LoopHealth;
+  role: LoopRole;
 };
 type LoopLink = { source: string; target: string };
 
+// Pulse marks the action stage (where time is spent); state marks every other
+// stage. No node carries a live status — the chart's job here is to show the
+// *shape* of the loop, not to flash green/red.
 const LOOP_NODES: LoopNode[] = [
-  { id: 'model',   kind: 'model',   label: 'Model',   health: 'ok' },
-  { id: 'tool',    kind: 'tool',    label: 'Tool',    health: 'pulse' },
-  { id: 'result',  kind: 'result',  label: 'Result',  health: 'ok' },
-  { id: 'context', kind: 'context', label: 'Context', health: 'warn' },
+  { id: 'model',   kind: 'model',   label: 'Model',   role: 'state' },
+  { id: 'tool',    kind: 'tool',    label: 'Tool',    role: 'active' },
+  { id: 'result',  kind: 'result',  label: 'Result',  role: 'state' },
+  { id: 'context', kind: 'context', label: 'Context', role: 'state' },
 ];
 
 const LOOP_LINKS: LoopLink[] = [
@@ -66,7 +73,6 @@ export function HarnessLoopTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'agent-loop'),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
   const sessions = sessionsData?.items ?? [];
 
   // Iteration distribution from tool_count per session in last 30d. Premature-
@@ -113,23 +119,13 @@ export function HarnessLoopTab() {
         </div>
       </div>
 
-      {/* Per-tab hero — top-1 priority gap for this component */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority gaps for this component right now — the loop reads quiet.
-          </CardContent>
-        </Card>
-      )}
-
       {/* Primary viz — d3 force-directed loop topology */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Loop topology</CardTitle>
           <CardDescription className="text-xs">
-            The canonical agent loop · node colour = health · pulse = active node · edges = state transitions
+            The four stages of the canonical agent loop · pulse = action stage · edges = state transitions.
+            Conceptual reference — live per-stage health is in the stat strip below.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -141,10 +137,8 @@ export function HarnessLoopTab() {
           <ChartLegend
             className="mt-3"
             items={[
-              { kind: 'mid',  label: 'healthy' },
-              { kind: 'high', label: 'warn' },
-              { kind: 'now',  label: 'currently active' },
-              { kind: 'peak', label: 'premature-wrap risk' },
+              { kind: 'mid', label: 'state stage' },
+              { kind: 'now', label: 'action stage' },
             ]}
           />
         </CardContent>
@@ -300,7 +294,7 @@ function LoopForceGraph() {
         <Tooltip key={n.id}>
           <TooltipTrigger asChild>
             <g transform={`translate(${n.x ?? 0}, ${n.y ?? 0})`} className="cursor-default">
-              {n.health === 'pulse' && (
+              {n.role === 'active' && (
                 <circle r={32} className="fill-chart-1/15">
                   <animate attributeName="r" from="22" to="36" dur="1.6s" repeatCount="indefinite" />
                   <animate attributeName="opacity" from="0.6" to="0" dur="1.6s" repeatCount="indefinite" />
@@ -310,9 +304,8 @@ function LoopForceGraph() {
                 r={22}
                 className={cn(
                   'stroke-2 transition-colors',
-                  n.health === 'ok'    && 'fill-chart-2/15 stroke-chart-2/60',
-                  n.health === 'warn'  && 'fill-chart-1/15 stroke-chart-1/60',
-                  n.health === 'pulse' && 'fill-chart-1/30 stroke-chart-1',
+                  n.role === 'state'  && 'fill-chart-2/15 stroke-chart-2/60',
+                  n.role === 'active' && 'fill-chart-1/30 stroke-chart-1',
                 )}
               />
               <text

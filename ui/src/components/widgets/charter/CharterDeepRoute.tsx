@@ -9,7 +9,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { ChevronLeft, Copy } from 'lucide-react';
 import { StatBox } from '@/components/widgets/StatBox';
 import { TimelineLineChart } from '@/components/charts/TimelineLineChart';
-import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { useCharterDeepCell } from '@/hooks/useApi';
 import { formatCount, formatPercentRaw } from '@/lib/format';
@@ -19,7 +18,7 @@ import type { CharterPrimitive } from '@/lib/api';
  * URL-shareable canvas for one matrix cell. Five regions:
  *   1. Hero — TimelineLineChart with pain density + install markers + stat strip
  *   2. Doctrine map — investments grouped by axiom / component / improvement
- *   3. Coverage timeline — per-deployed-item firing density (MiniBars)
+ *   3. Post-install firing — per-deployed-item rolled-up totals as horizontal bars
  *   4. Related cells — same row · same column links
  *   5. Action history — recent applies + uninstalls in this cell
  */
@@ -195,31 +194,47 @@ function CoverageTimelineCard({
 }: {
   deployed: { id: string; title: string; pain_post: number }[];
 }) {
+  // The deployed rows from the API only carry a rolled-up `pain_post` total —
+  // not a per-day series. Render the totals as a horizontal bar comparison
+  // instead of fabricating a 14-bar flat distribution per item.
+  const max = Math.max(0, ...deployed.map((d) => d.pain_post)) || 1;
   return (
     <Card className="flex h-full flex-col">
       <CardHeader className="pb-3">
-        <CardTitle className="text-sm">Coverage timeline · 30d</CardTitle>
-        <CardDescription className="text-xs">Per-deployed-item firing density</CardDescription>
+        <CardTitle className="text-sm">Post-install firing · 14d</CardTitle>
+        <CardDescription className="text-xs">
+          Total fires per deployed item since install · per-day series not yet exposed by the API
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex-1">
         {deployed.length === 0 ? (
           <p className="text-[11px] italic text-muted-foreground">Nothing deployed in this cell.</p>
         ) : (
-          <div className="space-y-2">
-            {deployed.map((d) => (
-              <div key={d.id} className="grid grid-cols-[180px_1fr] items-center gap-2">
-                <span className="truncate text-[11px]">{d.title}</span>
-                <MiniBars
-                  height={20}
-                  bars={Array.from({ length: 14 }).map((_, i) => ({
-                    label: `d${i + 1}`,
-                    value: d.pain_post / 14,
-                  }))}
-                />
-              </div>
-            ))}
-            <ChartLegend items={INTENSITY_LEGEND} className="pt-1 text-[9px]" />
-          </div>
+          <ul className="space-y-2">
+            {deployed.map((d) => {
+              const pct = max > 0 ? (d.pain_post / max) * 100 : 0;
+              const tone =
+                d.pain_post === 0 ? 'bg-chart-2'
+                : d.pain_post >= max * 0.66 ? 'bg-chart-5'
+                : d.pain_post >= max * 0.33 ? 'bg-chart-1'
+                : 'bg-chart-2';
+              return (
+                <li key={d.id} className="grid grid-cols-[180px_1fr_60px] items-center gap-2">
+                  <span className="truncate text-[11px]">{d.title}</span>
+                  <div className="relative h-2 overflow-hidden rounded-full bg-muted/40">
+                    <div
+                      className={`h-full rounded-full transition-all ${tone}`}
+                      style={{ width: `${pct}%` }}
+                      aria-hidden
+                    />
+                  </div>
+                  <span className="num text-right text-[11px] tabular-nums text-muted-foreground">
+                    {d.pain_post === 0 ? '—' : formatCount(d.pain_post)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </CardContent>
     </Card>

@@ -143,26 +143,25 @@ export function CellSheet({
                         </div>
                       </div>
                       {d.action_id != null && d.pain_pre + d.pain_post > 0 && (
-                        <div className="mt-2 grid grid-cols-2 gap-2">
-                          <div>
+                        <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
+                          {/* API only carries the rolled-up pre/post totals,
+                              not a per-day distribution — surface the totals
+                              directly with a delta arrow rather than a flat
+                              fabricated 7-bar shape. */}
+                          <div className="rounded border bg-muted/20 px-2 py-1">
                             <p className="text-[9px] uppercase tracking-wider text-muted-foreground">14d pre</p>
-                            <MiniBars
-                              height={16}
-                              bars={Array.from({ length: 7 }).map((_, i) => ({
-                                label: `pre-${i}`,
-                                value: d.pain_pre / 7,
-                              }))}
-                            />
+                            <p className="num font-medium text-foreground">{formatCount(d.pain_pre)} fires</p>
                           </div>
-                          <div>
+                          <div className="rounded border bg-muted/20 px-2 py-1">
                             <p className="text-[9px] uppercase tracking-wider text-muted-foreground">14d post</p>
-                            <MiniBars
-                              height={16}
-                              bars={Array.from({ length: 7 }).map((_, i) => ({
-                                label: `post-${i}`,
-                                value: d.pain_post / 7,
-                              }))}
-                            />
+                            <p className={`num font-medium ${d.pain_post < d.pain_pre ? 'text-chart-2' : d.pain_post > d.pain_pre ? 'text-chart-5' : 'text-foreground'}`}>
+                              {formatCount(d.pain_post)} fires
+                              {d.pain_pre !== d.pain_post && (
+                                <span className="ml-1 text-[9px] text-muted-foreground">
+                                  {d.pain_post < d.pain_pre ? '↓' : '↑'} {formatCount(Math.abs(d.pain_post - d.pain_pre))}
+                                </span>
+                              )}
+                            </p>
                           </div>
                         </div>
                       )}
@@ -170,9 +169,7 @@ export function CellSheet({
                   ))}
                 </ul>
               )}
-              {data.deployed.some((d) => d.action_id != null && d.pain_pre + d.pain_post > 0) && (
-                <ChartLegend items={INTENSITY_LEGEND} className="mt-2 text-[9px]" />
-              )}
+              {/* Per-row pre/post is now a numeric delta — no legend needed. */}
             </div>
 
             <Separator />

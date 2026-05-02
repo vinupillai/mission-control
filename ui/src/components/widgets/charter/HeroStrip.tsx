@@ -2,8 +2,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { MiniBars } from '@/components/charts/MiniBars';
-import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
+import { cn } from '@/lib/utils';
 import { formatCountUnit } from '@/lib/format';
 import type { CharterPrimitive } from '@/lib/api';
 
@@ -40,10 +39,20 @@ function PriorityCard({ primitive, onApply }: { primitive: CharterPrimitive; onA
   const effortLabel = primitive.effort_minutes < 30 ? '<30m'
                     : primitive.effort_minutes <= 60 ? '~1h'
                     : '~half-day';
-  const bars = [0, 0, 0, 0, 0, 0, primitive.pain].map((v, i) => ({
-    label: `d${i + 1}`,
-    value: v,
-  }));
+
+  // Pain intensity from pain_norm (0..1) — chart-2 quiet → chart-1 mid → chart-5 hot.
+  // The charter API only exposes a single roll-up, not a per-day series, so this
+  // surfaces the single value honestly instead of fabricating a 7-bar shape.
+  const intensityClass =
+    primitive.pain_norm >= 0.75 ? 'bg-chart-5'
+    : primitive.pain_norm >= 0.4 ? 'bg-chart-1'
+    : primitive.pain_norm > 0    ? 'bg-chart-2'
+    :                              'bg-muted-foreground/30';
+  const intensityLabel =
+    primitive.pain_norm >= 0.75 ? 'hot'
+    : primitive.pain_norm >= 0.4 ? 'mid'
+    : primitive.pain_norm > 0    ? 'low'
+    :                              'quiet';
 
   return (
     <Card className="flex h-full flex-col">
@@ -52,13 +61,16 @@ function PriorityCard({ primitive, onApply }: { primitive: CharterPrimitive; onA
           {primitive.component} × {primitive.control_type}
         </div>
         <div className="text-sm font-medium leading-tight">{primitive.title}</div>
-        <div className="flex-1">
-          <MiniBars height={32} bars={bars} />
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="num text-[10px] text-muted-foreground">
-              {formatCountUnit(primitive.pain, 'fire')} · this week
-            </p>
-            <ChartLegend items={INTENSITY_LEGEND} className="text-[9px]" />
+        <div className="flex-1 space-y-1.5">
+          <div className="flex items-baseline gap-2">
+            <span className="num text-2xl font-semibold tracking-tight">
+              {primitive.pain}
+            </span>
+            <span className="text-[10px] text-muted-foreground">{formatCountUnit(primitive.pain, 'fire')} · this week</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span aria-hidden className={cn('h-1.5 w-12 rounded-full', intensityClass)} />
+            <span className="text-[10px] text-muted-foreground">{intensityLabel} intensity</span>
           </div>
         </div>
         <div className="flex items-center gap-1.5 text-[10px]">

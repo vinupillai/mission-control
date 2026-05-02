@@ -4,7 +4,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ChartLegend } from '@/components/charts/ChartLegend';
-import { MiniBars } from '@/components/charts/MiniBars';
 import { cn } from '@/lib/utils';
 import { formatCount, formatCountUnit } from '@/lib/format';
 import type { CharterPrimitive } from '@/lib/api';
@@ -195,11 +194,14 @@ function PrimitiveChip({
                     : primitive.effort_minutes <= 60 ? '~1h'
                     : '~half-day';
 
-  // 7-day pseudo bars from current pain count — full per-day series lives in the cell drill.
-  const bars = Array.from({ length: 7 }).map((_, i) => ({
-    label: `d${i + 1}`,
-    value: i === 6 ? primitive.pain : Math.max(0, primitive.pain - (6 - i)),
-  }));
+  // Charter API exposes only a single rolled-up pain count (no per-day series at
+  // this level — that lives in the cell drill). Render the count + an intensity
+  // pill rather than a fabricated trend.
+  const intensityClass =
+    primitive.pain_norm >= 0.75 ? 'bg-chart-5'
+    : primitive.pain_norm >= 0.4 ? 'bg-chart-1'
+    : primitive.pain_norm > 0    ? 'bg-chart-2'
+    :                              'bg-muted-foreground/30';
 
   return (
     <Tooltip>
@@ -232,12 +234,11 @@ function PrimitiveChip({
             {primitive.control_type} · {primitive.extension_tier}
           </div>
 
-          {/* Pain bars (only if pain > 0 OR not deployed yet) */}
+          {/* Pain summary — single rolled-up count + intensity pill (no per-day
+              trend at this level; full series available in the cell drill). */}
           {(primitive.pain > 0 || !primitive.deployed) && (
             <div className="flex items-center gap-2">
-              <div className="flex-1">
-                <MiniBars height={18} bars={bars} />
-              </div>
+              <span aria-hidden className={cn('h-1.5 w-8 rounded-full', intensityClass)} />
               <span className="num text-[10px] text-muted-foreground">
                 {primitive.pain > 0 ? formatCountUnit(primitive.pain, 'fire') : '—'}
               </span>
