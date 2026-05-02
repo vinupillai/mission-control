@@ -8,10 +8,13 @@ import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
 import { useByTool, useHarnessCharter } from '@/hooks/useApi';
 import { formatCount, formatDuration, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive, ToolRow } from '@/lib/api';
 
@@ -20,6 +23,7 @@ type SortDir = 'asc' | 'desc';
 
 export function HarnessToolsTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: byTool, isLoading: loadingTools } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
@@ -30,6 +34,7 @@ export function HarnessToolsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'tools'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
 
   const tools = byTool?.items ?? [];
 
@@ -67,6 +72,69 @@ export function HarnessToolsTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  const toolsInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+    if (tools.length === 0) return out;
+
+    // A — top error rate
+    const ranked = [...tools].sort(
+      (a, b) => (b.errors / Math.max(b.calls, 1)) - (a.errors / Math.max(a.calls, 1)),
+    );
+    const topErr = ranked[0];
+    const topErrRate = topErr.calls > 0 ? topErr.errors / topErr.calls : 0;
+    if (topErrRate > 0.05 && topErr.errors > 1) {
+      const prim =
+        findPrimitiveByPattern(allPrimitives, 'application-legibility')
+        ?? findPrimitiveById(allPrimitives, 'custom-linters-speak-to-agents');
+      out.push({
+        observation: `${topErr.tool_name} has ${formatPercentRaw(topErrRate * 100)} error rate — highest in your fleet (${formatCount(topErr.errors)} of ${formatCount(topErr.calls)} calls).`,
+        recommendation: 'Application-legibility primitives surface tool errors back to the agent so it can self-correct.',
+        severity: 'critical',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // B — token amplifier (calls × avg_ms ratio over second-place)
+    const costRanked = [...tools]
+      .filter((t) => t.avg_ms != null)
+      .sort((a, b) => (b.calls * (b.avg_ms ?? 0)) - (a.calls * (a.avg_ms ?? 0)));
+    if (costRanked.length >= 2) {
+      const top = costRanked[0];
+      const second = costRanked[1];
+      const topCost = top.calls * (top.avg_ms ?? 0);
+      const secondCost = second.calls * (second.avg_ms ?? 0);
+      if (secondCost > 0 && topCost / secondCost > 2) {
+        const ratio = (topCost / secondCost).toFixed(2);
+        const prim = findPrimitiveById(allPrimitives, 'mcp-tool-coverage-scan');
+        out.push({
+          observation: `${top.tool_name} is ${ratio}× the next tool in cost-impact (calls × latency).`,
+          recommendation: 'Audit whether this tool deserves its concentration; consider an MCP coverage scan.',
+          severity: 'warn',
+          ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+          onCta: prim
+            ? () => setApplyTarget(prim)
+            : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        });
+      }
+    }
+
+    // C — dead tools (zero calls in returned window)
+    const dead = tools.filter((t) => t.calls === 0);
+    if (dead.length > 0) {
+      out.push({
+        observation: `${formatCount(dead.length)} tool${dead.length === 1 ? '' : 's'} haven't been called in 30 days.`,
+        recommendation: 'Consider pruning unused tools to reduce context surface.',
+        severity: 'opportunity',
+        ctaLabel: 'Review unused',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'extensibility' } as never }),
+      });
+    }
+    return out;
+  }, [tools, allPrimitives, navigate]);
+
   const onSort = (key: SortKey) => {
     if (key === sortKey) {
       setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -93,6 +161,9 @@ export function HarnessToolsTab() {
         </div>
       </div>
 
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={toolsInsights} loading={loadingTools || loadingCharter} />
+
       {/* Primary viz — sortable tools table */}
       <Card>
         <CardHeader className="pb-3">
@@ -116,6 +187,12 @@ export function HarnessToolsTab() {
               sortKey={sortKey}
               sortDir={sortDir}
               onSort={onSort}
+              onRowClick={(toolName) =>
+                navigate({
+                  to: '/harness',
+                  search: { tab: 'charter', tool: toolName } as never,
+                })
+              }
             />
           )}
           <Takeaway>{takeawayLine}</Takeaway>
@@ -183,13 +260,14 @@ export function HarnessToolsTab() {
 // ─── Sortable tools table ──────────────────────────────────────────────────
 
 function ToolsTable({
-  rows, maxCalls, sortKey, sortDir, onSort,
+  rows, maxCalls, sortKey, sortDir, onSort, onRowClick,
 }: {
   rows: ToolRow[];
   maxCalls: number;
   sortKey: SortKey;
   sortDir: SortDir;
   onSort: (k: SortKey) => void;
+  onRowClick: (toolName: string) => void;
 }) {
   return (
     <div className="overflow-hidden rounded-md border">
@@ -218,7 +296,7 @@ function ToolsTable({
             <li key={t.tool_name}>
               <button
                 type="button"
-                // TODO: drill to patterns view filtered by t.tool_name once that route lands.
+                onClick={() => onRowClick(t.tool_name)}
                 className="grid w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/30"
                 style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1.5fr' }}
               >
@@ -271,6 +349,10 @@ function SortHeader({
       {active ? <Icon className="h-3 w-3" aria-hidden /> : null}
     </button>
   );
+}
+
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 function compareTool(a: ToolRow, b: ToolRow, key: SortKey, dir: SortDir): number {
