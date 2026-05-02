@@ -5,6 +5,26 @@ node_modules/
 .env.local
 build-your-own-dashboard-prompt.md
 
+# SQLite databases (local only)
+*.db
+*.db-shm
+*.db-wal
+
+# Python bytecode caches
+__pycache__/
+*.pyc
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# TanStack Router + Vite local caches
+**/.tanstack/
+**/.vite/
+
+# IDE
+.vscode/
+.idea/
+
 # Local archive of pre-v2 build (kept on disk, never committed)
 archive/
 
