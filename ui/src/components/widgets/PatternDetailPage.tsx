@@ -41,7 +41,6 @@ import { ConfidencePill } from './PatternsBriefing/ConfidencePill';
 import { CacheBustView } from './PatternsBriefing/CacheBustView';
 import { StuckLoopView } from './PatternsBriefing/StuckLoopView';
 import { SkillEmergenceView } from './PatternsBriefing/SkillEmergenceView';
-import { ReturnBanner } from './charter/ReturnBanner';
 import { usePatternsIntelligence } from '@/hooks/useApi';
 import {
   formatCost,
@@ -207,7 +206,6 @@ export function PatternDetailPage({
 
   return (
     <div className="min-w-0 space-y-6">
-      <ReturnBanner />
       <BreadcrumbBar pattern={pattern} group={resolvedGroup} />
 
       <HeaderCard
@@ -1636,7 +1634,6 @@ function BackButton({ onClick }: { onClick: () => void }) {
 function Loading({ onBack }: { onBack: () => void }) {
   return (
     <div className="min-w-0 space-y-6">
-      <ReturnBanner />
       <BackButton onClick={onBack} />
 
       {/* Region 1 — breadcrumb */}

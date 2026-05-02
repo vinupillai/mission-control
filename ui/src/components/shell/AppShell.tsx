@@ -4,6 +4,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
 import { AppTopBar } from './AppTopBar';
 import { CommandPalette } from '@/components/command/CommandPalette';
+import { ReturnBanner } from '@/components/widgets/charter/ReturnBanner';
 
 /**
  * Shell composition:
@@ -37,7 +38,8 @@ export function AppShell() {
       <SidebarInset className="min-w-0 overflow-x-hidden">
         <AppTopBar onOpenPalette={() => setPaletteOpen(true)} />
         <div className="min-w-0 flex-1 overflow-x-hidden px-4 py-6 md:px-6 lg:px-8">
-          <div className="mx-auto w-full min-w-0 max-w-7xl">
+          <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
+            <ReturnBanner />
             <Outlet />
           </div>
         </div>

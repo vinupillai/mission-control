@@ -15,7 +15,6 @@ import {
   formatDuration, formatRelativeTime, shortCwd,
 } from '@/lib/format';
 import type { ReplayEvent, ReplayEventKind, SessionReplay } from '@/lib/api';
-import { ReturnBanner } from './charter/ReturnBanner';
 
 // Per-kind colour + icon. Colours come from chart-N tokens to keep theming consistent.
 const KIND_META: Record<ReplayEventKind, { label: string; colorClass: string; bg: string; icon: typeof User }> = {
@@ -81,7 +80,6 @@ export function ReplayPage({ id }: { id: string }) {
 
   return (
     <div className="w-full min-w-0 space-y-6">
-      <ReturnBanner />
       <Header
         data={data}
         onBack={() => navigate({ to: `/session/${id}` })}
@@ -562,11 +560,11 @@ function EventDetail({ evt, index, total }: { evt: ReplayEvent; index: number; t
 // ─── Loading ───────────────────────────────────────────────────────────────
 
 function Loading({ onBack }: { onBack: () => void }) {
-  // Replay is reached via Session detail — render the back affordance and
-  // return banner up-front so the surface chrome is never blank.
+  // Replay is reached via Session detail — render the back affordance up-front
+  // so the surface chrome is never blank. The global ReturnBanner sits above
+  // every route via AppShell.
   return (
     <div className="space-y-6">
-      <ReturnBanner />
       <button
         type="button"
         onClick={onBack}

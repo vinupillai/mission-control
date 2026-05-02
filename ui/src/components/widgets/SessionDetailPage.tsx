@@ -13,7 +13,6 @@ import { KpiTile } from './KpiTile';
 import { RankList, type RankItem } from './RankList';
 import { SessionTimeline } from './SessionTimeline';
 import { StatBox } from './StatBox';
-import { ReturnBanner } from './charter/ReturnBanner';
 import {
   formatTokens, formatCost, formatPercent, formatPercentRaw,
   formatCount, formatCountUnit, formatDuration, formatRelativeTime, shortCwd,
@@ -74,7 +73,6 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="space-y-6">
-      <ReturnBanner />
       <BackButton onClick={goBack} />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -572,7 +570,6 @@ function BackButton({ onClick }: { onClick: () => void }) {
 function Loading({ onBack }: { onBack: () => void }) {
   return (
     <div className="space-y-6">
-      <ReturnBanner />
       <BackButton onClick={onBack} />
       <Skeleton className="h-9 w-64" />
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

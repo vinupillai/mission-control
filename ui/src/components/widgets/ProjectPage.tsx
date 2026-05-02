@@ -13,7 +13,6 @@ import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { Gauge } from '@/components/charts/Gauge';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from './StatBox';
-import { ReturnBanner } from './charter/ReturnBanner';
 import { cn } from '@/lib/utils';
 import {
   formatCost, formatTokens, formatPercent, formatPercentRaw,
@@ -40,7 +39,6 @@ export function ProjectPage({ slug }: { slug: string }) {
     if (error) {
       return (
         <div className="space-y-4">
-          <ReturnBanner />
           <button
             type="button"
             onClick={() => navigate({ to: '/' })}
@@ -62,7 +60,6 @@ export function ProjectPage({ slug }: { slug: string }) {
 
   return (
     <div className="space-y-6">
-      <ReturnBanner />
       <Header data={data} onBack={() => navigate({ to: '/' })} />
       <RangeStrip data={data} range={range} onRange={(v) => setRange({ value: v })} />
 
@@ -610,12 +607,11 @@ function SessionsCard({
 }
 
 function Loading({ onBack, slug }: { onBack: () => void; slug: string }) {
-  // Render the chrome (return banner + back button + slug header) immediately
-  // so the page reads as filling in, not stalled. Only the data-bound widgets
-  // sit behind a placeholder.
+  // Render the chrome (back button + slug header) immediately so the page
+  // reads as filling in, not stalled. Only the data-bound widgets sit behind
+  // a placeholder. The global ReturnBanner is mounted in AppShell.
   return (
     <div className="space-y-6">
-      <ReturnBanner />
       <button
         type="button"
         onClick={onBack}
