@@ -58,30 +58,16 @@ type Anomaly = {
   /** Plain-English "why this matters" — phrased by severity. */
   why: string;
   ts: string | null;            // ISO; null when threshold-derived without ts
-  tabValue: string;
-  /** Pretty label for the drill footer's "Open X tab" link. */
-  tabLabel: string;
+  /** Specific item this anomaly focuses on. When set, the drill footer
+   *  routes to its detail page (tool / pattern). When null, the drill
+   *  has no jump-out — list/aggregate anomalies rely on the back banner. */
+  drillTo: { label: string; to: string } | null;
 };
 
 const PATTERN_KIND_LABEL: Record<PatternKind, string> = {
   cache_bust:      'cache_bust',
   stuck_loop:      'stuck_loop',
   skill_emergence: 'skill_emergence',
-};
-
-const PATTERN_KIND_TAB: Record<PatternKind, string> = {
-  cache_bust:      'context',
-  stuck_loop:      'loop',
-  skill_emergence: 'extensibility',
-};
-
-const TAB_LABEL: Record<string, string> = {
-  context:       'Context',
-  loop:          'Loop',
-  tools:         'Tools',
-  extensibility: 'Extensibility',
-  subagents:     'Sub-agents',
-  charter:       'Charter',
 };
 
 export function AnomalyBoard({
@@ -144,8 +130,10 @@ export function AnomalyBoard({
           ? 'High-confidence detector — the pattern has fired enough times to warrant a primitive install.'
           : 'Detector fired but below the confidence threshold — review evidence before acting.',
         ts: p.detected_at,
-        tabValue: PATTERN_KIND_TAB[p.kind],
-        tabLabel: TAB_LABEL[PATTERN_KIND_TAB[p.kind]] ?? PATTERN_KIND_TAB[p.kind],
+        drillTo: {
+          label: 'Open pattern detail',
+          to: `/patterns/${encodeURIComponent(p.id)}`,
+        },
       });
     }
 
@@ -167,8 +155,8 @@ export function AnomalyBoard({
             detail: `On ${today.date}, daily spend was ${formatCost(today.cost_usd)} — ${(today.cost_usd / avg).toFixed(2)}× the trailing 7-day average of ${formatCost(avg)}.`,
             why: 'Cost spikes that ignore a 7-day baseline usually signal a context blow-up or a runaway loop — worth a context-health drill.',
             ts: `${today.date}T12:00:00Z`,
-            tabValue: 'context',
-            tabLabel: TAB_LABEL.context,
+            // No detail page for "spend on this date" — back banner is the escape.
+            drillTo: null,
           });
         }
       }
@@ -192,8 +180,10 @@ export function AnomalyBoard({
             detail: `${t.tool_name} averages ${(t.avg_ms ?? 0).toFixed(0)} ms across ${formatCount(t.calls)} calls — past the p95 latency of every tool in the fleet.`,
             why: 'A single tool past fleet p95 either masks a slow MCP server or a heavy schema; either way it amortises across every loop iteration.',
             ts: null,
-            tabValue: 'tools',
-            tabLabel: TAB_LABEL.tools,
+            drillTo: {
+              label: 'Open tool detail',
+              to: `/tool-detail/${encodeURIComponent(t.tool_name)}`,
+            },
           });
         }
       }
@@ -217,8 +207,10 @@ export function AnomalyBoard({
           detail: `${t.tool_name} threw errors on ${formatCount(t.errors)} of ${formatCount(t.calls)} calls (${formatPercentRaw(rate * 100)}) — more than twice the fleet rate of ${formatPercentRaw(fleetErrRate * 100)}.`,
           why: 'Persistent tool errors invite the loop to retry; the cheapest fix is an application-legibility hook so the agent can self-correct.',
           ts: null,
-          tabValue: 'tools',
-          tabLabel: TAB_LABEL.tools,
+          drillTo: {
+            label: 'Open tool detail',
+            to: `/tool-detail/${encodeURIComponent(t.tool_name)}`,
+          },
         });
       }
     }
@@ -239,8 +231,8 @@ export function AnomalyBoard({
             detail: `${c.agent_type} sub-agent ran for ${((c.duration_ms ?? 0) / 60_000).toFixed(2)} min and returned ok — a long-running child without a measurable token-saving ratio.`,
             why: 'Sub-agents earn their cost when they cut tokens by ~7× — long ok-runs without that ratio are an ROI smell.',
             ts: c.started_at,
-            tabValue: 'subagents',
-            tabLabel: TAB_LABEL.subagents,
+            // No per-sub-agent-run detail page yet — back banner is the escape.
+            drillTo: null,
           });
         }
       }
@@ -405,7 +397,9 @@ function AnomalyDrill({
         title: 'Recommended action',
         body: (
           <p className="text-xs text-muted-foreground">
-            No charter primitive maps directly to this anomaly yet — open the relevant tab to drill the underlying data.
+            {anomaly.drillTo
+              ? 'No charter primitive maps directly to this anomaly yet — open the item\'s detail page to drill the underlying data.'
+              : 'No charter primitive maps directly to this anomaly yet — review the data above and act from the relevant surface.'}
           </p>
         ),
       });
@@ -428,10 +422,7 @@ function AnomalyDrill({
         label: `Apply ${primitive.title}`,
         onClick: () => onApply(primitive),
       } : undefined}
-      drillTo={{
-        label: `Open in ${anomaly.tabLabel} tab`,
-        to: `/harness?tab=${anomaly.tabValue}`,
-      }}
+      drillTo={anomaly.drillTo ?? undefined}
       returnLabel={`Anomaly · ${anomaly.headline}`}
       returnTo={'/harness?tab=overview'}
       returnDrill={{ kind: 'anomaly', id: anomaly.id }}

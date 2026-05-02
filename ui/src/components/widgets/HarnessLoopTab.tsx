@@ -382,6 +382,17 @@ function LongLoopDrill({
     },
   ];
 
+  // When a single tool dominates loop pressure, route the drill jump-out at
+  // its detail page. No clear top tool → drop the drillTo entirely; the
+  // back banner is the user's escape.
+  const topTool = toolPressure[0];
+  const drillTo = topTool
+    ? {
+        label: `Open ${topTool.tool_name} detail`,
+        to: `/tool-detail/${encodeURIComponent(topTool.tool_name)}`,
+      }
+    : undefined;
+
   return (
     <DrillSheet
       open={open}
@@ -390,7 +401,7 @@ function LongLoopDrill({
       title="P95 iteration trend"
       description="What's driving long loops in your last 28 days"
       sections={sections}
-      drillTo={{ label: 'Open Tools tab', to: '/harness?tab=tools' }}
+      drillTo={drillTo}
       returnLabel={'Loop · long-loop investigation'}
       returnTo={'/harness?tab=loop'}
       returnDrill={{ kind: 'long-loop', id: 'all' }}

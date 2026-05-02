@@ -377,7 +377,11 @@ function TopToolDrill({
       title={top ? top.tool : 'No data'}
       description={top ? `${formatPercentRaw((top.total / Math.max(totalDecisions, 1)) * 100)} of all permission decisions in 30d` : undefined}
       sections={sections}
-      returnLabel={'Permissions · top tool'}
+      drillTo={top ? {
+        label: `Open ${top.tool} detail`,
+        to: `/tool-detail/${encodeURIComponent(top.tool)}`,
+      } : undefined}
+      returnLabel={top ? `Permissions · top tool ${top.tool}` : 'Permissions · top tool'}
       returnTo={'/harness?tab=permissions'}
       returnDrill={{ kind: 'top-tool', id: top?.tool ?? 'all' }}
     />

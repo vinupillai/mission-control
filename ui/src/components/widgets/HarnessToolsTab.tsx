@@ -434,7 +434,10 @@ function ToolDrill({
         label: `Apply ${truncateLabel(topPrimitive.title)}`,
         onClick: () => onApply(topPrimitive),
       } : undefined}
-      drillTo={{ label: 'Open Patterns view', to: '/library?tab=patterns' }}
+      drillTo={{
+        label: 'Open tool detail',
+        to: `/tool-detail/${encodeURIComponent(tool.tool_name)}`,
+      }}
       returnLabel={`Tool · ${tool.tool_name}`}
       returnTo={'/harness?tab=tools'}
       returnDrill={{ kind: 'tool', id: tool.tool_name }}
@@ -506,7 +509,6 @@ function DeadToolsDrill({
           ),
         },
       ]}
-      drillTo={{ label: 'Open Extensibility tab', to: '/harness?tab=extensibility' }}
       returnLabel={'Tools · unused tools'}
       returnTo={'/harness?tab=tools'}
       returnDrill={{ kind: 'dead-tools', id: 'all' }}
