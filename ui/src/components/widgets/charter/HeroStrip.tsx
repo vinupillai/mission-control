@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { MiniBars } from '@/components/charts/MiniBars';
+import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { formatCountUnit } from '@/lib/format';
 import type { CharterPrimitive } from '@/lib/api';
 
@@ -53,9 +54,12 @@ function PriorityCard({ primitive, onApply }: { primitive: CharterPrimitive; onA
         <div className="text-sm font-medium leading-tight">{primitive.title}</div>
         <div className="flex-1">
           <MiniBars height={32} bars={bars} />
-          <p className="num text-[10px] text-muted-foreground">
-            {formatCountUnit(primitive.pain, 'fire')} · this week
-          </p>
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="num text-[10px] text-muted-foreground">
+              {formatCountUnit(primitive.pain, 'fire')} · this week
+            </p>
+            <ChartLegend items={INTENSITY_LEGEND} className="text-[9px]" />
+          </div>
         </div>
         <div className="flex items-center gap-1.5 text-[10px]">
           {primitive.charter.axiom != null && (

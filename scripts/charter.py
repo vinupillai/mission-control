@@ -197,7 +197,14 @@ def _percentile(xs: list[float], p: int) -> float:
 
 
 def cell_detail(conn: sqlite3.Connection, component: str, lens: str, axis_val: str) -> dict[str, Any]:
-    """Detail for a single matrix cell — investments + deployed + doctrine refs + 30d pain trend."""
+    """Detail for a single matrix cell — investments + deployed + doctrine refs + 30d pain trend.
+
+    Performance note: this re-runs full `compute_state` (filesystem stat per
+    primitive + per-primitive pain SQL). At ~12 primitives this is fine; if the
+    YAML grows past ~50, memoize the state per-request or share a cache key.
+    """
+    if lens not in ("control_types", "extension_tiers"):
+        raise ValueError(f"unknown lens: {lens!r}")
     state = compute_state(conn)
     axis_field = "control_type" if lens == "control_types" else "extension_tier"
     members = [p for p in state["primitives"]

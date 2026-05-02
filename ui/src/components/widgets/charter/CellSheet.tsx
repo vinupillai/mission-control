@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Donut } from '@/components/charts/Donut';
 import { MiniBars } from '@/components/charts/MiniBars';
+import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { useCharterCell } from '@/hooks/useApi';
 import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, Check } from 'lucide-react';
@@ -58,6 +59,13 @@ export function CellSheet({
                   centerLabel={`${data.summary.deployed_count}/${data.summary.mapped}`}
                   centerSub="mapped"
                 />
+                <ChartLegend
+                  className="mt-1 text-[9px]"
+                  items={[
+                    { kind: 'gate-sealed', label: 'deployed' },
+                    { kind: 'gate-proposed', label: 'gap' },
+                  ]}
+                />
               </div>
               <div className="rounded-md border bg-muted/20 p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Pain trend · 30d</p>
@@ -65,7 +73,10 @@ export function CellSheet({
                   height={48}
                   bars={data.pain_trend.map((t) => ({ label: t.date, value: t.count }))}
                 />
-                <p className="num text-[10px] text-muted-foreground">peak {data.summary.peak_per_day}×/day</p>
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="num text-[10px] text-muted-foreground">peak {data.summary.peak_per_day}×/day</p>
+                  <ChartLegend items={INTENSITY_LEGEND} className="text-[9px]" />
+                </div>
               </div>
             </div>
 

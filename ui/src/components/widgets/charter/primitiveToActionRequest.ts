@@ -3,8 +3,11 @@ import type { ActionRequest, CharterPrimitive } from '@/lib/api';
 // TODO(charter-yaml): align YAML event names with Claude Code's actual hook events.
 // Today the YAML uses aspirational events (PreSubmit, ContextCompact, etc.) that
 // don't map 1:1 to the actions API. We translate best-effort and default to
-// PreToolUse where unknown.
-const HOOK_EVENT_MAP: Record<string, 'PreToolUse' | 'PostToolUse' | 'Stop' | 'Notification'> = {
+// PreToolUse where unknown — and we surface the rewrite in the description so
+// the user sees the lossy translation in the ActionConfirmSheet diff.
+type HookEvent = 'PreToolUse' | 'PostToolUse' | 'Stop' | 'Notification';
+
+const HOOK_EVENT_MAP: Record<string, HookEvent> = {
   PreSubmit:          'PreToolUse',
   PostSubmit:         'PostToolUse',
   ContextCompact:     'PreToolUse',
@@ -12,6 +15,15 @@ const HOOK_EVENT_MAP: Record<string, 'PreToolUse' | 'PostToolUse' | 'Stop' | 'No
   SubagentReturn:     'PostToolUse',
 };
 
+function resolveHookEvent(yamlEvent: string): { event: HookEvent; rewritten: boolean } {
+  const mapped = HOOK_EVENT_MAP[yamlEvent];
+  if (mapped) return { event: mapped, rewritten: mapped !== yamlEvent };
+  return { event: 'PreToolUse', rewritten: yamlEvent !== 'PreToolUse' };
+}
+
+// `dry_run: false` here is harmless — ActionConfirmSheet overrides it on both
+// the preview spread (dry_run: true) and the apply spread (dry_run: false).
+// The helper sets a value so the typed payload is structurally complete.
 export function primitiveToActionRequest(p: CharterPrimitive): ActionRequest | null {
   const tpl = (p.action.payload_template ?? {}) as Record<string, unknown>;
   const str = (k: string, fallback = ''): string => {
@@ -34,15 +46,19 @@ export function primitiveToActionRequest(p: CharterPrimitive): ActionRequest | n
       };
     case 'add-hook': {
       const yamlEvent = str('event', 'PreSubmit');
+      const { event, rewritten } = resolveHookEvent(yamlEvent);
+      const description = rewritten
+        ? `${desc} [event rewritten: ${yamlEvent} → ${event}]`
+        : desc;
       return {
         kind: 'hook',
         payload: {
           dry_run: false,
           pattern_id: p.id,
-          event: HOOK_EVENT_MAP[yamlEvent] ?? 'PreToolUse',
+          event,
           matcher: str('name', p.id),
           command: str('script'),
-          description: desc,
+          description,
         },
       };
     }
