@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -61,7 +60,6 @@ export function HarnessContextTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'context'),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
   const days = useMemo<DayDatum[]>(
     () =>
@@ -152,17 +150,6 @@ export function HarnessContextTab() {
           </p>
         </div>
       </div>
-
-      {/* Per-tab hero — top-1 priority gap for this component */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority gaps for this component right now — context budget reads quiet.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Primary viz — stacked-area token composition */}
       <Card>

@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -35,7 +34,6 @@ export function HarnessToolsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'tools'),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
   // ToolRow: { tool_name, calls, sessions, errors, avg_ms, share }.
   // No per-call timestamps and no token counts — so the dot plot encodes:
@@ -92,17 +90,6 @@ export function HarnessToolsTab() {
           </p>
         </div>
       </div>
-
-      {/* Per-tab hero */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority gaps for this component right now.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Primary viz — dot-density plot */}
       <Card>

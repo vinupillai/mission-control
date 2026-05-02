@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -38,7 +37,6 @@ export function HarnessSubagentsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'sub-agents'),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
   // Aggregate parents → children into a project × agent-type matrix. d3-chord
   // wants a square symmetric matrix indexed by a flat id list, so we
@@ -151,17 +149,6 @@ export function HarnessSubagentsTab() {
           </p>
         </div>
       </div>
-
-      {/* Per-tab hero */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority gaps for this component right now.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Primary viz — chord */}
       <Card>

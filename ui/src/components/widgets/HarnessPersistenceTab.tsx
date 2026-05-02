@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -95,7 +94,6 @@ export function HarnessPersistenceTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'persistence'),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
   const sessions = sessionsData?.items ?? [];
 
   const strip = useMemo(() => buildStrip(sessions, STRIP_DAYS), [sessions]);
@@ -133,17 +131,6 @@ export function HarnessPersistenceTab() {
           </p>
         </div>
       </div>
-
-      {/* Per-tab hero */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority gaps for this component right now — the audit log reads quiet.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Primary viz — 30d audit horizon strip */}
       <Card>

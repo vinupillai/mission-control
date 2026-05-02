@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -53,7 +52,6 @@ export function HarnessExtensibilityTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'extensibility'),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
   // Hand-build the hierarchy. Tier branches always render even when empty so
   // the visual surface communicates absence at a glance — an empty branch
@@ -152,17 +150,6 @@ export function HarnessExtensibilityTab() {
           </p>
         </div>
       </div>
-
-      {/* Per-tab hero */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority gaps for this component right now.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Primary viz — radial dendrogram */}
       <Card>

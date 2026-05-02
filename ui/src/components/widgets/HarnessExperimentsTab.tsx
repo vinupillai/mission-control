@@ -6,7 +6,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -43,7 +42,6 @@ export function HarnessExperimentsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.charter.improvement != null),
     [charter],
   );
-  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
   const experiments = experimentsData?.experiments ?? [];
   const running = experiments.filter((e) => e.status === 'running').length;
@@ -76,17 +74,6 @@ export function HarnessExperimentsTab() {
           </p>
         </div>
       </div>
-
-      {/* Per-tab hero — top-1 priority charter Improvement */}
-      {hero.length > 0 ? (
-        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
-      ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
-            No priority Improvement gaps right now — every charter Improvement is either deployed or under measurement.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Primary viz — bullet chart per experiment */}
       <Card>
