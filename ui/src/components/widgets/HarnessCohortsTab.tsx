@@ -1,6 +1,6 @@
 // NOTE: surfaced under /library/cohorts as of Dispatch 5 — file name kept
 // for git history; rename in a future polish pass.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Save, ArrowLeftRight, Check } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { useHarnessCohort, useSessionFacets } from '@/hooks/useApi';
 import { formatCount, formatCost, formatTokens, formatPercent, formatPercentRaw, formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -223,6 +224,21 @@ function DivergingComparison({
   aName: string; bName: string;
   a: HarnessCohortPreview; b: HarnessCohortPreview;
 }) {
+  // Find the biggest-divergence metric — names a specific behaviour rather
+  // than handwaving "they differ". Skip metrics where both sides are zero so
+  // we don't surface noise on the empty-cohort case.
+  const widest = useMemo(() => {
+    let best: { metric: typeof METRICS[number]; aV: number; bV: number; ratio: number } | null = null;
+    for (const m of METRICS) {
+      const av = m.pick(a.summary);
+      const bv = m.pick(b.summary);
+      if (av === 0 && bv === 0) continue;
+      const ratio = Math.abs(av - bv) / Math.max(Math.abs(av), Math.abs(bv), 1e-6);
+      if (!best || ratio > best.ratio) best = { metric: m, aV: av, bV: bv, ratio };
+    }
+    return best;
+  }, [a, b]);
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -252,6 +268,18 @@ function DivergingComparison({
             bValue={m.pick(b.summary)}
           />
         ))}
+        {widest && (
+          <Takeaway>
+            Biggest gap:{' '}
+            <span className="font-semibold not-italic text-foreground">{widest.metric.label}</span>
+            {' '}— {aName || 'A'} {widest.metric.format(widest.aV)} vs {bName || 'B'}{' '}
+            {widest.metric.format(widest.bV)}{' '}
+            ({formatPercentRaw(widest.ratio * 100)} apart).
+            {widest.metric.lowerIsBetter
+              ? ' Lower is better.'
+              : ' Higher is better.'}
+          </Takeaway>
+        )}
       </CardContent>
     </Card>
   );

@@ -15,6 +15,8 @@ import {
 } from '@/lib/format';
 import type { LearningItem, LearningSource } from '@/lib/api';
 import { StatBox } from './StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
+import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
 import { cn } from '@/lib/utils';
 
 type KindTone = 'sequence' | 'timeofday' | 'error-corr' | 'seeded' | 'other';
@@ -66,6 +68,16 @@ export function LibraryLearningsTab() {
 
   const totalEvidence = useMemo(
     () => items.reduce((s, it) => s + it.evidence_count, 0),
+    [items],
+  );
+
+  const newest = useMemo(
+    () => [...items].sort((a, b) =>
+      (b.last_seen ?? '').localeCompare(a.last_seen ?? ''))[0],
+    [items],
+  );
+  const strongest = useMemo(
+    () => [...items].sort((a, b) => b.confidence - a.confidence)[0],
     [items],
   );
 
@@ -149,6 +161,21 @@ export function LibraryLearningsTab() {
           </AnimatePresence>
         </Grid>
       )}
+
+      {!isLoading && newest && (
+        <Takeaway>
+          Most recent learning:{' '}
+          <span className="font-semibold not-italic text-foreground">{newest.title}</span>{' '}
+          ({formatRelativeTime(newest.last_seen)}).
+          {strongest && strongest.id !== newest.id && (
+            <> Strongest signal:{' '}
+              <span className="font-semibold not-italic text-foreground">{strongest.title}</span>
+              {' '}· {formatPercent(strongest.confidence)} confidence.
+            </>
+          )}
+          {' '}Click to drill, Promote to seal.
+        </Takeaway>
+      )}
     </div>
   );
 }
@@ -167,7 +194,8 @@ function SummaryStrip({
   if (loading || !counts) {
     return (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14" />)}
+        {['In queue', 'Auto-extracted', 'Seeded', 'Evidence sessions']
+          .map((k) => <LoadingStatBox key={k} kicker={k} />)}
       </div>
     );
   }

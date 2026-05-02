@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { useLibraryNotes } from '@/hooks/useApi';
 import { formatRelativeTime, formatCountUnit } from '@/lib/format';
 import type { FieldNote } from '@/lib/api';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { cn } from '@/lib/utils';
 
 export function LibraryNotesTab() {
@@ -58,6 +59,10 @@ export function LibraryNotesTab() {
     );
   }
 
+  // Most recent dispatch — names a specific note for the Takeaway. The grid
+  // already sorts by published_at desc on the server.
+  const newest = items[0];
+
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_220px]">
       <article>
@@ -91,6 +96,21 @@ export function LibraryNotesTab() {
             />
           ))}
         </div>
+
+        {newest && (
+          <Takeaway>
+            Latest dispatch:{' '}
+            <button
+              type="button"
+              onClick={() => drillNav(`/notes/${newest.id}`, `Note · ${newest.title}`)}
+              className="font-semibold not-italic text-foreground underline-offset-2 hover:underline"
+            >
+              {newest.title}
+            </button>{' '}
+            · {formatRelativeTime(newest.published_at)}. Click any entry above for the
+            permalink, or open the archive for the full reverse-chronological feed.
+          </Takeaway>
+        )}
       </article>
 
       <aside className="hidden lg:block">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useUsage, useHourOfDay, useHeatmap } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,6 +9,7 @@ import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { BucketDrillSheet } from '@/components/charts/BucketDrillSheet';
 import { formatTokens, formatPercentRaw, formatCount } from '@/lib/format';
 import type { UsageDay, HeatmapCell } from '@/lib/api';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const HOUR_TICKS = ['00', '06', '12', '18', '23'];
@@ -25,6 +26,36 @@ export function PatternsTab() {
     setDrillTs(`${cell.date}T00:00:00`);
   };
 
+  // Pull a single named peak so the bottom line names a specific hour + day,
+  // not a generic roll-up. Drives the Takeaway under the row.
+  const peakHour = useMemo(() => {
+    const cells = hours.data?.cells ?? [];
+    return cells.reduce<{ h: number; v: number } | null>(
+      (acc, c) => (c.avg_per_day > (acc?.v ?? -1) ? { h: c.hour, v: c.avg_per_day } : acc),
+      null,
+    );
+  }, [hours.data]);
+
+  const peakWeekday = useMemo(() => {
+    const days = usage.data?.days ?? [];
+    if (days.length === 0) return null;
+    const buckets = Array(7).fill(0);
+    const seen = Array(7).fill(0);
+    for (const d of days) {
+      const dow = new Date(d.date + 'T00:00:00').getDay();
+      const sum = d.input_tokens + d.output_tokens + d.cache_read_tokens + d.cache_create_tokens;
+      buckets[dow] += sum;
+      if (sum > 0) seen[dow] += 1;
+    }
+    let best = 0;
+    let bestVal = -1;
+    for (let i = 0; i < 7; i += 1) {
+      const avg = seen[i] > 0 ? buckets[i] / seen[i] : 0;
+      if (avg > bestVal) { bestVal = avg; best = i; }
+    }
+    return { dow: best, avg: bestVal };
+  }, [usage.data]);
+
   return (
     <div className="space-y-6">
       <CalendarCard
@@ -38,6 +69,22 @@ export function PatternsTab() {
         <ModelCard days={usage.data?.days ?? []} loading={usage.isLoading} />
         <HourCard cells={hours.data?.cells ?? []} loading={hours.isLoading} />
       </div>
+
+      {peakHour && peakWeekday && (
+        <Takeaway>
+          Peak rhythm:{' '}
+          <span className="font-semibold not-italic text-foreground">
+            {WEEKDAY_LABELS[peakWeekday.dow]}s
+          </span>{' '}
+          carry the most tokens; busiest hour is{' '}
+          <span className="font-semibold not-italic text-foreground">
+            {String(peakHour.h).padStart(2, '0')}:00
+          </span>
+          {' '}({formatCount(peakHour.v)} avg calls/day). Click any calendar cell
+          to drill into that day's sessions.
+        </Takeaway>
+      )}
+
       <BucketDrillSheet
         ts={drillTs}
         granularity="day"
