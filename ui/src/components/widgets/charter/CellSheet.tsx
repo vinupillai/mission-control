@@ -7,6 +7,7 @@ import { Donut } from '@/components/charts/Donut';
 import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { useCharterCell } from '@/hooks/useApi';
+import { formatCount } from '@/lib/format';
 import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, Check, Trash2 } from 'lucide-react';
 import type { CharterPrimitive } from '@/lib/api';
@@ -58,7 +59,7 @@ export function CellSheet({
                     { label: 'deployed', value: data.summary.deployed_count, colorClass: 'text-chart-2' },
                     { label: 'gap', value: data.summary.gap_count, colorClass: 'text-muted-foreground' },
                   ]}
-                  centerLabel={`${data.summary.deployed_count}/${data.summary.mapped}`}
+                  centerLabel={`${formatCount(data.summary.deployed_count)}/${formatCount(data.summary.mapped)}`}
                   centerSub="mapped"
                 />
                 <ChartLegend
@@ -76,7 +77,7 @@ export function CellSheet({
                   bars={data.pain_trend.map((t) => ({ label: t.date, value: t.count }))}
                 />
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="num text-[10px] text-muted-foreground">peak {data.summary.peak_per_day}×/day</p>
+                  <p className="num text-[10px] text-muted-foreground">peak {formatCount(data.summary.peak_per_day)}×/day</p>
                   <ChartLegend items={INTENSITY_LEGEND} className="text-[9px]" />
                 </div>
               </div>
@@ -95,7 +96,7 @@ export function CellSheet({
                   <div key={inv.id} className="rounded-md border p-3 hover:bg-muted/20">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs font-medium">{'●'.repeat(Math.max(3 - i, 1))} {inv.title}</span>
-                      <span className="num text-[10px] text-muted-foreground">{inv.pain}× / 7d</span>
+                      <span className="num text-[10px] text-muted-foreground">{formatCount(inv.pain)}× / 7d</span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[10px] text-muted-foreground">{inv.description}</p>
                     <div className="mt-2 flex items-center justify-between">
@@ -168,6 +169,9 @@ export function CellSheet({
                     </li>
                   ))}
                 </ul>
+              )}
+              {data.deployed.some((d) => d.action_id != null && d.pain_pre + d.pain_post > 0) && (
+                <ChartLegend items={INTENSITY_LEGEND} className="mt-2 text-[9px]" />
               )}
             </div>
 

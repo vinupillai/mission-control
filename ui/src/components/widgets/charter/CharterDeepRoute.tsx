@@ -12,7 +12,7 @@ import { TimelineLineChart } from '@/components/charts/TimelineLineChart';
 import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { useCharterDeepCell } from '@/hooks/useApi';
-import { formatCount } from '@/lib/format';
+import { formatCount, formatPercentRaw } from '@/lib/format';
 import type { CharterPrimitive } from '@/lib/api';
 
 /**
@@ -73,12 +73,12 @@ export function CharterDeepRoute({
               />
               <StatBox
                 kicker="Deployed"
-                value={`${data?.summary.deployed_count ?? 0}/${data?.summary.mapped ?? 0}`}
+                value={`${formatCount(data?.summary.deployed_count ?? 0)}/${formatCount(data?.summary.mapped ?? 0)}`}
                 tone="positive"
               />
               <StatBox
                 kicker="Coverage"
-                value={`${coveragePct}%`}
+                value={formatPercentRaw(coveragePct)}
                 tone="primary"
                 sub="of mapped primitives"
               />

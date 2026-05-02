@@ -3,9 +3,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Donut } from '@/components/charts/Donut';
 import { MiniBars } from '@/components/charts/MiniBars';
+import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { Badge } from '@/components/ui/badge';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useHarnessPractice } from '@/hooks/useApi';
+import { formatCount } from '@/lib/format';
 import type { PracticeResponse, PracticeDimensionState } from '@/lib/api';
 
 const THRESHOLDS = {
@@ -61,18 +63,19 @@ export function PracticeLayer() {
 function CollapsedStrip({ data }: { data: PracticeResponse }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-      <span>{dot(data.techniques.last_days_ago, 'techniques')} Techniques {data.techniques.adopted}/{data.techniques.candidate}</span>
+      <span>{dot(data.techniques.last_days_ago, 'techniques')} Techniques {formatCount(data.techniques.adopted)}/{formatCount(data.techniques.candidate)}</span>
       <span>{dot(data.reading.last_days_ago, 'reading')} Reading {fmt(data.reading.last_days_ago)}</span>
       <span>{dot(data.shipped.last_days_ago, 'shipped')} Shipped {fmt(data.shipped.last_days_ago)}</span>
-      <span>{dot(data.citations.last_days_ago, 'citations')} Citations {data.citations.count}</span>
-      <span>{dot(data.transmission.last_days_ago, 'transmission')} Transmission {data.transmission.count}</span>
+      <span>{dot(data.citations.last_days_ago, 'citations')} Citations {formatCount(data.citations.count)}</span>
+      <span>{dot(data.transmission.last_days_ago, 'transmission')} Transmission {formatCount(data.transmission.count)}</span>
     </div>
   );
 }
 
 function ExpandedGrid({ data }: { data: PracticeResponse }) {
   return (
-    <div className="mt-3 grid gap-3 md:grid-cols-5">
+    <div className="mt-3 space-y-2">
+      <div className="grid gap-3 md:grid-cols-5">
       <DimensionCard
         title="Techniques"
         viz={
@@ -83,7 +86,7 @@ function ExpandedGrid({ data }: { data: PracticeResponse }) {
               { label: 'candidate', value: data.techniques.candidate,   colorClass: 'text-chart-1' },
               { label: 'null',      value: data.techniques.null_result, colorClass: 'text-muted-foreground' },
             ]}
-            centerLabel={`${data.techniques.adopted}/${data.techniques.candidate}`}
+            centerLabel={`${formatCount(data.techniques.adopted)}/${formatCount(data.techniques.candidate)}`}
             centerSub="reg"
           />
         }
@@ -108,16 +111,26 @@ function ExpandedGrid({ data }: { data: PracticeResponse }) {
       <DimensionCard
         title="Citations"
         viz={<BubbleField count={data.citations.count} />}
-        sub={`${data.citations.count} external`}
+        sub={`${formatCount(data.citations.count)} external`}
         emptyHint="Log a citation in ~/dna/citations.jsonl"
         empty={data.citations.count === 0}
       />
       <DimensionCard
         title="Transmission"
         viz={<BadgeStack count={data.transmission.count} />}
-        sub={`${data.transmission.count} active`}
+        sub={`${formatCount(data.transmission.count)} active`}
         emptyHint="Log a transmission in ~/dna/transmissions.jsonl"
         empty={data.transmission.count === 0}
+      />
+      </div>
+      <ChartLegend
+        items={[
+          { kind: 'gate-sealed',   label: 'adopted' },
+          { kind: 'gate-flight',   label: 'candidate' },
+          { kind: 'gate-proposed', label: 'null result' },
+          ...INTENSITY_LEGEND,
+        ]}
+        className="text-[9px]"
       />
     </div>
   );
