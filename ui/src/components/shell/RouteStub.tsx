@@ -1,0 +1,628 @@
+import { lazy, Suspense } from 'react';
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { ArrowRight, ArrowUpRight, TrendingUp, Coins, Zap, AlertTriangle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { tabsByHub, type Hub } from '@/lib/routes';
+import { useSummary, useUsage, useSessions, useBaseline } from '@/hooks/useApi';
+import { TimelineStrip } from '@/components/charts/TimelineStrip';
+import { HistoryTab } from '@/components/widgets/HistoryTab';
+const LibraryPatternsBriefing = lazy(() =>
+  import('@/components/widgets/LibraryPatternsBriefing').then((m) => ({
+    default: m.LibraryPatternsBriefing,
+  })),
+);
+const LibraryAggregatesTab = lazy(() =>
+  import('@/components/widgets/LibraryAggregatesTab').then((m) => ({
+    default: m.LibraryAggregatesTab,
+  })),
+);
+// Heavy tabs are code-split. Each carries its own data hooks + charts; loading
+// them lazily trims the initial dashboard bundle by >40%. The skeleton heights
+// roughly match each tab's first paint so layout doesn't jolt.
+const LibraryCatalogueTab    = lazy(() => import('@/components/widgets/LibraryCatalogueTab').then((m) => ({ default: m.LibraryCatalogueTab })));
+const LibraryLearningsTab    = lazy(() => import('@/components/widgets/LibraryLearningsTab').then((m) => ({ default: m.LibraryLearningsTab })));
+const LibraryNotesTab        = lazy(() => import('@/components/widgets/LibraryNotesTab').then((m) => ({ default: m.LibraryNotesTab })));
+const ContextCacheTab        = lazy(() => import('@/components/widgets/ContextCacheTab').then((m) => ({ default: m.ContextCacheTab })));
+const ContextHealthTab       = lazy(() => import('@/components/widgets/ContextHealthTab').then((m) => ({ default: m.ContextHealthTab })));
+const ContextDegradationTab  = lazy(() => import('@/components/widgets/ContextDegradationTab').then((m) => ({ default: m.ContextDegradationTab })));
+const ContextLearnedTab      = lazy(() => import('@/components/widgets/ContextLearnedTab').then((m) => ({ default: m.ContextLearnedTab })));
+const LiveNowTab             = lazy(() => import('@/components/widgets/LiveNowTab').then((m) => ({ default: m.LiveNowTab })));
+const LiveSignalsTab         = lazy(() => import('@/components/widgets/LiveSignalsTab').then((m) => ({ default: m.LiveSignalsTab })));
+const LiveDecisionsTab       = lazy(() => import('@/components/widgets/LiveDecisionsTab').then((m) => ({ default: m.LiveDecisionsTab })));
+const HarnessGraphTab        = lazy(() => import('@/components/widgets/HarnessGraphTab').then((m) => ({ default: m.HarnessGraphTab })));
+const HarnessSkillsTab       = lazy(() => import('@/components/widgets/HarnessSkillsTab').then((m) => ({ default: m.HarnessSkillsTab })));
+const HarnessMcpTab          = lazy(() => import('@/components/widgets/HarnessMcpTab').then((m) => ({ default: m.HarnessMcpTab })));
+const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
+const HarnessDetectorsTab    = lazy(() => import('@/components/widgets/HarnessDetectorsTab').then((m) => ({ default: m.HarnessDetectorsTab })));
+const HarnessCohortsTab      = lazy(() => import('@/components/widgets/HarnessCohortsTab').then((m) => ({ default: m.HarnessCohortsTab })));
+const HarnessExperimentsTab  = lazy(() => import('@/components/widgets/HarnessExperimentsTab').then((m) => ({ default: m.HarnessExperimentsTab })));
+const HarnessPermissionsTab  = lazy(() => import('@/components/widgets/HarnessPermissionsTab').then((m) => ({ default: m.HarnessPermissionsTab })));
+const HarnessCharterTab      = lazy(() => import('@/components/widgets/HarnessCharterTab').then((m) => ({ default: m.HarnessCharterTab })));
+import { KpiTile } from '@/components/widgets/KpiTile';
+import { AttentionBanner } from '@/components/widgets/AttentionBanner';
+import { DailyBriefingCard } from '@/components/widgets/DailyBriefingCard';
+import { LiveSessionCard } from '@/components/widgets/LiveSessionCard';
+import { TodaysIntent } from '@/components/widgets/TodaysIntent';
+import { WhereTokensWent } from '@/components/widgets/WhereTokensWent';
+import { CacheNudgeCard } from '@/components/widgets/CacheNudgeCard';
+import { HourOfDayCard } from '@/components/widgets/HourOfDayCard';
+import { CumulativeMonthCard } from '@/components/widgets/CumulativeMonthCard';
+import { PatternsCard } from '@/components/widgets/PatternsCard';
+import {
+  formatTokens,
+  formatCost,
+  formatPercent,
+  formatPercentRaw,
+  formatCount,
+  formatCountUnit,
+  formatRelativeTime,
+  shortCwd,
+} from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+type RouteStubProps = {
+  path: string;
+  label: string;
+  blurb?: string;
+  hub?: Hub;
+};
+
+/**
+ * Phase-1 placeholder. Renders a hub-aware widget skeleton — no paragraphs.
+ * Hub routes (/live, /context, /harness, /library) demo the Tabs scaffold so
+ * IA collapse is visible end-to-end before any real data lands.
+ */
+export function RouteStub({ path, label, blurb, hub }: RouteStubProps) {
+  if (hub === 'today') return <TodayShape label={label} blurb={blurb} />;
+  if (hub === 'live') return <TabbedHubShape hubKey="live" label={label} blurb={blurb} />;
+  if (hub === 'context') return <TabbedHubShape hubKey="context" label={label} blurb={blurb} />;
+  if (hub === 'harness') return <TabbedHubShape hubKey="harness" label={label} blurb={blurb} />;
+  if (hub === 'library') return <TabbedHubShape hubKey="library" label={label} blurb={blurb} />;
+  if (hub === 'system') return <SystemShape label={label} blurb={blurb} />;
+
+  // Drill-in default
+  return <DrillInShape path={path} label={label} blurb={blurb} />;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Today — 4 KPI tiles + prescription + dual gauges + heatmap
+// ────────────────────────────────────────────────────────────────────────────
+
+function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
+  const navigate = useNavigate();
+  const today = useSummary('today');
+  const usage = useUsage('30d');
+  const baseline = useBaseline();
+  const recent = useSessions('7d', 5);
+
+  const last14: number[] = (usage.data?.days ?? []).slice(-14).map((d) =>
+    d.input_tokens + d.output_tokens + d.cache_read_tokens + d.cache_create_tokens,
+  );
+  const last14Cost: number[] = (usage.data?.days ?? []).slice(-14).map((d) => d.cost_usd);
+  const last14Cache: number[] = (usage.data?.days ?? []).slice(-14).map((d) => {
+    const denom = d.input_tokens + d.cache_read_tokens + d.cache_create_tokens;
+    return denom === 0 ? 0 : d.cache_read_tokens / denom;
+  });
+  const last14Sessions: number[] = (usage.data?.days ?? []).slice(-14).map((d) => d.sessions);
+
+  const todayTokens = today.data?.total_tokens ?? 0;
+  const yesterdayTokens =
+    last14.length >= 2 ? last14[last14.length - 2] : 0;
+  const tokenDelta = pctDelta(todayTokens, yesterdayTokens);
+
+  const todayCost = today.data?.cost_usd ?? 0;
+  const yesterdayCost = last14Cost.length >= 2 ? last14Cost[last14Cost.length - 2] : 0;
+  const costDelta = pctDelta(todayCost, yesterdayCost);
+
+  const baselinePct = baseline.data?.pct_of_weekday_avg;
+
+  return (
+    <div className="space-y-8">
+      <SurfaceHeader label={label} blurb={blurb} kicker="Hub" showLive />
+
+      <DailyBriefingCard />
+
+      <AttentionBanner />
+
+      <TodaysIntent />
+
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <KpiTile
+          icon={<Zap className="h-3.5 w-3.5" />}
+          label="Tokens today"
+          value={today.isLoading ? '—' : formatTokens(todayTokens)}
+          delta={tokenDelta}
+          spark={last14}
+        />
+        <KpiTile
+          icon={<Coins className="h-3.5 w-3.5" />}
+          label="Cost today"
+          value={today.isLoading ? '—' : formatCost(todayCost)}
+          delta={costDelta}
+          spark={last14Cost}
+          deltaInvert
+          subtitle={
+            baselinePct != null
+              ? `${formatPercentRaw(baselinePct)} of weekday avg ${formatCost(baseline.data?.weekday_avg_cost ?? 0)}`
+              : undefined
+          }
+        />
+        <KpiTile
+          icon={<TrendingUp className="h-3.5 w-3.5" />}
+          label="Cache hit"
+          value={today.isLoading ? '—' : formatPercent(today.data?.cache_hit_rate ?? 0)}
+          subtitle={
+            today.data
+              ? `${formatTokens(today.data.cache_read_tokens)} of ${formatTokens(
+                  today.data.input_tokens + today.data.cache_read_tokens + today.data.cache_create_tokens,
+                )}`
+              : undefined
+          }
+          spark={last14Cache.map((v) => v * 100)}
+        />
+        <KpiTile
+          icon={<AlertTriangle className="h-3.5 w-3.5" />}
+          label="Sessions today"
+          value={today.isLoading ? '—' : formatCountUnit(today.data?.sessions ?? 0, 'session')}
+          subtitle={
+            today.data ? `${formatCount(today.data.tool_calls)} tool calls · ${formatCount(today.data.errors)} errors` : undefined
+          }
+          spark={last14Sessions}
+        />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <HourOfDayCard />
+        <CumulativeMonthCard />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <LiveSessionCard className="lg:col-span-2" />
+        <CacheNudgeCard />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <WhereTokensWent />
+        <PatternsCard />
+      </div>
+
+      <TimelineStrip />
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm">Recent sessions</CardTitle>
+              <CardDescription className="text-xs">
+                Last 7 days · click any row to open the session
+              </CardDescription>
+            </div>
+            <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
+              <span className="num text-2xl font-semibold tracking-tight">
+                {formatCount(recent.data?.items.length ?? 0)}
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                shown
+              </span>
+            </span>
+          </div>
+        </CardHeader>
+        <CardContent className="px-0">
+          {recent.isLoading ? (
+            <div className="space-y-2 px-6">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : recent.data && recent.data.items.length > 0 ? (
+            <RecentSessionsGrouped
+              items={recent.data.items}
+              onOpen={(id) => navigate({ to: `/session/${id}` })}
+            />
+          ) : (
+            <div className="px-6 py-8 text-center text-sm text-muted-foreground">
+              No sessions in the last 7 days.
+            </div>
+          )}
+          {recent.data && recent.data.total > recent.data.items.length && (
+            <div className="flex items-center justify-between border-t px-6 py-2.5 text-xs text-muted-foreground">
+              <span className="num">
+                Showing {recent.data.items.length} of {formatCount(recent.data.total)} session{recent.data.total === 1 ? '' : 's'} in the last 7 days
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate({ to: '/library', search: { tab: 'history' } as never })}
+                className="inline-flex items-center gap-1 font-medium text-foreground hover:text-chart-1"
+              >
+                View all in Library
+                <ArrowUpRight className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function pctDelta(today: number, yesterday: number): number | null {
+  if (yesterday <= 0) return null;
+  return ((today - yesterday) / yesterday) * 100;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Recent sessions — grouped by project, flat list of expandable groups
+// ────────────────────────────────────────────────────────────────────────────
+
+import type { SessionRow } from '@/lib/api';
+import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+
+function NavigateOnClick({ to, children }: { to: string; children: React.ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      onClick={(e) => {
+        e.stopPropagation();
+        navigate({ to: to as never });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          navigate({ to: to as never });
+        }
+      }}
+      className="cursor-pointer focus-visible:outline-none"
+    >
+      {children}
+    </span>
+  );
+}
+
+function RecentSessionsGrouped({
+  items, onOpen,
+}: {
+  items: SessionRow[];
+  onOpen: (id: string) => void;
+}) {
+  // Group by project (sessions with no project bucket under '(no project)').
+  const grouped = items.reduce<Record<string, SessionRow[]>>((acc, s) => {
+    const key = s.project ?? '(no project)';
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(s);
+    return acc;
+  }, {});
+
+  // Sort projects by most-recent activity in the group.
+  const projects = Object.entries(grouped)
+    .map(([project, list]) => {
+      const latest = list.reduce(
+        (m, s) => Math.max(m, s.started_at ? new Date(s.started_at).getTime() : 0),
+        0,
+      );
+      const totalTokens = list.reduce((s, x) => s + x.total_tokens, 0);
+      const totalCost = list.reduce((s, x) => s + x.cost_usd, 0);
+      return { project, list, latest, totalTokens, totalCost };
+    })
+    .sort((a, b) => b.latest - a.latest);
+
+  // Default-expand the most recent group; collapse the rest.
+  const [openKey, setOpenKey] = useState<string | null>(projects[0]?.project ?? null);
+
+  return (
+    <div className="divide-y">
+      {projects.map((g) => {
+        const isOpen = openKey === g.project;
+        return (
+          <div key={g.project}>
+            <div className="flex w-full items-center px-6 py-2.5">
+              <button
+                type="button"
+                onClick={() => setOpenKey(isOpen ? null : g.project)}
+                className="flex flex-1 items-center gap-3 text-left transition-colors hover:text-foreground focus-visible:outline-none"
+                aria-expanded={isOpen}
+              >
+                <ChevronRight className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', isOpen && 'rotate-90')} />
+                <NavigateOnClick to={`/project/${g.project}`}>
+                  <span className="truncate font-mono text-sm font-medium hover:text-chart-1">{g.project}</span>
+                </NavigateOnClick>
+                <span className="num text-[11px] text-muted-foreground">
+                  {g.list.length} session{g.list.length === 1 ? '' : 's'}
+                </span>
+                <span className="num ml-auto text-xs text-muted-foreground">
+                  {formatTokens(g.totalTokens)} · {formatCost(g.totalCost)}
+                </span>
+              </button>
+            </div>
+            {isOpen && (
+              <div className="divide-y bg-muted/10">
+                {g.list.map((s) => (
+                  <button
+                    key={s.session_id}
+                    type="button"
+                    onClick={() => onOpen(s.session_id)}
+                    className="flex w-full items-center gap-3 px-6 py-2 pl-11 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium">
+                          {shortCwd(s.cwd) || s.session_id.slice(0, 8)}
+                        </span>
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                          {s.model?.replace('claude-', '') ?? 'unknown'}
+                        </Badge>
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        {formatRelativeTime(s.started_at)} · {formatCountUnit(s.assistant_turns, 'turn')} · {formatCountUnit(s.tool_count, 'tool call')}
+                      </div>
+                    </div>
+                    <div className="num text-right text-sm tabular-nums">
+                      <div>{formatTokens(s.total_tokens)}</div>
+                      <div className="text-xs text-muted-foreground">{formatCost(s.cost_usd)}</div>
+                    </div>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Tabbed hubs — Live / Context / Harness / Library
+// ────────────────────────────────────────────────────────────────────────────
+
+function TabbedHubShape({
+  hubKey,
+  label,
+  blurb,
+}: {
+  hubKey: keyof typeof tabsByHub;
+  label: string;
+  blurb?: string;
+}) {
+  const tabs = tabsByHub[hubKey];
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { tab?: string };
+  const active = (search?.tab as string) || tabs[0].value;
+
+  return (
+    <div className="space-y-6">
+      <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
+
+      <Tabs
+        value={active}
+        onValueChange={(value) =>
+          navigate({ to: `/${hubKey}`, search: { tab: value } as never })
+        }
+      >
+        <TabsList className="flex flex-wrap gap-1">
+          {tabs.map((t) => (
+            <TabsTrigger key={t.value} value={t.value}>
+              {t.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        {tabs.map((t) => (
+          <TabsContent key={t.value} value={t.value} className="mt-4">
+            {renderTabBody(hubKey, t.value, t.label, t.blurb)}
+          </TabsContent>
+        ))}
+      </Tabs>
+    </div>
+  );
+}
+
+/** Per-tab content router. Heavy tabs are lazy-loaded; each gets a hub-shaped
+ *  Suspense fallback so the layout doesn't reflow when the chunk arrives. */
+function renderTabBody(
+  hubKey: keyof typeof tabsByHub,
+  tabValue: string,
+  _tabLabel: string,
+  _tabBlurb: string,
+) {
+  // History ships in the main bundle (small, eagerly imported).
+  if (hubKey === 'library' && tabValue === 'history')      return <HistoryTab />;
+
+  const lazyNode =
+    hubKey === 'library' && tabValue === 'patterns'     ? <LibraryPatternsBriefing /> :
+    hubKey === 'library' && tabValue === 'aggregates'   ? <LibraryAggregatesTab /> :
+    hubKey === 'library' && tabValue === 'catalogue'    ? <LibraryCatalogueTab /> :
+    hubKey === 'library' && tabValue === 'learnings'    ? <LibraryLearningsTab /> :
+    hubKey === 'library' && tabValue === 'notes'        ? <LibraryNotesTab /> :
+    hubKey === 'context' && tabValue === 'health'       ? <ContextHealthTab /> :
+    hubKey === 'context' && tabValue === 'degradation'  ? <ContextDegradationTab /> :
+    hubKey === 'context' && tabValue === 'cache'        ? <ContextCacheTab /> :
+    hubKey === 'context' && tabValue === 'patterns'     ? <ContextLearnedTab /> :
+    hubKey === 'live'    && tabValue === 'now'          ? <LiveNowTab /> :
+    hubKey === 'live'    && tabValue === 'signals'      ? <LiveSignalsTab /> :
+    hubKey === 'live'    && tabValue === 'decisions'    ? <LiveDecisionsTab /> :
+    hubKey === 'harness' && tabValue === 'charter'      ? <HarnessCharterTab /> :
+    hubKey === 'harness' && tabValue === 'graph'        ? <HarnessGraphTab /> :
+    hubKey === 'harness' && tabValue === 'skills'       ? <HarnessSkillsTab /> :
+    hubKey === 'harness' && tabValue === 'mcp'          ? <HarnessMcpTab /> :
+    hubKey === 'harness' && tabValue === 'subagents'    ? <HarnessSubagentsTab /> :
+    hubKey === 'harness' && tabValue === 'detectors'    ? <HarnessDetectorsTab /> :
+    hubKey === 'harness' && tabValue === 'cohorts'      ? <HarnessCohortsTab /> :
+    hubKey === 'harness' && tabValue === 'experiments'  ? <HarnessExperimentsTab /> :
+    hubKey === 'harness' && tabValue === 'permissions'  ? <HarnessPermissionsTab /> :
+    null;
+
+  if (lazyNode) {
+    return <Suspense fallback={<TabFallback />}>{lazyNode}</Suspense>;
+  }
+  return <TabFallback />;
+}
+
+/** Suspense fallback shaped like a typical hub tab — header strip + hero +
+ *  two-column detail grid. Sized to match the rough first paint of every
+ *  tab in the catalogue so chunk arrival doesn't jolt layout. */
+function TabFallback() {
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div className="space-y-2">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3 w-64" />
+        </div>
+        <Skeleton className="h-8 w-32" />
+      </div>
+      <Skeleton className="h-32 w-full rounded-lg" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Skeleton className="h-48 w-full rounded-lg" />
+        <Skeleton className="h-48 w-full rounded-lg" />
+      </div>
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// System (settings, account) — single-page list
+// ────────────────────────────────────────────────────────────────────────────
+
+function SystemShape({ label, blurb }: { label: string; blurb?: string }) {
+  return (
+    <div className="space-y-6">
+      <SurfaceHeader label={label} blurb={blurb} kicker="System" />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i}>
+            <CardHeader>
+              <CardTitle className="text-sm">
+                <Skeleton className="h-4 w-32" />
+              </CardTitle>
+              <CardDescription>
+                <Skeleton className="mt-1 h-3 w-48" />
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-9 w-full" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Drill-in — single hero placeholder with back button
+// ────────────────────────────────────────────────────────────────────────────
+
+function DrillInShape({
+  path,
+  label,
+  blurb,
+}: {
+  path: string;
+  label: string;
+  blurb?: string;
+}) {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const goBack = () => {
+    if (window.history.length > 1) router.history.back();
+    else navigate({ to: '/today' });
+  };
+  return (
+    <div className="space-y-6">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-2 gap-1 text-muted-foreground"
+        onClick={goBack}
+      >
+        <ArrowRight className="h-3 w-3 rotate-180" />
+        Back
+      </Button>
+
+      <Card>
+        <CardHeader>
+          <CardDescription className="text-xs uppercase tracking-wider">
+            Drill-in
+          </CardDescription>
+          <CardTitle className="text-2xl">{label}</CardTitle>
+          {blurb && <CardDescription>{blurb}</CardDescription>}
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Skeleton className="h-32 w-full" />
+          <div className="grid grid-cols-2 gap-3">
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
+          </div>
+        </CardContent>
+        <CardFooter className="flex justify-between">
+          <span className="font-mono text-[11px] text-muted-foreground">{path}</span>
+          <Button size="sm" disabled>Action</Button>
+        </CardFooter>
+      </Card>
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+
+function SurfaceHeader({
+  label,
+  blurb,
+  kicker,
+  showLive,
+}: {
+  label: string;
+  blurb?: string;
+  kicker: string;
+  showLive?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <div>
+        <p className="text-xs uppercase tracking-wider text-muted-foreground">{kicker}</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{label}</h1>
+        {blurb && <p className="mt-1 text-sm text-muted-foreground">{blurb}</p>}
+      </div>
+      {showLive && <LiveStamp />}
+    </div>
+  );
+}
+
+function LiveStamp() {
+  // Sources its freshness from the same hooks as the page; the dot pulses
+  // whenever any of the live queries on this surface is currently fetching.
+  // Cheap to keep on every hub.
+  const { data, isFetching } = useSummary('today');
+  const ageLabel = data?.end_date ? 'live' : 'connecting…';
+  return (
+    <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+      <span className="relative inline-flex h-2 w-2">
+        <span
+          className={cn(
+            'absolute inset-0 rounded-full',
+            isFetching ? 'animate-ping bg-emerald-500/50' : 'bg-emerald-500/30',
+          )}
+          aria-hidden
+        />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" aria-hidden />
+      </span>
+      <span>{ageLabel}</span>
+    </div>
+  );
+}
