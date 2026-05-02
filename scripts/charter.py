@@ -340,6 +340,59 @@ def _classify_outcome(pre: int, post: int) -> str:
     return "neutral"
 
 
+def cell_deep(conn: sqlite3.Connection, component: str, lens: str, axis_val: str) -> dict[str, Any]:
+    """Deep payload — same shape as cell_detail + related cells + action history.
+
+    The `lens` arg is the axis VALUE (e.g. 'sensor' or 'hook'), not the lens
+    kind. Backend infers kind from value so the URL stays compact (one
+    parameter for the cell coordinate, not two). The deep payload extends the
+    sheet payload with cross-cell context — same row + same column
+    neighbours, plus a recent slice of actions_log entries scoped to the
+    primitives that live in this cell.
+    """
+    lens_kind = "control_types" if axis_val in ("guide", "sensor", "action", "audit") else "extension_tiers"
+    base = cell_detail(conn, component, lens_kind, axis_val)
+    state = compute_state(conn)
+
+    axis_field = "control_type" if lens_kind == "control_types" else "extension_tier"
+    components = state["matrix"]["components"]
+    cols = (state["matrix"]["control_types"] if lens_kind == "control_types"
+            else state["matrix"]["extension_tiers"])
+
+    row_data = state["matrix"][f"by_{axis_field}"][component]
+    related_row = [{"axis_val": c, "tier": row_data[c]["tier"]}
+                   for c in cols if c != axis_val]
+
+    related_column = []
+    for comp in components:
+        if comp == component:
+            continue
+        comp_data = state["matrix"][f"by_{axis_field}"][comp]
+        related_column.append({"component": comp, "tier": comp_data[axis_val]["tier"]})
+
+    related = {"row": related_row, "column": related_column}
+
+    # Actions whose primitive belongs in this cell — pattern_id matches the
+    # primitive's id (apply-flow logs the primitive id as pattern_id).
+    primitive_ids = row_data[axis_val]["primitive_ids"]
+    history_rows: list[dict[str, Any]] = []
+    if primitive_ids:
+        placeholders = ",".join("?" for _ in primitive_ids)
+        try:
+            cur = conn.execute(f"""
+                SELECT id, kind, target_path, status, applied_at, uninstalled_at, pattern_id
+                FROM actions_log
+                WHERE pattern_id IN ({placeholders})
+                ORDER BY applied_at DESC
+                LIMIT 20
+            """, primitive_ids)
+            history_rows = [dict(r) for r in cur.fetchall()]
+        except sqlite3.OperationalError:
+            history_rows = []
+
+    return {**base, "related": related, "action_history": history_rows}
+
+
 def compute_practice() -> dict[str, Any]:
     """Read the 5 substrate logs + technique-registry; compute scoreboard state."""
     return {

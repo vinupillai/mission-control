@@ -2847,6 +2847,27 @@ def harness_charter_cell(
         conn.close()
 
 
+@app.get("/api/harness/charter/cell/{component}/{lens}")
+def harness_charter_cell_deep(component: str, lens: str) -> dict[str, Any]:
+    """Deep cell payload. URL `lens` is the axis value (e.g. 'sensor' or 'hook')."""
+    from charter import cell_deep
+    conn = connect()
+    try:
+        try:
+            return cell_deep(conn, component, lens, lens)
+        except Exception as e:  # noqa: BLE001
+            return {
+                "error": str(e),
+                "component": component, "lens": lens,
+                "investments": [], "deployed": [], "pain_trend": [],
+                "doctrine_chips": [], "summary": {},
+                "related": {"row": [], "column": []},
+                "action_history": [],
+            }
+    finally:
+        conn.close()
+
+
 def _iso_start(rng: Range) -> str:
     """ISO-8601 UTC bound for session.started_at queries."""
     now_local = datetime.now().astimezone()
