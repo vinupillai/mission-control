@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { LoadingState } from '@/components/widgets/charter/loading-states';
-import { Card, CardContent } from '@/components/ui/card';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DoctrinePrimitives } from '@/components/widgets/charter/DoctrinePrimitives';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { CellSheet } from '@/components/widgets/charter/CellSheet';
 import { PracticeLayer } from '@/components/widgets/charter/PracticeLayer';
+import { CharterOnboardingCard } from '@/components/widgets/charter/CharterOnboardingCard';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { useHarnessCharter } from '@/hooks/useApi';
@@ -58,38 +58,41 @@ export function HarnessCharterTab() {
 
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  const yamlEmpty = !!data && data.primitives.length === 0;
+
   return (
     <div className="space-y-8">
-      {data?.primitives.length === 0 && (
-        <Card>
-          <CardContent className="py-6 text-center text-xs italic text-muted-foreground">
-            No primitives in <code>docs/harness engineering/harness-doctrine-map.yml</code>. Add some to populate this hub.
-          </CardContent>
-        </Card>
-      )}
+      {yamlEmpty ? <CharterOnboardingCard /> : null}
 
-      {loading ? (
-        <LoadingState label="Loading priority hero strip…" height="h-32" />
-      ) : (
-        <HeroStrip
-          hero={data?.hero ?? []}
-          onApply={(p) => setApplyTarget(p)}
-        />
-      )}
+      {/* Hero strip + primitives only render when the YAML has content. With
+          an empty YAML there's no priority to compute and no primitive to
+          show — the OnboardingCard above is the user's first action. */}
+      {!yamlEmpty ? (
+        loading ? (
+          <LoadingState label="Loading priority hero strip…" height="h-32" />
+        ) : (
+          <HeroStrip
+            hero={data?.hero ?? []}
+            onApply={(p) => setApplyTarget(p)}
+          />
+        )
+      ) : null}
 
-      {loading ? (
-        <LoadingState label="Loading doctrine primitives…" height="h-[520px]" />
-      ) : (
-        <DoctrinePrimitives
-          primitives={primitives}
-          onApply={(p) => setApplyTarget(p)}
-          onChipClick={(component, controlType) =>
-            setDrill({ component, axisVal: controlType, lens: 'control_types' })
-          }
-        />
-      )}
+      {!yamlEmpty ? (
+        loading ? (
+          <LoadingState label="Loading doctrine primitives…" height="h-[520px]" />
+        ) : (
+          <DoctrinePrimitives
+            primitives={primitives}
+            onApply={(p) => setApplyTarget(p)}
+            onChipClick={(component, controlType) =>
+              setDrill({ component, axisVal: controlType, lens: 'control_types' })
+            }
+          />
+        )
+      ) : null}
 
-      {summary ? (
+      {summary && summary.total > 0 ? (
         <div className="grid gap-3 md:grid-cols-4">
           <StatBox kicker="Covered"
                    value={`${formatCount(summary.deployed)} / ${formatCount(summary.total)}`}
