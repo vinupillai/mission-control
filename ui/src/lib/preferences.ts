@@ -35,6 +35,8 @@ export type CohortSpec = { id: string; name: string; filter: string };
 
 export type CharterLens = 'control_types' | 'extension_tiers';
 
+export type TokenChartMode = 'absolute' | 'percent' | 'cost';
+
 export type Preferences = {
   activity:        { filter: ActivityFilter };
   today:           { intent: string };
@@ -45,6 +47,7 @@ export type Preferences = {
   'cohorts.A':     { spec: CohortSpec };
   'cohorts.B':     { spec: CohortSpec };
   'charter.lens':  { value: CharterLens };
+  'context.tokenChart': { mode: TokenChartMode };
 };
 
 const DEFAULT_COHORT_A: CohortSpec = { id: 'errors-gt-5', name: 'Sessions with errors > 5', filter: 'errors:gt:5' };
@@ -60,6 +63,7 @@ const DEFAULTS: Preferences = {
   'cohorts.A':     { spec: DEFAULT_COHORT_A },
   'cohorts.B':     { spec: DEFAULT_COHORT_B },
   'charter.lens':  { value: 'control_types' },
+  'context.tokenChart': { mode: 'absolute' },
 };
 
 const STORAGE_KEY = 'mc:prefs:v1';
@@ -70,6 +74,8 @@ const ACTIVITY_FILTERS: readonly ActivityFilter[] =
 const RANGES: readonly Range[] = ['today', '7d', '30d', 'all'] as const;
 
 const CHARTER_LENSES: readonly CharterLens[] = ['control_types', 'extension_tiers'] as const;
+
+const TOKEN_CHART_MODES: readonly TokenChartMode[] = ['absolute', 'percent', 'cost'] as const;
 
 // ---------- Validation + merge ---------------------------------------------
 
@@ -101,6 +107,10 @@ function migrate(raw: unknown): Preferences {
   if (isObject(raw['charter.lens']) && typeof raw['charter.lens'].value === 'string'
       && (CHARTER_LENSES as readonly string[]).includes(raw['charter.lens'].value)) {
     next['charter.lens'].value = raw['charter.lens'].value as CharterLens;
+  }
+  if (isObject(raw['context.tokenChart']) && typeof raw['context.tokenChart'].mode === 'string'
+      && (TOKEN_CHART_MODES as readonly string[]).includes(raw['context.tokenChart'].mode)) {
+    next['context.tokenChart'].mode = raw['context.tokenChart'].mode as TokenChartMode;
   }
   for (const key of ['cohorts.A', 'cohorts.B'] as const) {
     const node = raw[key];
