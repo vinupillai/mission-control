@@ -9,8 +9,10 @@ import { primitiveToActionRequest } from '@/components/widgets/charter/primitive
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
+import { DrillSheet } from '@/components/widgets/charter/DrillSheet';
 import { TokenCompositionChart } from '@/components/widgets/charter/TokenCompositionChart';
 import { useHarnessCharter, useUsage } from '@/hooks/useApi';
+import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatPercentRaw, formatTokens } from '@/lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -25,6 +27,7 @@ export function HarnessContextTab() {
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: usage, isLoading: loadingUsage } = useUsage('30d');
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [pressureDrillOpen, setPressureDrillOpen] = useState(false);
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'context'),
@@ -69,11 +72,24 @@ export function HarnessContextTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  // High-pressure day list — derived from the same usageDays + threshold pair.
+  const pressureDays = useMemo(() => {
+    if (pressureThreshold === 0) return [];
+    return usageDays
+      .map((d) => ({
+        date: d.date,
+        total: d.cache_read_tokens + d.cache_create_tokens + d.input_tokens + d.output_tokens,
+      }))
+      .filter((d) => d.total > pressureThreshold)
+      .sort((a, b) => b.total - a.total);
+  }, [usageDays, pressureThreshold]);
+
   const contextInsights = useMemo<Insight[]>(() => {
     const out: Insight[] = [];
     if (usageDays.length === 0) return out;
 
-    // A — high-pressure days (P90+)
+    // A — high-pressure days (P90+). Primary: install the anxiety detector
+    // (the action). Secondary: open a drill listing the high-pressure days.
     if (resetCount > 3) {
       const prim =
         findPrimitiveById(allPrimitives, 'context-anxiety-detector')
@@ -82,25 +98,37 @@ export function HarnessContextTab() {
         observation: `${formatCount(resetCount)} days exceeded ${formatTokens(pressureThreshold)} tokens (P90 of the window) — sessions hit context pressure repeatedly.`,
         recommendation: 'Install a context-anxiety detector hook to catch premature wraps before context fills.',
         severity: 'critical',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Review pressure days',
         onCta: prim
           ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+          : () => setPressureDrillOpen(true),
+        secondaryCtaLabel: prim ? 'Review pressure days' : undefined,
+        onSecondaryCta: prim ? () => setPressureDrillOpen(true) : undefined,
       });
     }
 
-    // B — cache opportunity (cache_read share < 50%)
+    // B — cache opportunity (cache_read share < 50%). The deep operational
+    // data lives at /context, so cross-surface navigation is legitimate here —
+    // push a return-context key so the user lands back on this tab.
     if (grandTotal > 0 && cacheReadShare < 0.5) {
       out.push({
         observation: `Cache reads are only ${formatPercentRaw(cacheReadShare * 100)} of total tokens — you're paying full price more than necessary.`,
         recommendation: 'Review whether long-lived context (CLAUDE.md, system prompts) is being cached effectively.',
         severity: 'opportunity',
         ctaLabel: 'View context ops',
-        onCta: () => navigate({ to: '/context' as never }),
+        onCta: () => {
+          const key = pushReturnContext({
+            label: 'Context · cache opportunity',
+            to: '/harness?tab=context',
+          });
+          navigate({ to: `/context?return=${key}` as never });
+        },
       });
     }
 
-    // C — output dominance (output > 40%)
+    // C — output dominance (output > 40%). Primary: install token-budget alarm
+    // when the primitive exists; otherwise drop the CTA — observation alone
+    // tells the user where the spend is going.
     const outputShare = grandTotal > 0 ? totals.output / grandTotal : 0;
     if (outputShare > 0.4) {
       const prim = findPrimitiveById(allPrimitives, 'token-budget-alarm');
@@ -108,10 +136,8 @@ export function HarnessContextTab() {
         observation: `Output tokens are ${formatPercentRaw(outputShare * 100)} of spend — your sessions skew heavy on generation.`,
         recommendation: 'Consider a token-budget alarm hook to cap per-turn output.',
         severity: 'warn',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : undefined,
+        onCta: prim ? () => setApplyTarget(prim) : undefined,
       });
     }
     return out;
@@ -198,6 +224,33 @@ export function HarnessContextTab() {
           onApplied={onApplied}
         />
       ) : null}
+
+      <DrillSheet
+        open={pressureDrillOpen}
+        onOpenChange={(o) => setPressureDrillOpen(o)}
+        kicker="High-pressure days"
+        title={`${formatCount(pressureDays.length)} day${pressureDays.length === 1 ? '' : 's'} above ${formatTokens(pressureThreshold)}`}
+        description="Days where total token traffic crossed the P90 of the window — the days your context-anxiety detector would have fired."
+        sections={[
+          {
+            title: 'Days ranked by total tokens',
+            body: pressureDays.length === 0 ? (
+              <p className="text-[11px] italic text-muted-foreground">No high-pressure days in this window.</p>
+            ) : (
+              <ul className="divide-y rounded-md border">
+                {pressureDays.map((d) => (
+                  <li key={d.date} className="flex items-center justify-between px-3 py-2 text-xs">
+                    <span className="font-medium">{d.date}</span>
+                    <span className="num text-[10px] text-muted-foreground">{formatTokens(d.total)}</span>
+                  </li>
+                ))}
+              </ul>
+            ),
+          },
+        ]}
+        returnLabel={'Context · pressure days'}
+        returnTo={'/harness?tab=context'}
+      />
     </div>
   );
 }
