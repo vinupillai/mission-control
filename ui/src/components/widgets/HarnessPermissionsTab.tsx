@@ -3,70 +3,34 @@ import { ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { useHarnessCharter, useHarnessPermissions } from '@/hooks/useApi';
-import { formatCount, formatPercent } from '@/lib/format';
+import { formatCount, formatPercent, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import {
-  sankey as d3sankey,
-  sankeyLinkHorizontal,
-  type SankeyGraph,
-  type SankeyNode,
-} from 'd3-sankey';
-import type { CharterPrimitive, HarnessAuditEntry } from '@/lib/api';
+import type { CharterPrimitive, HarnessAuditEntry, HarnessPermissionRing } from '@/lib/api';
 
-const VIEW_W = 720;
-const VIEW_H = 320;
+type PerToolRow = {
+  tool: string;
+  ring: HarnessAuditEntry['ring'];
+  grants: number;
+  denies: number;
+  total: number;
+  denyRate: number;
+};
 
-// ─── Sankey graph types ────────────────────────────────────────────────────
-//
-// Three columns:
-//   col 0  tool category (read / write / shell / network / mcp / other)
-//   col 1  decision ring (user / sandbox / kernel)
-//   col 2  outcome (granted / denied)
-// Link weight = number of audit entries flowing along that path.
+const TOP_TOOLS = 10;
 
-type NodeCategory = 'category' | 'ring' | 'outcome';
-type SankeyN = { name: string; category: NodeCategory };
-type SankeyL = { source: number; target: number; value: number };
-
-// Tool-name → coarse category. Read tools first, then write/shell/etc.
-function classifyTool(tool: string): string {
-  const t = tool.toLowerCase();
-  if (t.startsWith('mcp')) return 'mcp';
-  if (/^(read|grep|glob|ls|cat|find|search)/.test(t)) return 'read';
-  if (/^(write|edit|patch|str_replace|multiedit)/.test(t)) return 'write';
-  if (/^(bash|exec|run|shell|launchctl|kill)/.test(t)) return 'shell';
-  if (/^(fetch|curl|http|web|gh|git\s+push)/.test(t)) return 'network';
-  return 'other';
-}
-
-const CATEGORY_ORDER = ['read', 'write', 'shell', 'network', 'mcp', 'other'] as const;
-const RING_ORDER = ['user', 'sandbox', 'kernel'] as const;
-const OUTCOME_ORDER = ['granted', 'denied'] as const;
-
-function ringColourClass(ring: string): string {
-  if (ring === 'user')    return 'fill-chart-2';
-  if (ring === 'sandbox') return 'fill-chart-1';
-  return 'fill-chart-5';
-}
-
-function ringStrokeClass(ring: string): string {
-  if (ring === 'user')    return 'stroke-chart-2/40';
-  if (ring === 'sandbox') return 'stroke-chart-1/40';
-  return 'stroke-chart-5/40';
-}
-
-function outcomeColourClass(outcome: string): string {
-  return outcome === 'granted' ? 'fill-chart-2/70' : 'fill-chart-5/70';
-}
+const RING_TONE: Record<HarnessAuditEntry['ring'], { swatch: string; text: string; label: string }> = {
+  user:    { swatch: 'bg-chart-2',    text: 'text-chart-2',    label: 'user · auto-approve' },
+  sandbox: { swatch: 'bg-chart-1',    text: 'text-chart-1',    label: 'sandbox · ask' },
+  kernel:  { swatch: 'bg-chart-5',    text: 'text-chart-5',    label: 'kernel · deny / boundary' },
+};
 
 export function HarnessPermissionsTab() {
   const qc = useQueryClient();
@@ -79,65 +43,37 @@ export function HarnessPermissionsTab() {
     [charter],
   );
 
-  // Build the 3-column sankey from the audit log. Each entry contributes one
-  // unit of weight along category → ring → outcome.
-  const sankeyGraph = useMemo(() => {
+  // Per-tool decision aggregation from the real audit log. The audit ships
+  // grant/deny rows tagged with ring + tool — no defensive `as any` needed.
+  const perTool: PerToolRow[] = useMemo(() => {
     const audit = perms?.audit ?? [];
-    if (audit.length === 0) return null;
-
-    // Aggregate edge weights by (category, ring) and (ring, outcome).
-    const catRing = new Map<string, number>();
-    const ringOut = new Map<string, number>();
-    const catSet = new Set<string>();
-    const ringSet = new Set<string>();
-    const outcomeSet = new Set<string>();
-    for (const a of audit as HarnessAuditEntry[]) {
-      const cat = classifyTool(a.tool);
-      const outcome = a.outcome === 'grant' ? 'granted' : 'denied';
-      const k1 = `${cat}::${a.ring}`;
-      const k2 = `${a.ring}::${outcome}`;
-      catRing.set(k1, (catRing.get(k1) ?? 0) + 1);
-      ringOut.set(k2, (ringOut.get(k2) ?? 0) + 1);
-      catSet.add(cat); ringSet.add(a.ring); outcomeSet.add(outcome);
+    if (audit.length === 0) return [];
+    const map = new Map<string, PerToolRow>();
+    for (const a of audit) {
+      const key = `${a.tool}::${a.ring}`;
+      const row = map.get(key) ?? { tool: a.tool, ring: a.ring, grants: 0, denies: 0, total: 0, denyRate: 0 };
+      if (a.outcome === 'grant') row.grants += 1; else row.denies += 1;
+      row.total += 1;
+      row.denyRate = row.total > 0 ? row.denies / row.total : 0;
+      map.set(key, row);
     }
-    if (catRing.size === 0) return null;
-
-    // Stable ordering: predefined arrays filtered to what's present.
-    const cats     = CATEGORY_ORDER.filter((c) => catSet.has(c));
-    const rings    = RING_ORDER.filter((r) => ringSet.has(r));
-    const outcomes = OUTCOME_ORDER.filter((o) => outcomeSet.has(o));
-
-    const nodes: SankeyN[] = [
-      ...cats.map((c) => ({ name: c, category: 'category' as const })),
-      ...rings.map((r) => ({ name: r, category: 'ring' as const })),
-      ...outcomes.map((o) => ({ name: o, category: 'outcome' as const })),
-    ];
-
-    const idx = (name: string, cat: NodeCategory) =>
-      nodes.findIndex((n) => n.name === name && n.category === cat);
-
-    const links: SankeyL[] = [];
-    for (const [k, v] of catRing) {
-      const [c, r] = k.split('::');
-      links.push({ source: idx(c, 'category'), target: idx(r, 'ring'), value: v });
-    }
-    for (const [k, v] of ringOut) {
-      const [r, o] = k.split('::');
-      links.push({ source: idx(r, 'ring'), target: idx(o, 'outcome'), value: v });
-    }
-
-    const layout = d3sankey<SankeyN, SankeyL>()
-      .nodeWidth(14)
-      .nodePadding(18)
-      .extent([[10, 10], [VIEW_W - 10, VIEW_H - 20]]);
-
-    return layout({
-      nodes: nodes.map((n) => ({ ...n })),
-      links: links.map((l) => ({ ...l })),
-    }) as SankeyGraph<SankeyN, SankeyL>;
+    return Array.from(map.values()).sort((a, b) => b.total - a.total).slice(0, TOP_TOOLS);
   }, [perms]);
 
-  const linkPath = useMemo(() => sankeyLinkHorizontal<SankeyN, SankeyL>(), []);
+  const ringTotals = useMemo(() => {
+    const audit = perms?.audit ?? [];
+    const totals: Record<HarnessAuditEntry['ring'], { grants: number; denies: number; total: number }> = {
+      user:    { grants: 0, denies: 0, total: 0 },
+      sandbox: { grants: 0, denies: 0, total: 0 },
+      kernel:  { grants: 0, denies: 0, total: 0 },
+    };
+    for (const a of audit) {
+      const t = totals[a.ring];
+      if (a.outcome === 'grant') t.grants += 1; else t.denies += 1;
+      t.total += 1;
+    }
+    return totals;
+  }, [perms]);
 
   const onApplied = () => {
     if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
@@ -147,11 +83,24 @@ export function HarnessPermissionsTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
-  // Stat strip — pull from `summary` (always present) plus derived ring counts.
+  // Real summary fields — no defensive casts.
   const grants = perms?.summary.grants_30d ?? 0;
   const denies = perms?.summary.denies_30d ?? 0;
   const denyRate = perms?.summary.deny_rate ?? 0;
   const ringCount = perms?.rings.length ?? 0;
+
+  // Takeaways — both rooted in real per-tool aggregates.
+  const takeawayLine = useMemo(() => {
+    if (perTool.length === 0) {
+      return 'Audit log is empty for the current window — no decisions to score.';
+    }
+    const denied = perTool.filter((r) => r.denies > 0).sort((a, b) => b.denies - a.denies);
+    if (denied.length === 0) {
+      return `Top tool by decision volume is ${perTool[0].tool} (${formatCount(perTool[0].total)} grants, 0 denies) — fail-closed boundary is holding without friction.`;
+    }
+    const top = denied[0];
+    return `${top.tool} drove ${formatCount(top.denies)} denies on the ${top.ring} ring (${formatPercentRaw(top.denyRate * 100)} deny rate) — review whether the rule should auto-approve a tighter sub-pattern.`;
+  }, [perTool]);
 
   return (
     <div className="space-y-6">
@@ -170,118 +119,29 @@ export function HarnessPermissionsTab() {
         </div>
       </div>
 
-      {/* Primary viz — d3 sankey */}
+      {/* Primary viz — per-tool decision table + ring strip */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Permission flow</CardTitle>
+          <CardTitle className="text-sm">Per-tool decisions · 30d</CardTitle>
           <CardDescription className="text-xs">
-            Tool category → decision ring → outcome · ribbon thickness = audit count over the last 30d
+            Real audit log grouped by <code>tool × ring</code> · top {TOP_TOOLS} by decision volume.
+            Grants &amp; denies are concrete entries from <code>HarnessPermissionsResponse.audit</code>.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {loadingPerms ? (
-            <Skeleton className="h-[320px] w-full" />
-          ) : !sankeyGraph ? (
+            <Skeleton className="h-72 w-full" />
+          ) : perTool.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
-              No permission audit entries in this range.
+              No permission audit entries in this window.
             </p>
           ) : (
-            <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="w-full" aria-label="Permission flow sankey">
-              {/* Links — colour by the ring on either end so the eye traces the
-                  three-ring boundary visually through every ribbon. */}
-              {sankeyGraph.links.map((link, i) => {
-                const path = linkPath(link);
-                if (!path) return null;
-                const sourceNode = link.source as SankeyNode<SankeyN, SankeyL>;
-                const targetNode = link.target as SankeyNode<SankeyN, SankeyL>;
-                // The ring sits in either source (col 0→1 link) or target (col 1→2 link).
-                const ringName = sourceNode.category === 'ring' ? sourceNode.name
-                              :  targetNode.category === 'ring' ? targetNode.name
-                              :  null;
-                const strokeClass = ringName ? ringStrokeClass(ringName) : 'stroke-muted-foreground/40';
-                return (
-                  <Tooltip key={i}>
-                    <TooltipTrigger asChild>
-                      <path
-                        d={path}
-                        className={cn(strokeClass, 'fill-none transition-opacity hover:opacity-100')}
-                        strokeOpacity={0.6}
-                        strokeWidth={Math.max(1, link.width ?? 1)}
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <div className="space-y-0.5 text-[11px]">
-                        <div className="font-medium">
-                          {sourceNode.name} → {targetNode.name}
-                        </div>
-                        <div className="num text-muted-foreground">
-                          {formatCount(link.value)} {link.value === 1 ? 'decision' : 'decisions'}
-                        </div>
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-
-              {/* Nodes — colour key:
-                    category column = muted (no opinion expressed here)
-                    ring column     = chart-2 / chart-1 / chart-5 (user / sandbox / kernel)
-                    outcome column  = chart-2 (granted) or chart-5 (denied) */}
-              {sankeyGraph.nodes.map((node, i) => {
-                const fillClass =
-                  node.category === 'ring'    ? ringColourClass(node.name) :
-                  node.category === 'outcome' ? outcomeColourClass(node.name) :
-                                                'fill-muted-foreground/40';
-                const x0 = node.x0 ?? 0;
-                const x1 = node.x1 ?? 0;
-                const y0 = node.y0 ?? 0;
-                const y1 = node.y1 ?? 0;
-                const labelLeft = x0 < VIEW_W / 2;
-                return (
-                  <Tooltip key={i}>
-                    <TooltipTrigger asChild>
-                      <g>
-                        <rect
-                          x={x0}
-                          y={y0}
-                          width={x1 - x0}
-                          height={y1 - y0}
-                          className={cn(fillClass, 'transition-opacity hover:opacity-90')}
-                        />
-                        <text
-                          x={labelLeft ? x0 - 6 : x1 + 6}
-                          y={(y0 + y1) / 2}
-                          textAnchor={labelLeft ? 'end' : 'start'}
-                          dy="0.35em"
-                          className="pointer-events-none fill-muted-foreground"
-                          fontSize="10"
-                        >
-                          {node.name}
-                        </text>
-                      </g>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <div className="space-y-0.5 text-[11px]">
-                        <div className="font-medium">{node.name}</div>
-                        <div className="text-muted-foreground capitalize">{node.category} column</div>
-                        <div className="num text-muted-foreground">
-                          {formatCount((node.value ?? 0))} {((node.value ?? 0) === 1) ? 'decision' : 'decisions'}
-                        </div>
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </svg>
+            <div className="space-y-4">
+              <RingStrip totals={ringTotals} />
+              <PerToolList rows={perTool} />
+            </div>
           )}
-          <ChartLegend
-            className="mt-3"
-            items={[
-              { kind: 'mid',  label: 'user ring · auto-approve' },
-              { kind: 'high', label: 'sandbox ring · ask' },
-              { kind: 'peak', label: 'kernel ring · deny / boundary' },
-            ]}
-          />
+          <Takeaway>{takeawayLine}</Takeaway>
         </CardContent>
       </Card>
 
@@ -312,6 +172,29 @@ export function HarnessPermissionsTab() {
           sub={`across ${formatCount(ringCount)} rings`}
         />
       </div>
+
+      {/* Rings — real `rings` field, real permitted/denied lists */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Decision rings</CardTitle>
+          <CardDescription className="text-xs">
+            Configured rings · permitted &amp; denied tool patterns from <code>rings[*].permitted / denied</code>
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingPerms ? (
+            <Skeleton className="h-32 w-full" />
+          ) : !perms || perms.rings.length === 0 ? (
+            <p className="text-[11px] italic text-muted-foreground">No rings configured.</p>
+          ) : (
+            <ul className="space-y-3">
+              {perms.rings.map((r) => (
+                <RingRow key={r.id} ring={r} />
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Primitives ranked */}
       <Card>
@@ -350,5 +233,152 @@ export function HarnessPermissionsTab() {
         />
       ) : null}
     </div>
+  );
+}
+
+// ─── Ring strip — segmented bar of grants/denies per ring ──────────────────
+
+function RingStrip({
+  totals,
+}: {
+  totals: Record<HarnessAuditEntry['ring'], { grants: number; denies: number; total: number }>;
+}) {
+  const grandTotal = totals.user.total + totals.sandbox.total + totals.kernel.total;
+  if (grandTotal === 0) return null;
+  const rings: HarnessAuditEntry['ring'][] = ['user', 'sandbox', 'kernel'];
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span>Ring distribution</span>
+        <span className="num">{formatCount(grandTotal)} decisions</span>
+      </div>
+      <div className="flex h-3 w-full overflow-hidden rounded">
+        {rings.map((r) => {
+          const t = totals[r];
+          if (t.total === 0) return null;
+          const pct = (t.total / grandTotal) * 100;
+          return (
+            <div
+              key={r}
+              className={cn(RING_TONE[r].swatch, 'h-full')}
+              style={{ width: `${pct}%` }}
+              aria-label={`${r} ring ${formatPercentRaw(pct)}`}
+            />
+          );
+        })}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
+        {rings.map((r) => {
+          const t = totals[r];
+          if (t.total === 0) return null;
+          return (
+            <span key={r} className="inline-flex items-center gap-1.5">
+              <span aria-hidden className={cn('h-2 w-3 rounded-sm', RING_TONE[r].swatch)} />
+              <span>
+                {RING_TONE[r].label} · <span className="num">{formatCount(t.grants)} grants</span> ·{' '}
+                <span className="num">{formatCount(t.denies)} denies</span>
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─── Per-tool decision rows ────────────────────────────────────────────────
+
+function PerToolList({ rows }: { rows: PerToolRow[] }) {
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  return (
+    <div className="overflow-hidden rounded-md border">
+      <div
+        className="grid gap-3 border-b bg-muted/30 px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground"
+        style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1.5fr' }}
+      >
+        <div>Tool · ring</div>
+        <div className="text-right">Grants</div>
+        <div className="text-right">Denies</div>
+        <div className="text-right">Deny rate</div>
+        <div>Volume</div>
+      </div>
+      <ul className="divide-y">
+        {rows.map((r, i) => {
+          const widthPct = Math.min(100, Math.max(2, (r.total / max) * 100));
+          const tone = RING_TONE[r.ring];
+          const denyToneClass =
+            r.denyRate > 0.2 ? 'text-destructive' :
+            r.denyRate > 0.05 ? 'text-chart-1' :
+            'text-foreground/80';
+          return (
+            <li
+              key={`${r.tool}-${r.ring}-${i}`}
+              className="grid items-center gap-3 px-3 py-2"
+              style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1.5fr' }}
+            >
+              <div className="flex items-center gap-2 truncate">
+                <span aria-hidden className={cn('h-2 w-2 rounded-sm', tone.swatch)} />
+                <span className="truncate text-xs font-medium">{r.tool}</span>
+                <span className={cn('text-[10px] uppercase tracking-wider', tone.text)}>{r.ring}</span>
+              </div>
+              <div className="num text-right text-xs">{formatCount(r.grants)}</div>
+              <div className="num text-right text-xs">{formatCount(r.denies)}</div>
+              <div className={cn('num text-right text-xs', denyToneClass)}>
+                {formatPercentRaw(r.denyRate * 100)}
+              </div>
+              <div className="flex items-center">
+                <div className="h-2 w-full rounded bg-muted/40">
+                  <div
+                    className={cn('h-2 rounded', tone.swatch, 'opacity-70')}
+                    style={{ width: `${widthPct}%` }}
+                  />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// ─── Ring detail row — permitted / denied lists ────────────────────────────
+
+function RingRow({ ring }: { ring: HarnessPermissionRing }) {
+  const tone = RING_TONE[ring.id];
+  return (
+    <li className="rounded-md border bg-muted/10 p-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span aria-hidden className={cn('h-2 w-2 rounded-sm', tone.swatch)} />
+          <span className="text-xs font-semibold">{ring.label}</span>
+          <span className={cn('text-[10px] uppercase tracking-wider', tone.text)}>{ring.id}</span>
+        </div>
+        <span className="num text-[10px] text-muted-foreground">
+          {formatCount(ring.permitted.length)} permitted · {formatCount(ring.denied.length)} denied
+        </span>
+      </div>
+      <p className="mt-1 text-[11px] text-muted-foreground">{ring.description}</p>
+      {ring.permitted.length > 0 ? (
+        <div className="mt-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Permitted</div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {ring.permitted.map((p) => (
+              <code key={p} className="rounded border bg-background px-1.5 py-0.5 text-[10px]">{p}</code>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {ring.denied.length > 0 ? (
+        <div className="mt-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Denied</div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {ring.denied.map((p) => (
+              <code key={p} className="rounded border border-destructive/30 bg-destructive/5 px-1.5 py-0.5 text-[10px] text-destructive">{p}</code>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </li>
   );
 }
