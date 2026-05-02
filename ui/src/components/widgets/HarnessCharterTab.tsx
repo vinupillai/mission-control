@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent } from '@/components/ui/card';
 import { StatBox } from '@/components/widgets/StatBox';
-import { DoctrineMatrix, type Lens } from '@/components/widgets/charter/DoctrineMatrix';
+import { DoctrinePrimitives } from '@/components/widgets/charter/DoctrinePrimitives';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { CellSheet } from '@/components/widgets/charter/CellSheet';
 import { PracticeLayer } from '@/components/widgets/charter/PracticeLayer';
@@ -17,7 +17,7 @@ import type { CharterPrimitive } from '@/lib/api';
 export function HarnessCharterTab() {
   const qc = useQueryClient();
   const { data, isLoading } = useHarnessCharter();
-  const [drill, setDrill] = useState<{ component: string; axisVal: string; lens: Lens } | null>(null);
+  const [drill, setDrill] = useState<{ component: string; axisVal: string; lens: 'control_types' | 'extension_tiers' } | null>(null);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
   if (isLoading) {
@@ -30,8 +30,8 @@ export function HarnessCharterTab() {
     );
   }
 
-  const matrix = data?.matrix;
   const summary = data?.summary;
+  const primitives = data?.primitives ?? [];
 
   const onApplied = () => {
     if (applyTarget) {
@@ -82,12 +82,13 @@ export function HarnessCharterTab() {
         onApply={(p) => setApplyTarget(p)}
       />
 
-      {matrix ? (
-        <DoctrineMatrix
-          matrix={matrix}
-          onCellClick={(component, axisVal, lens) => setDrill({ component, axisVal, lens })}
-        />
-      ) : null}
+      <DoctrinePrimitives
+        primitives={primitives}
+        onApply={(p) => setApplyTarget(p)}
+        onChipClick={(component, controlType) =>
+          setDrill({ component, axisVal: controlType, lens: 'control_types' })
+        }
+      />
 
       {summary ? (
         <div className="grid gap-3 md:grid-cols-4">
