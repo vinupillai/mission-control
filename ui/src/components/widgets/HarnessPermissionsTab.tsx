@@ -13,6 +13,7 @@ import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widg
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessCharter, useHarnessPermissions } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
+import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatPercent, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -105,48 +106,64 @@ export function HarnessPermissionsTab() {
   const ringCount = perms?.rings.length ?? 0;
   const auditLen = perms?.audit.length ?? 0;
 
+  // Drill into a specific tool's detail page, pushing a return-context key so
+  // the user lands back on Permissions tab when they back out.
+  const drillToToolDetail = (toolName: string, returnLabelPrefix: string) => {
+    const key = pushReturnContext({
+      label: `${returnLabelPrefix} · ${toolName}`,
+      to: '/harness?tab=permissions',
+    });
+    navigate({ to: `/tool-detail/${encodeURIComponent(toolName)}?return=${key}` as never });
+  };
+
   const permissionsInsights = useMemo<Insight[]>(() => {
     const out: Insight[] = [];
 
-    // Empty audit log — install a logger
+    // Empty audit log — install a logger. The action IS the install; there's
+    // no data to drill into yet, so no secondary.
     if (auditLen === 0) {
       const prim =
         findPrimitiveById(allPrimitives, 'permission-trace-logger')
         ?? findPriorityGapInComponent(allPrimitives, 'permissions');
-      out.push({
-        observation: 'No permission decisions logged yet.',
-        recommendation: 'Install a permission-trace-logger hook to start capturing your decision pattern.',
-        severity: 'info',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
-      });
+      if (prim) {
+        out.push({
+          observation: 'No permission decisions logged yet.',
+          recommendation: 'Install a permission-trace-logger hook to start capturing your decision pattern.',
+          severity: 'info',
+          ctaLabel: truncateLabel(`Install ${prim.title}`),
+          onCta: () => setApplyTarget(prim),
+        });
+      } else {
+        // No primitive available — observation alone is still useful.
+        out.push({
+          observation: 'No permission decisions logged yet.',
+          recommendation: 'A permission-trace-logger hook would capture grants, denies, and ring usage.',
+          severity: 'info',
+        });
+      }
       return out;
     }
 
-    // A — most-asked tool drives X% of decisions on its ring
+    // A — most-asked tool drives X% of decisions on its ring. Primary: drill
+    // into the tool's full detail page; the ring-breakdown sheet is secondary.
     if (perTool.length > 0) {
       const top = perTool[0];
       const totalDecisions = perTool.reduce((s, r) => s + r.total, 0);
       const share = totalDecisions > 0 ? top.total / totalDecisions : 0;
       if (share > 0.2) {
-        const prim = findPrimitiveById(allPrimitives, 'permission-trace-logger');
         out.push({
           observation: `${top.tool} drives ${formatPercentRaw(share * 100)} of recent decisions on the ${top.ring} ring.`,
           recommendation: 'Review whether a tighter pattern would auto-approve this tool\'s safe paths.',
           severity: 'opportunity',
-          ctaLabel: prim && !prim.deployed
-            ? truncateLabel(`Install ${prim.title}`)
-            : 'Inspect top tool',
-          onCta: prim && !prim.deployed
-            ? () => setApplyTarget(prim)
-            : () => setTopToolDrillOpen(true),
+          ctaLabel: `View ${truncateLabel(top.tool, 18)} detail`,
+          onCta: () => drillToToolDetail(top.tool, 'Permissions · top tool'),
+          secondaryCtaLabel: 'Ring breakdown',
+          onSecondaryCta: () => setTopToolDrillOpen(true),
         });
       }
     }
 
-    // B — high deny rate
+    // B — high deny rate. Aggregate insight — open the deny-rate drill.
     if (denyRate > 0.2) {
       out.push({
         observation: `Deny rate is ${formatPercent(denyRate)} — your harness is rejecting many actions.`,
@@ -157,7 +174,7 @@ export function HarnessPermissionsTab() {
       });
     }
     return out;
-  }, [auditLen, perTool, denyRate, allPrimitives, navigate]);
+  }, [auditLen, perTool, denyRate, allPrimitives, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Takeaways — both rooted in real per-tool aggregates.
   const takeawayLine = useMemo(() => {
