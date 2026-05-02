@@ -5,8 +5,8 @@ import {
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLiveSessions, usePendingDecisions } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
@@ -27,11 +27,18 @@ export function LiveDecisionsTab() {
     return <CalmEmpty liveSessions={live.data?.items ?? []} />;
   }
 
+  // Oldest first — the card the user must answer right now sits at the top
+  // of the rail. Age drives the urgency tier already; the sort makes the
+  // visual order match the priority order.
+  const sorted = [...items].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+
   return (
     <div className="space-y-4">
-      <Header count={items.length} />
+      <Header count={sorted.length} />
       <div className="space-y-3">
-        {items.map((d) => (
+        {sorted.map((d) => (
           <DecisionCard
             key={d.id}
             d={d}
@@ -46,9 +53,8 @@ export function LiveDecisionsTab() {
 function Loading() {
   return (
     <div className="space-y-3">
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-32 w-full" />
-      <Skeleton className="h-32 w-full" />
+      <LoadingState label="Checking pending decisions…" height="h-20" />
+      <LoadingState label="Loading session context…" height="h-28" />
     </div>
   );
 }

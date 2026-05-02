@@ -10,7 +10,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Separator } from '@/components/ui/separator';
 import {
   Select,
@@ -19,9 +18,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useActionsLog } from '@/hooks/useApi';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DiffView } from '@/components/widgets/ActionConfirmSheet';
+import { LoadingRow } from '@/components/widgets/charter/loading-states';
 import type { ActionKind, ActionLogRow, ActionStatus } from '@/lib/api';
 import { formatCountUnit, formatRelativeTime, shortCwd } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -125,7 +126,7 @@ export function ActionsAuditLog() {
           {isLoading ? (
             <div className="space-y-2 px-6">
               {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
+                <LoadingRow key={i} />
               ))}
             </div>
           ) : items.length === 0 ? (
@@ -142,26 +143,49 @@ export function ActionsAuditLog() {
           ) : (
             <div className="divide-y">
               {items.map((row) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => setActive(row)}
-                  className="grid w-full grid-cols-[120px_90px_1fr_90px_70px] items-center gap-3 px-6 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
-                >
-                  <span className="num text-xs text-muted-foreground">
-                    {formatRelativeTime(row.created_at)}
-                  </span>
-                  <Badge variant="outline" className="w-fit font-mono text-[10px]">
-                    {KIND_LABEL[row.kind]}
-                  </Badge>
-                  <span className="truncate font-mono text-xs">
-                    {shortCwd(row.target_path)}
-                  </span>
-                  <StatusPill status={row.status} />
-                  <span className="num text-right text-[10px] text-muted-foreground">
-                    {row.pattern_id ? `pat ${row.pattern_id.slice(0, 8)}` : '—'}
-                  </span>
-                </button>
+                <Tooltip key={row.id}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setActive(row)}
+                      className="grid w-full grid-cols-[120px_90px_1fr_90px_70px] items-center gap-3 px-6 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
+                    >
+                      <span className="num text-xs text-muted-foreground">
+                        {formatRelativeTime(row.created_at)}
+                      </span>
+                      <Badge variant="outline" className="w-fit font-mono text-[10px]">
+                        {KIND_LABEL[row.kind]}
+                      </Badge>
+                      <span className="truncate font-mono text-xs">
+                        {shortCwd(row.target_path)}
+                      </span>
+                      <StatusPill status={row.status} />
+                      <span className="num text-right text-[10px] text-muted-foreground">
+                        {row.pattern_id ? `pat ${row.pattern_id.slice(0, 8)}` : '—'}
+                      </span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="left"
+                    className="max-w-md space-y-1 px-3 py-2 text-[11px]"
+                  >
+                    <div className="font-medium">
+                      {KIND_LABEL[row.kind]} · {row.status}
+                    </div>
+                    {row.error ? (
+                      <div className="font-mono text-destructive">{truncate(row.error, 240)}</div>
+                    ) : row.diff_text ? (
+                      <pre className="max-h-44 overflow-hidden whitespace-pre-wrap font-mono text-[10px] text-muted-foreground">
+                        {previewDiff(row.diff_text)}
+                      </pre>
+                    ) : (
+                      <div className="text-muted-foreground">No diff captured.</div>
+                    )}
+                    <div className="border-t border-border/40 pt-1 text-[10px] text-muted-foreground">
+                      Click for full diff · log is append-only (no revert)
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
               ))}
             </div>
           )}
@@ -171,6 +195,17 @@ export function ActionsAuditLog() {
       <RowSheet row={active} onOpenChange={(o) => !o && setActive(null)} />
     </div>
   );
+}
+
+function truncate(s: string, n: number): string {
+  return s.length <= n ? s : `${s.slice(0, n - 1)}…`;
+}
+
+// Preview the first ~12 lines of the diff so the hover stays scannable.
+function previewDiff(diff: string): string {
+  const lines = diff.split('\n');
+  const head = lines.slice(0, 12).join('\n');
+  return lines.length > 12 ? `${head}\n…(+${lines.length - 12} more lines)` : head;
 }
 
 // ────────────────────────────────────────────────────────────────────────────

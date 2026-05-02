@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { useAttention, useLiveSessions, useCacheInsights, useSummary } from '@/hooks/useApi';
+import { useAttention, useLiveSessions, useCacheInsights, useSummary, useByTool } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
 import {
   formatCount, formatCountUnit, formatDuration, formatPercent, formatPercentRaw,
@@ -38,10 +38,18 @@ export function LiveSignalsTab() {
   const live = useLiveSessions();
   const cache = useCacheInsights('7d');
   const summary = useSummary('today');
+  const tools = useByTool('today', 8);
 
   const signals = useMemo<Signal[]>(() => {
     if (attention.isLoading || live.isLoading) return [];
     const out: Signal[] = [];
+
+    // Top error-bearing tool — drives a specific drill destination on
+    // the `errors` attention item rather than dumping the user back at
+    // the activity strip.
+    const topErrTool = (tools.data?.items ?? [])
+      .filter((t) => t.errors > 0)
+      .sort((a, b) => b.errors - a.errors)[0];
 
     // 1) Server-derived attention items.
     for (const a of attention.data?.items ?? []) {
@@ -53,8 +61,12 @@ export function LiveSignalsTab() {
         detail: a.message,
         ageMs: 0,
         cta: a.kind === 'errors'
-          ? { label: 'View activity', to: '/live?tab=now' }
-          : undefined,
+          ? topErrTool
+            ? { label: `Open ${topErrTool.tool_name}`, to: `/tool-detail/${encodeURIComponent(topErrTool.tool_name)}` }
+            : { label: 'View activity', to: '/live?tab=now' }
+          : a.kind === 'stale'
+            ? { label: 'Open settings', to: '/settings' }
+            : undefined,
       });
     }
 
@@ -142,7 +154,7 @@ export function LiveSignalsTab() {
       if (a.severity !== b.severity) return SEV_RANK[a.severity] - SEV_RANK[b.severity];
       return b.ageMs - a.ageMs;
     });
-  }, [attention.data, attention.isLoading, live.data, live.isLoading, cache.data, summary.data]);
+  }, [attention.data, attention.isLoading, live.data, live.isLoading, cache.data, summary.data, tools.data]);
 
   if (attention.isLoading || live.isLoading) return <Loading />;
 
