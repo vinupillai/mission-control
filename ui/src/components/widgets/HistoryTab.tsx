@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowUpRight, Search, X } from 'lucide-react';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { useSessionsQuery, useSessionFacets } from '@/hooks/useApi';
@@ -15,6 +15,8 @@ import {
 } from '@/lib/format';
 import type { Range, SessionRow, SessionSort } from '@/lib/api';
 import { StatBox } from './StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
+import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
 
 const PAGE = 25;
 const RANGES: { value: Range; label: string }[] = [
@@ -53,6 +55,19 @@ export function HistoryTab() {
   const items = result.data?.items ?? [];
   const total = result.data?.total ?? 0;
   const hasFilters = project || model || q;
+
+  // Name a notable session for the bottom Takeaway. Pick the worst-on-screen
+  // by error count first; fall back to highest cost on this page so the line
+  // always points to a specific row the user can drill into.
+  const notable = useMemo<{ s: SessionRow; reason: string } | null>(() => {
+    if (items.length === 0) return null;
+    const byErr = [...items].sort((a, b) => b.error_count - a.error_count)[0];
+    if (byErr.error_count > 0) {
+      return { s: byErr, reason: `${formatCount(byErr.error_count)} error${byErr.error_count === 1 ? '' : 's'}` };
+    }
+    const byCost = [...items].sort((a, b) => b.cost_usd - a.cost_usd)[0];
+    return { s: byCost, reason: `${formatCost(byCost.cost_usd)} spent` };
+  }, [items]);
 
   function reset() {
     setProject(''); setModel(''); setQ(''); setOffset(0);
@@ -112,7 +127,7 @@ export function HistoryTab() {
         </CardContent>
       </Card>
 
-      <SummaryStrip summary={result.data?.summary} />
+      <SummaryStrip summary={result.data?.summary} loading={result.isLoading && offset === 0} />
 
       <div className="flex items-baseline justify-between text-xs text-muted-foreground">
         <span>
@@ -162,6 +177,26 @@ export function HistoryTab() {
           Next →
         </Button>
       </div>
+
+      {notable && (
+        <Takeaway>
+          Notable on this page:{' '}
+          <button
+            type="button"
+            onClick={() =>
+              drillNav(
+                `/session/${notable.s.session_id}`,
+                `Session · ${notable.s.project ?? shortCwd(notable.s.cwd) ?? notable.s.session_id.slice(0, 6)}`,
+              )
+            }
+            className="font-semibold not-italic text-foreground underline-offset-2 hover:underline"
+          >
+            {notable.s.project ?? shortCwd(notable.s.cwd) ?? notable.s.session_id.slice(0, 8)}
+          </button>{' '}
+          — {notable.reason} · {formatTokens(notable.s.total_tokens)} ·{' '}
+          {formatRelativeTime(notable.s.started_at)}.
+        </Takeaway>
+      )}
     </div>
   );
 }
@@ -170,13 +205,23 @@ export function HistoryTab() {
 
 function SummaryStrip({
   summary,
+  loading,
 }: {
   summary: {
     sessions: number; tokens: number; cost_usd: number;
     tool_calls: number; errors: number;
     avg_duration_ms: number; projects: number;
   } | undefined;
+  loading?: boolean;
 }) {
+  if (loading) {
+    return (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+        {['Sessions', 'Projects', 'Total tokens', 'Total cost', 'Tool calls', 'Error rate', 'Avg duration']
+          .map((k) => <LoadingStatBox key={k} kicker={k} />)}
+      </div>
+    );
+  }
   if (!summary || summary.sessions === 0) return null;
   const errorRate = summary.tool_calls > 0 ? summary.errors / summary.tool_calls : 0;
   return (

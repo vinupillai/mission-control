@@ -14,6 +14,8 @@ import { useLibraryCatalogue } from '@/hooks/useApi';
 import type { CatalogueGate, CatalogueItem } from '@/lib/api';
 import { StatBox } from './StatBox';
 import { ChartLegend, type LegendItem } from '@/components/charts/ChartLegend';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
+import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
 
 const GATE_LEGEND: LegendItem[] = [
   { kind: 'gate-sealed',   label: 'Sealed (≥85%)' },
@@ -48,6 +50,18 @@ export function LibraryCatalogueTab() {
       || it.anchor_tool.toLowerCase().includes(needle),
     );
   }, [items, gate, q]);
+
+  // Pick the dominant + most-recent named technique so the Takeaway names a
+  // real card the user can click into rather than rolling up to "N sealed".
+  const dominant = useMemo(
+    () => [...items].sort((a, b) => b.evidence_sessions - a.evidence_sessions)[0],
+    [items],
+  );
+  const newestSeal = useMemo(
+    () => items.filter((i) => i.gate === 'sealed' && i.sealed_at)
+      .sort((a, b) => (b.sealed_at ?? '').localeCompare(a.sealed_at ?? ''))[0],
+    [items],
+  );
 
   return (
     <div className="space-y-6">
@@ -116,6 +130,21 @@ export function LibraryCatalogueTab() {
           {filtered.map((it) => <TechniqueCard key={it.slug} it={it} />)}
         </Grid>
       )}
+
+      {!isLoading && dominant && (
+        <Takeaway>
+          Most-evidenced technique:{' '}
+          <span className="font-semibold not-italic text-foreground">{dominant.name}</span>{' '}
+          ({formatCountUnit(dominant.evidence_sessions, 'session')}).
+          {newestSeal && newestSeal.slug !== dominant.slug && (
+            <> Newest seal:{' '}
+              <span className="font-semibold not-italic text-foreground">{newestSeal.name}</span>
+              {' '}· {formatRelativeTime(newestSeal.sealed_at)}.
+            </>
+          )}
+          {' '}Click any card to drill into evidence.
+        </Takeaway>
+      )}
     </div>
   );
 }
@@ -132,9 +161,9 @@ function SummaryStrip({
   if (loading || !counts) {
     return (
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr] items-stretch">
-        <Skeleton className="h-16" />
-        <Skeleton className="h-16" />
-        <Skeleton className="h-16" />
+        <LoadingStatBox kicker="Total" />
+        <LoadingStatBox kicker="Evidence sessions" />
+        <LoadingStatBox kicker="Gate distribution" />
       </div>
     );
   }
