@@ -12,6 +12,7 @@ import { InsightStrip, type Insight } from '@/components/widgets/charter/Insight
 import { findPriorityGapInTier } from '@/components/widgets/charter/findPrimitive';
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessCharter, useHarnessSkills, useHarnessMcp } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -45,6 +46,11 @@ export function HarnessExtensibilityTab() {
   const { data: mcp, isLoading: loadingMcp } = useHarnessMcp('30d');
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
   const [unusedMcpDrillOpen, setUnusedMcpDrillOpen] = useState(false);
+
+  // Re-open the unused-MCP drill when ?restore=<key> resolves to it.
+  useRestoreDrill((drill) => {
+    if (drill.kind === 'unused-mcp') setUnusedMcpDrillOpen(true);
+  });
   const [expanded, setExpanded] = useState<Record<ExtTier, boolean>>({
     hook: false, skill: false, plugin: false, mcp: false,
   });
@@ -334,6 +340,9 @@ function UnusedMcpDrill({
       title={`${formatCount(servers.length)} server${servers.length === 1 ? '' : 's'} unused in 30d`}
       description="Disable them in your MCP config to shrink the per-prompt tool schema."
       sections={sections}
+      returnLabel={'Extensibility · unused MCP'}
+      returnTo={'/harness?tab=extensibility'}
+      returnDrill={{ kind: 'unused-mcp', id: 'all' }}
     />
   );
 }

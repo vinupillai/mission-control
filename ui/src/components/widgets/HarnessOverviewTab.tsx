@@ -18,6 +18,7 @@ import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { useHarnessCharter } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import type { CharterPrimitive } from '@/lib/api';
 
 /**
@@ -45,6 +46,13 @@ export function HarnessOverviewTab() {
   const navigate = useNavigate();
   const { data: charter, isLoading } = useHarnessCharter();
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  // When the user lands here via a ReturnBanner click (?restore=<key>), this
+  // holds the original anomaly id so AnomalyBoard reopens its drill sheet.
+  const [restoreAnomalyId, setRestoreAnomalyId] = useState<string | null>(null);
+
+  useRestoreDrill((drill) => {
+    if (drill.kind === 'anomaly') setRestoreAnomalyId(drill.id);
+  });
 
   const hero = charter?.hero ?? [];
 
@@ -79,7 +87,10 @@ export function HarnessOverviewTab() {
       <VitalsRow />
 
       {/* 3 · Anomaly board (one-click) */}
-      <AnomalyBoard onApply={(p) => setApplyTarget(p)} />
+      <AnomalyBoard
+        onApply={(p) => setApplyTarget(p)}
+        initialSelectedId={restoreAnomalyId}
+      />
 
       {/* 4 · Active now */}
       <ActiveNow />

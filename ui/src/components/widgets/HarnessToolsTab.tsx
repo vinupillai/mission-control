@@ -12,6 +12,7 @@ import { InsightStrip, type Insight } from '@/components/widgets/charter/Insight
 import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import { formatCount, formatDuration, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -141,6 +142,16 @@ export function HarnessToolsTab() {
   // user can decide whether to prune without losing the Tools surface context.
   const [deadToolsOpen, setDeadToolsOpen] = useState(false);
   const deadTools = useMemo(() => tools.filter((t) => t.calls === 0), [tools]);
+
+  // Re-open the drill the user came from when ?restore=<key> is present.
+  useRestoreDrill((drill) => {
+    if (drill.kind === 'tool') {
+      const t = tools.find((x) => x.tool_name === drill.id);
+      if (t) setSelectedTool(t);
+    } else if (drill.kind === 'dead-tools') {
+      setDeadToolsOpen(true);
+    }
+  });
 
   const onSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -424,6 +435,9 @@ function ToolDrill({
         onClick: () => onApply(topPrimitive),
       } : undefined}
       drillTo={{ label: 'Open Patterns view', to: '/library?tab=patterns' }}
+      returnLabel={`Tool · ${tool.tool_name}`}
+      returnTo={'/harness?tab=tools'}
+      returnDrill={{ kind: 'tool', id: tool.tool_name }}
     />
   );
 }
@@ -493,6 +507,9 @@ function DeadToolsDrill({
         },
       ]}
       drillTo={{ label: 'Open Extensibility tab', to: '/harness?tab=extensibility' }}
+      returnLabel={'Tools · unused tools'}
+      returnTo={'/harness?tab=tools'}
+      returnDrill={{ kind: 'dead-tools', id: 'all' }}
     />
   );
 }

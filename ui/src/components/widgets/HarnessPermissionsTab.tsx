@@ -12,6 +12,7 @@ import { InsightStrip, type Insight } from '@/components/widgets/charter/Insight
 import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessCharter, useHarnessPermissions } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import { formatCount, formatPercent, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -44,6 +45,12 @@ export function HarnessPermissionsTab() {
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
   const [topToolDrillOpen, setTopToolDrillOpen] = useState(false);
   const [denyRateDrillOpen, setDenyRateDrillOpen] = useState(false);
+
+  // Re-open the matching permissions drill when ?restore=<key> is present.
+  useRestoreDrill((drill) => {
+    if (drill.kind === 'top-tool') setTopToolDrillOpen(true);
+    else if (drill.kind === 'deny-rate') setDenyRateDrillOpen(true);
+  });
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'permissions'),
@@ -370,6 +377,9 @@ function TopToolDrill({
       title={top ? top.tool : 'No data'}
       description={top ? `${formatPercentRaw((top.total / Math.max(totalDecisions, 1)) * 100)} of all permission decisions in 30d` : undefined}
       sections={sections}
+      returnLabel={'Permissions · top tool'}
+      returnTo={'/harness?tab=permissions'}
+      returnDrill={{ kind: 'top-tool', id: top?.tool ?? 'all' }}
     />
   );
 }
@@ -428,6 +438,9 @@ function DenyRateDrill({
           ),
         },
       ]}
+      returnLabel={'Permissions · deny rate'}
+      returnTo={'/harness?tab=permissions'}
+      returnDrill={{ kind: 'deny-rate', id: 'all' }}
     />
   );
 }

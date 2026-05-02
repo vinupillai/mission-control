@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, AlertCircle, ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -86,8 +86,12 @@ const TAB_LABEL: Record<string, string> = {
 
 export function AnomalyBoard({
   onApply,
+  initialSelectedId,
 }: {
   onApply?: (primitive: CharterPrimitive) => void;
+  /** When set on mount (e.g. via ?restore= return-context), auto-open the
+   *  matching anomaly's drill sheet so the user resumes where they left off. */
+  initialSelectedId?: string | null;
 }) {
   const { data: patterns,  isLoading: l1 } = usePatternsIntelligence('30d');
   const { data: usage,     isLoading: l2 } = useUsage('30d');
@@ -252,6 +256,16 @@ export function AnomalyBoard({
 
     return list.slice(0, 8);
   }, [loading, patterns, usage, byTool, subagents]);
+
+  // Auto-restore on mount when a return-context restore handler asks for it.
+  // Fires once per `initialSelectedId` value — the parent flips it back to
+  // null after restore so a subsequent click on the same row still works.
+  useEffect(() => {
+    if (!initialSelectedId) return;
+    if (anomalies.length === 0) return;
+    const match = anomalies.find((a) => a.id === initialSelectedId);
+    if (match) setSelected(match);
+  }, [initialSelectedId, anomalies]);
 
   return (
     <>
@@ -418,6 +432,9 @@ function AnomalyDrill({
         label: `Open in ${anomaly.tabLabel} tab`,
         to: `/harness?tab=${anomaly.tabValue}`,
       }}
+      returnLabel={`Anomaly · ${anomaly.headline}`}
+      returnTo={'/harness?tab=overview'}
+      returnDrill={{ kind: 'anomaly', id: anomaly.id }}
     />
   );
 }

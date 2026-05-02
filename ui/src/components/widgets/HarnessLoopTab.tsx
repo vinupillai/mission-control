@@ -14,6 +14,7 @@ import { InsightStrip, type Insight } from '@/components/widgets/charter/Insight
 import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter, useSessions } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import { formatCount, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -51,6 +52,11 @@ export function HarnessLoopTab() {
   const { data: byTool } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
   const [longLoopDrillOpen, setLongLoopDrillOpen] = useState(false);
+
+  // Re-open the long-loop drill when the user navigates back via ReturnBanner.
+  useRestoreDrill((drill) => {
+    if (drill.kind === 'long-loop') setLongLoopDrillOpen(true);
+  });
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'agent-loop'),
@@ -385,6 +391,9 @@ function LongLoopDrill({
       description="What's driving long loops in your last 28 days"
       sections={sections}
       drillTo={{ label: 'Open Tools tab', to: '/harness?tab=tools' }}
+      returnLabel={'Loop · long-loop investigation'}
+      returnTo={'/harness?tab=loop'}
+      returnDrill={{ kind: 'long-loop', id: 'all' }}
     />
   );
 }
