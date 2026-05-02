@@ -13,6 +13,7 @@ import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
+import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatDuration, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -75,11 +76,23 @@ export function HarnessToolsTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  // Primary action for tool-specific insights — drill into /tool-detail/{name}
+  // with a return-context key so the user lands back on Tools tab when they
+  // back out. The Apply-primitive becomes secondary (only when matched).
+  const drillToToolDetail = (toolName: string, returnLabelPrefix: string) => {
+    const key = pushReturnContext({
+      label: `${returnLabelPrefix} · ${toolName}`,
+      to: '/harness?tab=tools',
+    });
+    navigate({ to: `/tool-detail/${encodeURIComponent(toolName)}?return=${key}` as never });
+  };
+
   const toolsInsights = useMemo<Insight[]>(() => {
     const out: Insight[] = [];
     if (tools.length === 0) return out;
 
-    // A — top error rate
+    // A — top error rate. Primary: drill to that tool's detail page. Secondary:
+    // install a matching application-legibility primitive when it exists.
     const ranked = [...tools].sort(
       (a, b) => (b.errors / Math.max(b.calls, 1)) - (a.errors / Math.max(a.calls, 1)),
     );
@@ -93,14 +106,16 @@ export function HarnessToolsTab() {
         observation: `${topErr.tool_name} has ${formatPercentRaw(topErrRate * 100)} error rate — highest in your fleet (${formatCount(topErr.errors)} of ${formatCount(topErr.calls)} calls).`,
         recommendation: 'Application-legibility primitives surface tool errors back to the agent so it can self-correct.',
         severity: 'critical',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: `View ${truncateLabel(topErr.tool_name, 18)} detail`,
+        onCta: () => drillToToolDetail(topErr.tool_name, 'Tools · error investigation'),
+        secondaryCtaLabel: prim ? truncateLabel(`Install ${prim.title}`) : undefined,
+        onSecondaryCta: prim ? () => setApplyTarget(prim) : undefined,
       });
     }
 
-    // B — token amplifier (calls × avg_ms ratio over second-place)
+    // B — token amplifier (calls × avg_ms ratio over second-place). Primary:
+    // drill to top tool's detail. Secondary: install MCP coverage scan if the
+    // primitive exists in the charter.
     const costRanked = [...tools]
       .filter((t) => t.avg_ms != null)
       .sort((a, b) => (b.calls * (b.avg_ms ?? 0)) - (a.calls * (a.avg_ms ?? 0)));
@@ -116,27 +131,28 @@ export function HarnessToolsTab() {
           observation: `${top.tool_name} is ${ratio}× the next tool in cost-impact (calls × latency).`,
           recommendation: 'Audit whether this tool deserves its concentration; consider an MCP coverage scan.',
           severity: 'warn',
-          ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-          onCta: prim
-            ? () => setApplyTarget(prim)
-            : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+          ctaLabel: `View ${truncateLabel(top.tool_name, 18)} detail`,
+          onCta: () => drillToToolDetail(top.tool_name, 'Tools · cost concentration'),
+          secondaryCtaLabel: prim ? truncateLabel(`Install ${prim.title}`) : undefined,
+          onSecondaryCta: prim ? () => setApplyTarget(prim) : undefined,
         });
       }
     }
 
-    // C — dead tools (zero calls in returned window)
+    // C — dead tools (zero calls in returned window). Aggregate insight — the
+    // primary opens an in-place sheet listing the dead tools.
     const dead = tools.filter((t) => t.calls === 0);
     if (dead.length > 0) {
       out.push({
         observation: `${formatCount(dead.length)} tool${dead.length === 1 ? '' : 's'} haven't been called in 30 days.`,
         recommendation: 'Consider pruning unused tools to reduce context surface.',
         severity: 'opportunity',
-        ctaLabel: 'Review unused',
+        ctaLabel: 'Review unused tools',
         onCta: () => setDeadToolsOpen(true),
       });
     }
     return out;
-  }, [tools, allPrimitives, navigate]);
+  }, [tools, allPrimitives, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Dead-tools drill — opens an in-place sheet listing the unused tools so the
   // user can decide whether to prune without losing the Tools surface context.

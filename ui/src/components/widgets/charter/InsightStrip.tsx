@@ -20,11 +20,18 @@ export type Insight = {
   recommendation: string;
   /** Severity — drives the colour of the lightbulb + ring. */
   severity: 'critical' | 'warn' | 'opportunity' | 'info';
-  /** Primary CTA label, e.g. 'Install context-anxiety detector' */
-  ctaLabel: string;
-  /** Click handler — opens ActionConfirmSheet, navigates, etc. */
-  onCta: () => void;
-  /** Secondary CTA, e.g. 'Investigate' to drill */
+  /**
+   * Primary CTA label, e.g. 'View Skill detail'. Optional — when an insight
+   * has no actionable target (informational only), drop the CTA entirely
+   * rather than fall back to a generic 'Browse charter' destination.
+   */
+  ctaLabel?: string;
+  /** Click handler — opens DrillSheet, navigates to detail route, etc. */
+  onCta?: () => void;
+  /**
+   * Secondary CTA — typically 'Install <primitive>' when a matching primitive
+   * exists alongside a primary drill action.
+   */
   secondaryCtaLabel?: string;
   onSecondaryCta?: () => void;
 };
@@ -75,16 +82,20 @@ function InsightCard({ insight }: { insight: Insight }) {
           <p className="text-[12px] font-medium leading-snug">{insight.observation}</p>
         </div>
         <p className="ml-5 flex-1 text-[11px] text-muted-foreground">{insight.recommendation}</p>
-        <div className="ml-5 mt-auto flex flex-wrap gap-1.5">
-          <Button size="sm" className="h-6 px-2 text-[11px]" onClick={insight.onCta}>
-            {insight.ctaLabel} <ArrowRight className="ml-1 h-2.5 w-2.5" />
-          </Button>
-          {insight.secondaryCtaLabel && insight.onSecondaryCta && (
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={insight.onSecondaryCta}>
-              {insight.secondaryCtaLabel}
-            </Button>
-          )}
-        </div>
+        {(insight.ctaLabel && insight.onCta) || (insight.secondaryCtaLabel && insight.onSecondaryCta) ? (
+          <div className="ml-5 mt-auto flex flex-wrap gap-1.5">
+            {insight.ctaLabel && insight.onCta && (
+              <Button size="sm" className="h-6 px-2 text-[11px]" onClick={insight.onCta}>
+                {insight.ctaLabel} <ArrowRight className="ml-1 h-2.5 w-2.5" />
+              </Button>
+            )}
+            {insight.secondaryCtaLabel && insight.onSecondaryCta && (
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={insight.onSecondaryCta}>
+                {insight.secondaryCtaLabel}
+              </Button>
+            )}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
