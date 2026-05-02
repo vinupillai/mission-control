@@ -1148,6 +1148,22 @@ export type CharterCellDetail = {
   summary: { mapped: number; deployed_count: number; gap_count: number; peak_per_day: number };
 };
 
+export type CharterCellDeep = CharterCellDetail & {
+  related: {
+    row: { axis_val: string; tier: string }[];
+    column: { component: string; tier: string }[];
+  };
+  action_history: {
+    id: number;
+    kind: string;
+    target_path: string;
+    status: string;
+    applied_at: string;
+    uninstalled_at: string | null;
+    pattern_id: string | null;
+  }[];
+};
+
 export type PracticeDimensionState = {
   count: number;
   last_ts: string | null;
@@ -1268,6 +1284,8 @@ export const api = {
   harnessPractice:     () => get<PracticeResponse>('/api/harness/practice'),
   charterCell: (component: string, lens: string, axis_val: string) =>
     get<CharterCellDetail>(`/api/harness/charter/cell?component=${encodeURIComponent(component)}&lens=${encodeURIComponent(lens)}&axis_val=${encodeURIComponent(axis_val)}`),
+  charterCellDeep: (component: string, lens: string) =>
+    get<CharterCellDeep>(`/api/harness/charter/cell/${encodeURIComponent(component)}/${encodeURIComponent(lens)}`),
   libraryCatalogue: () => get<CatalogueResponse>('/api/library/catalogue'),
   libraryLearnings: () => get<LearningsResponse>('/api/library/learnings'),
   libraryNotes:     () => get<NotesResponse>('/api/library/notes'),

@@ -307,6 +307,14 @@ export const useCharterCell = (
     staleTime: 15_000,
   });
 
+export const useCharterDeepCell = (component: string | null, lens: string | null) =>
+  useQuery({
+    queryKey: ['charter-cell-deep', component, lens],
+    queryFn: () => api.charterCellDeep(component!, lens!),
+    enabled: !!(component && lens),
+    staleTime: 30_000,
+  });
+
 export const useHarnessPractice = (enabled = true) =>
   useQuery({
     queryKey: ['harness-practice'],
