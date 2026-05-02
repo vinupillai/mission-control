@@ -7,6 +7,7 @@ import { HourMatrix } from '@/components/charts/HourMatrix';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { HourDrillSheet } from '@/components/charts/HourDrillSheet';
 import { StatBox } from './StatBox';
+import { Takeaway } from './charter/Takeaway';
 import { cn } from '@/lib/utils';
 import { formatCount, formatPercentRaw } from '@/lib/format';
 
@@ -70,7 +71,19 @@ export function HourOfDayCard({ className }: { className?: string }) {
           />
         </div>
 
-        <ChartLegend items={INTENSITY_LEGEND} className="mt-auto justify-end" />
+        <ChartLegend items={INTENSITY_LEGEND} className="justify-end" />
+
+        {stats.totalCalls > 0 && stats.peakCell && (
+          <Takeaway className="mt-auto">
+            Peak hour is{' '}
+            <span className="font-semibold">
+              {WEEKDAYS[stats.peakCell.weekday]}{' '}
+              {String(stats.peakCell.hour).padStart(2, '0')}:00
+            </span>{' '}
+            ({formatCount(stats.peakCell.calls)} calls) — schedule deep work for
+            this slot. Click any cell to drill the hour.
+          </Takeaway>
+        )}
       </CardContent>
 
       <HourDrillSheet

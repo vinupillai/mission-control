@@ -1,10 +1,12 @@
-import { Sparkles } from 'lucide-react';
+import { ArrowUpRight, Sparkles } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
 import { useSummary, useCacheInsights } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Sparkline } from '@/components/charts/Sparkline';
 import { ChartLegend } from '@/components/charts/ChartLegend';
+import { Takeaway } from './charter/Takeaway';
 import { cn } from '@/lib/utils';
 import { formatPercent, formatTokens, formatCost } from '@/lib/format';
 
@@ -15,6 +17,7 @@ const SHELL = 'flex h-full flex-col';
 export function CacheNudgeCard({ className }: { className?: string }) {
   const today = useSummary('today');
   const insights = useCacheInsights('30d');
+  const navigate = useNavigate();
 
   if (today.isLoading) {
     return (
@@ -106,12 +109,47 @@ export function CacheNudgeCard({ className }: { className?: string }) {
         </div>
 
         <ChartLegend
-          className="mt-auto justify-end"
+          className="justify-end"
           items={[
             { kind: 'series', label: 'daily hit %' },
             { kind: 'target', label: `target ${formatPercent(TARGET)}` },
           ]}
         />
+
+        {/* Specific takeaway — call out streak when above target, name the
+            gap and give a one-click drill into the cache advisor when not. */}
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+          {meetingTarget ? (
+            <Takeaway className="mt-0 flex-1 border-t-0 pt-0">
+              {todayDay && savingsToday > 0 ? (
+                <>
+                  Cache spared{' '}
+                  <span className="num font-semibold text-foreground">
+                    {formatCost(savingsToday)}
+                  </span>{' '}
+                  today vs an uncached run — keep the prefix stable.
+                </>
+              ) : (
+                <>Above the {formatPercent(TARGET)} target — prompt structure is paying off.</>
+              )}
+            </Takeaway>
+          ) : (
+            <Takeaway className="mt-0 flex-1 border-t-0 pt-0">
+              Lift to {formatPercent(TARGET)} by stabilising the prompt prefix —
+              add a cache breakpoint after the system block.
+            </Takeaway>
+          )}
+          {!meetingTarget && (
+            <button
+              type="button"
+              onClick={() => navigate({ to: '/context', search: { tab: 'cache' } as never })}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-card px-2 py-1 text-[11px] font-medium transition-colors hover:bg-accent/40"
+            >
+              Open advisor
+              <ArrowUpRight className="h-3 w-3" />
+            </button>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

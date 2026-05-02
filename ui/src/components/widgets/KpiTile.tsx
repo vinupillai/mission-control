@@ -1,6 +1,9 @@
+import { ArrowUpRight } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sparkline } from '@/components/charts/Sparkline';
 import { ChartLegend } from '@/components/charts/ChartLegend';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export type KpiTileProps = {
@@ -14,13 +17,19 @@ export type KpiTileProps = {
   subtitle?: string;
   spark: number[];
   sparkLegend?: string;
+  /** Hover content explaining the value — peak / trough / mean over the spark window. */
+  hoverHint?: React.ReactNode;
+  /** When set, the whole tile becomes a drill button preserving return-context. */
+  drillTo?: string;
+  drillLabel?: string;
   className?: string;
 };
 
 /**
- * Shared KPI tile for Today + Session detail. Every row has a fixed height so
- * tiles align across the row regardless of which props are filled. Sparkline
- * area is reserved even on single-point series so heights match.
+ * Shared KPI tile for Today + Session detail. Owl's-lens upgrade — every
+ * tile now answers "what does this mean / what trend / can I dive in?"
+ * Hover the value to see peak/mean from the 14-day spark; click the tile
+ * to drill into the source data when `drillTo` is provided.
  */
 export function KpiTile({
   icon,
@@ -31,47 +40,110 @@ export function KpiTile({
   subtitle,
   spark,
   sparkLegend = '14-day trend',
+  hoverHint,
+  drillTo,
+  drillLabel,
   className,
 }: KpiTileProps) {
+  const drillNav = useDrillNav();
   const positive = delta == null ? null : deltaInvert ? delta < 0 : delta > 0;
+  const drillable = !!drillTo;
+
+  // Auto-derive a hover hint from the spark when the caller didn't pass one
+  // — peak / trough / mean across the visible window.
+  const computedHint = hoverHint ?? deriveSparkHint(spark);
+
+  const body = (
+    <CardContent className="flex flex-1 flex-col gap-1.5 pt-1">
+      <div className="h-4 text-xs leading-4">
+        {delta != null ? (
+          <span
+            className={cn(
+              'inline-flex items-center gap-0.5 num font-medium',
+              positive === true && 'text-emerald-500',
+              positive === false && 'text-rose-500',
+            )}
+          >
+            {delta >= 0 ? '↑' : '↓'} {Math.abs(delta).toFixed(0)}%
+          </span>
+        ) : (
+          <span className="text-muted-foreground/40">·</span>
+        )}
+      </div>
+      <div className="h-4 truncate text-xs leading-4 text-muted-foreground">
+        {subtitle ?? '\u00A0'}
+      </div>
+
+      {/* Sparkline + legend pinned to the bottom — uniform anchor across tiles. */}
+      <div className="mt-auto space-y-1.5 pt-1">
+        <Sparkline values={spark} className="text-primary" />
+        <ChartLegend items={[{ kind: 'series', label: sparkLegend }]} />
+      </div>
+    </CardContent>
+  );
 
   return (
-    <Card className={cn('flex h-full flex-col overflow-hidden', className)}>
+    <Card
+      className={cn(
+        'flex h-full flex-col overflow-hidden',
+        drillable && 'group cursor-pointer transition-colors hover:border-foreground/30 hover:bg-accent/20',
+        className,
+      )}
+      onClick={drillable ? () => drillNav(drillTo!, drillLabel ?? label) : undefined}
+      role={drillable ? 'button' : undefined}
+      tabIndex={drillable ? 0 : undefined}
+      onKeyDown={drillable ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          drillNav(drillTo!, drillLabel ?? label);
+        }
+      } : undefined}
+    >
       <CardHeader className="pb-2">
-        <CardDescription className="flex items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>
-          {label}
-        </CardDescription>
-        <CardTitle className="num text-3xl tracking-tight">{value}</CardTitle>
-      </CardHeader>
-
-      <CardContent className="flex flex-1 flex-col gap-1.5 pt-1">
-        {/* Always-rendered delta + subtitle rows. Fixed h-4 each so tiles align. */}
-        <div className="h-4 text-xs leading-4">
-          {delta != null ? (
-            <span
-              className={cn(
-                'inline-flex items-center gap-0.5 num font-medium',
-                positive === true && 'text-emerald-500',
-                positive === false && 'text-rose-500',
-              )}
-            >
-              {delta >= 0 ? '↑' : '↓'} {Math.abs(delta).toFixed(0)}%
-            </span>
-          ) : (
-            <span className="text-muted-foreground/40">·</span>
+        <CardDescription className="flex items-center justify-between gap-2 text-xs">
+          <span className="flex items-center gap-1.5">
+            <span className="text-muted-foreground [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>
+            {label}
+          </span>
+          {drillable && (
+            <ArrowUpRight className="h-3 w-3 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground" />
           )}
-        </div>
-        <div className="h-4 truncate text-xs leading-4 text-muted-foreground">
-          {subtitle ?? '\u00A0'}
-        </div>
-
-        {/* Sparkline + legend pinned to the bottom — uniform anchor across tiles. */}
-        <div className="mt-auto space-y-1.5 pt-1">
-          <Sparkline values={spark} className="text-primary" />
-          <ChartLegend items={[{ kind: 'series', label: sparkLegend }]} />
-        </div>
-      </CardContent>
+        </CardDescription>
+        {computedHint ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <CardTitle className="num cursor-help text-3xl tracking-tight">
+                {value}
+              </CardTitle>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-xs space-y-0.5 text-[11px]">
+              {computedHint}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <CardTitle className="num text-3xl tracking-tight">{value}</CardTitle>
+        )}
+      </CardHeader>
+      {body}
     </Card>
+  );
+}
+
+// Derive a peak / mean / trough hint from a non-empty spark window.
+function deriveSparkHint(spark: number[]): React.ReactNode {
+  if (spark.length === 0) return null;
+  const peak = spark.reduce((m, v) => Math.max(m, v), spark[0]);
+  const trough = spark.reduce((m, v) => Math.min(m, v), spark[0]);
+  const mean = spark.reduce((s, v) => s + v, 0) / spark.length;
+  // Caller renders the value formatted; the hint stays in raw-number space
+  // because we don't know which format function applies. Use locale grouping.
+  const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  return (
+    <>
+      <div className="font-medium">14-day window</div>
+      <div className="num text-muted-foreground">
+        Peak {fmt(peak)} · mean {fmt(mean)} · trough {fmt(trough)}
+      </div>
+    </>
   );
 }

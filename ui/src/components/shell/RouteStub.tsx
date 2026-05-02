@@ -154,6 +154,8 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           value={today.isLoading ? '—' : formatTokens(todayTokens)}
           delta={tokenDelta}
           spark={last14}
+          drillTo="/cost-detail"
+          drillLabel="Cost & token detail"
         />
         <KpiTile
           icon={<Coins className="h-3.5 w-3.5" />}
@@ -167,6 +169,8 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
               ? `${formatPercentRaw(baselinePct)} of weekday avg ${formatCost(baseline.data?.weekday_avg_cost ?? 0)}`
               : undefined
           }
+          drillTo="/cost-detail"
+          drillLabel="Cost detail"
         />
         <KpiTile
           icon={<TrendingUp className="h-3.5 w-3.5" />}
@@ -180,6 +184,7 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
               : undefined
           }
           spark={last14Cache.map((v) => v * 100)}
+          sparkLegend="14-day hit %"
         />
         <KpiTile
           icon={<AlertTriangle className="h-3.5 w-3.5" />}
@@ -189,6 +194,8 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
             today.data ? `${formatCount(today.data.tool_calls)} tool calls · ${formatCount(today.data.errors)} errors` : undefined
           }
           spark={last14Sessions}
+          drillTo="/library?tab=history"
+          drillLabel="Library · History"
         />
       </div>
 

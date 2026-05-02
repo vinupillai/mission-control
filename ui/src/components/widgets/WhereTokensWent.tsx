@@ -1,11 +1,12 @@
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { useByProject, useByTool } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { RankList, type RankItem } from './RankList';
-import { formatTokens, formatCost, formatCount, formatCountUnit } from '@/lib/format';
+import { Takeaway } from './charter/Takeaway';
+import { LoadingRow } from './charter/loading-states';
+import { formatTokens, formatCost, formatCount, formatCountUnit, formatPercent } from '@/lib/format';
 
 /** Two-tab card: today's tokens by project, today's tool calls by name. */
 export function WhereTokensWent({ className }: { className?: string }) {
@@ -21,16 +22,27 @@ export function WhereTokensWent({ className }: { className?: string }) {
     onClick: () => drillNav(`/project/${p.project}`, `Project · ${p.project}`),
   }));
 
+  // Tool rows now drill to /tool-detail/{tool} — closes the previous gap
+  // where they had no click affordance even though the row visual implied one.
   const toolItems: RankItem[] = (tools.data?.items ?? []).map((t) => ({
     label: t.tool_name,
     value: formatCountUnit(t.calls, 'call'),
     share: t.share,
     badge: t.errors > 0 ? formatCountUnit(t.errors, 'err', 'err') : undefined,
     badgeTone: t.errors > 0 ? 'destructive' : 'muted',
+    onClick: () => drillNav(
+      `/tool-detail/${encodeURIComponent(t.tool_name)}`,
+      `Tool · ${t.tool_name}`,
+    ),
   }));
 
   const totalProjects = projects.data?.items.length ?? 0;
   const totalToolCalls = (tools.data?.items ?? []).reduce((s, t) => s + t.calls, 0);
+
+  // Specific takeaway lines — name the dominant entity rather than describing
+  // shape generically. Only render when there's a real story to tell.
+  const projectTakeaway = derivProjectTakeaway(projects.data?.items ?? []);
+  const toolTakeaway = derivToolTakeaway(tools.data?.items ?? []);
 
   return (
     <Card className={cn('flex h-full flex-col', className)}>
@@ -39,7 +51,7 @@ export function WhereTokensWent({ className }: { className?: string }) {
           <div className="min-w-0">
             <CardTitle className="text-sm">Where today's work went</CardTitle>
             <CardDescription className="text-xs">
-              {formatCountUnit(totalProjects, 'project')} · {formatCountUnit(totalToolCalls, 'tool call')}
+              {formatCountUnit(totalProjects, 'project')} · {formatCountUnit(totalToolCalls, 'tool call')} · click any row to open
             </CardDescription>
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
@@ -59,10 +71,24 @@ export function WhereTokensWent({ className }: { className?: string }) {
             <TabsTrigger value="tools" className="h-6 px-3 text-xs">By tool</TabsTrigger>
           </TabsList>
           <TabsContent value="projects" className="flex-1">
-            {projects.isLoading ? <Loading /> : <RankList items={projectItems} empty="No project activity today." />}
+            {projects.isLoading ? (
+              <Loading />
+            ) : (
+              <>
+                <RankList items={projectItems} empty="No project activity today." />
+                {projectTakeaway && <Takeaway>{projectTakeaway}</Takeaway>}
+              </>
+            )}
           </TabsContent>
           <TabsContent value="tools" className="flex-1">
-            {tools.isLoading ? <Loading /> : <RankList items={toolItems} empty="No tool activity today." />}
+            {tools.isLoading ? (
+              <Loading />
+            ) : (
+              <>
+                <RankList items={toolItems} empty="No tool activity today." />
+                {toolTakeaway && <Takeaway>{toolTakeaway}</Takeaway>}
+              </>
+            )}
           </TabsContent>
         </Tabs>
       </CardContent>
@@ -72,10 +98,56 @@ export function WhereTokensWent({ className }: { className?: string }) {
 
 function Loading() {
   return (
-    <div className="space-y-3">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <Skeleton key={i} className="h-9 w-full" />
-      ))}
+    <div className="space-y-2">
+      <LoadingRow />
+      <LoadingRow />
+      <LoadingRow />
+      <LoadingRow />
     </div>
   );
+}
+
+function derivProjectTakeaway(items: { project: string; share: number; tokens: number }[]): React.ReactNode {
+  if (items.length < 2) return null;
+  const top = items[0];
+  if (top.share >= 0.6) {
+    return (
+      <>
+        <span className="font-semibold">{top.project}</span> dominates today at{' '}
+        <span className="num">{formatPercent(top.share)}</span> of all tokens — click to open the project view.
+      </>
+    );
+  }
+  if (items.length >= 3) {
+    const topThreeShare = items.slice(0, 3).reduce((s, p) => s + p.share, 0);
+    return (
+      <>
+        Top 3 projects carry <span className="num">{formatPercent(topThreeShare)}</span> of today's tokens — work is spread evenly.
+      </>
+    );
+  }
+  return null;
+}
+
+function derivToolTakeaway(items: { tool_name: string; calls: number; share: number; errors: number }[]): React.ReactNode {
+  if (items.length === 0) return null;
+  const top = items[0];
+  // Error-shaped story takes precedence — it's the actionable bit.
+  const errorBearing = items.filter((t) => t.errors > 0);
+  if (errorBearing.length === 1 && errorBearing[0].errors >= 2) {
+    return (
+      <>
+        Every error today comes from <span className="font-semibold">{errorBearing[0].tool_name}</span> ({formatCountUnit(errorBearing[0].errors, 'error')}) — click to drill in.
+      </>
+    );
+  }
+  if (top.share >= 0.4) {
+    return (
+      <>
+        <span className="font-semibold">{top.tool_name}</span> drives{' '}
+        <span className="num">{formatPercent(top.share)}</span> of all tool calls today.
+      </>
+    );
+  }
+  return null;
 }
