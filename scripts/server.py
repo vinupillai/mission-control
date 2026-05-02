@@ -2815,6 +2815,15 @@ def harness_charter() -> dict[str, Any]:
         conn.close()
 
 
+@app.get("/api/harness/practice")
+def harness_practice() -> dict[str, Any]:
+    from charter import compute_practice
+    try:
+        return compute_practice()
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
 @app.get("/api/harness/charter/cell")
 def harness_charter_cell(
     component: str = Query(...),

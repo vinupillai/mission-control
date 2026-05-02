@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 CHARTER_YAML = Path("docs/harness engineering/harness-doctrine-map.yml")
 HOME = Path(os.path.expanduser("~"))
+DNA = HOME / "dna"
 
 
 def load_doctrine_map() -> list[dict[str, Any]]:
@@ -337,3 +338,73 @@ def _classify_outcome(pre: int, post: int) -> str:
     if post > pre * 1.3:
         return "regression"
     return "neutral"
+
+
+def compute_practice() -> dict[str, Any]:
+    """Read the 5 substrate logs + technique-registry; compute scoreboard state."""
+    return {
+        "techniques":   _practice_techniques(),
+        "reading":      _practice_jsonl(DNA / "reading-log.jsonl",       date_field="ts"),
+        "shipped":      _practice_jsonl(DNA / "articles-shipped.jsonl",  date_field="ts"),
+        "citations":    _practice_jsonl(DNA / "citations.jsonl",         date_field="ts"),
+        "transmission": _practice_jsonl(DNA / "transmissions.jsonl",     date_field="ts"),
+    }
+
+
+def _practice_jsonl(path: Path, date_field: str = "ts") -> dict[str, Any]:
+    """Parse an append-only JSONL log; return {count, last_ts, last_days_ago, entries[-20:]}."""
+    if not path.exists():
+        return {"count": 0, "last_ts": None, "last_days_ago": None, "entries": []}
+    import json as _json
+    entries: list[dict[str, Any]] = []
+    last_ts: datetime | None = None
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = _json.loads(line)
+        except _json.JSONDecodeError:
+            continue
+        if "_schema" in row:
+            continue
+        ts = row.get(date_field)
+        if ts:
+            try:
+                # Tolerate both "2026-05-02T10:30:00" and "2026-05-02T10:30:00+00:00"
+                dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                if last_ts is None or dt > last_ts:
+                    last_ts = dt
+            except ValueError:
+                pass
+        entries.append(row)
+    if last_ts is None:
+        days_ago = None
+    else:
+        # Compare in the same tz space — naive vs aware mismatch trips here, so coerce.
+        now = datetime.now(last_ts.tzinfo) if last_ts.tzinfo else datetime.now()
+        days_ago = (now - last_ts).days
+    return {
+        "count": len(entries),
+        "last_ts": last_ts.isoformat() if last_ts else None,
+        "last_days_ago": days_ago,
+        "entries": entries[-20:],
+    }
+
+
+def _practice_techniques() -> dict[str, Any]:
+    """Parse ~/dna/technique-registry.md — count adopted vs candidate vs null-result."""
+    reg = DNA / "technique-registry.md"
+    if not reg.exists():
+        return {"adopted": 0, "candidate": 0, "null_result": 0,
+                "last_added": None, "last_days_ago": None}
+    text = reg.read_text().lower()
+    adopted = text.count("status: adopted")
+    candidate = text.count("status: candidate")
+    null_result = text.count("status: null-result")
+    mtime = datetime.fromtimestamp(reg.stat().st_mtime)
+    days_ago = (datetime.now() - mtime).days
+    return {
+        "adopted": adopted, "candidate": candidate, "null_result": null_result,
+        "last_added": mtime.isoformat(), "last_days_ago": days_ago,
+    }
