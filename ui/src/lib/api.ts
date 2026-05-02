@@ -1127,6 +1127,17 @@ export type CharterResponse = {
   error?: string;
 };
 
+export type CharterCellDetail = {
+  component: string;
+  lens: string;
+  axis_val: string;
+  investments: CharterPrimitive[];
+  deployed: { id: string; title: string }[];
+  pain_trend: { date: string; count: number }[];
+  doctrine_chips: string[];
+  summary: { mapped: number; deployed_count: number; gap_count: number; peak_per_day: number };
+};
+
 export const api = {
   health:    () => get<Health>('/api/health'),
   summary:   (range: Range) => get<Summary>(`/api/summary?range=${range}`),
@@ -1220,6 +1231,8 @@ export const api = {
   harnessExperiments:  () => get<HarnessExperimentsResponse>('/api/harness/experiments'),
   harnessPermissions:  () => get<HarnessPermissionsResponse>('/api/harness/permissions'),
   harnessCharter:      () => get<CharterResponse>('/api/harness/charter'),
+  charterCell: (component: string, lens: string, axis_val: string) =>
+    get<CharterCellDetail>(`/api/harness/charter/cell?component=${encodeURIComponent(component)}&lens=${encodeURIComponent(lens)}&axis_val=${encodeURIComponent(axis_val)}`),
   libraryCatalogue: () => get<CatalogueResponse>('/api/library/catalogue'),
   libraryLearnings: () => get<LearningsResponse>('/api/library/learnings'),
   libraryNotes:     () => get<NotesResponse>('/api/library/notes'),

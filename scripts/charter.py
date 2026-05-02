@@ -194,3 +194,51 @@ def _percentile(xs: list[float], p: int) -> float:
     f = int(k)
     c = min(f + 1, len(s) - 1)
     return s[f] if f == c else s[f] + (s[c] - s[f]) * (k - f)
+
+
+def cell_detail(conn: sqlite3.Connection, component: str, lens: str, axis_val: str) -> dict[str, Any]:
+    """Detail for a single matrix cell — investments + deployed + doctrine refs + 30d pain trend."""
+    state = compute_state(conn)
+    axis_field = "control_type" if lens == "control_types" else "extension_tier"
+    members = [p for p in state["primitives"]
+               if p["component"] == component and p.get(axis_field) == axis_val]
+    investments = sorted([m for m in members if not m["deployed"]],
+                         key=lambda x: x["leverage"], reverse=True)
+    deployed = [m for m in members if m["deployed"]]
+
+    # 30-day pain trend — sum across all member patterns per day
+    patterns = sorted({pid for m in members for pid in m.get("patterns", [])})
+    if patterns:
+        placeholders = ",".join("?" for _ in patterns)
+        try:
+            rows = conn.execute(f"""
+                SELECT DATE(created_at, 'localtime') AS d, COUNT(*) AS n
+                FROM detected_patterns
+                WHERE pattern_id IN ({placeholders})
+                  AND created_at >= datetime('now', '-30 days', 'localtime')
+                GROUP BY d
+                ORDER BY d
+            """, patterns).fetchall()
+            trend = [{"date": r["d"], "count": r["n"]} for r in rows]
+        except sqlite3.OperationalError:
+            trend = []
+    else:
+        trend = []
+
+    chips = [m["id"] for m in members]
+
+    return {
+        "component": component,
+        "lens": lens,
+        "axis_val": axis_val,
+        "investments": investments[:5],
+        "deployed": [{"id": m["id"], "title": m["title"]} for m in deployed],
+        "pain_trend": trend,
+        "doctrine_chips": chips[:6],
+        "summary": {
+            "mapped": len(members),
+            "deployed_count": len(deployed),
+            "gap_count": len(investments),
+            "peak_per_day": max((t["count"] for t in trend), default=0),
+        },
+    }

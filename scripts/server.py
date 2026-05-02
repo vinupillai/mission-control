@@ -2815,6 +2815,29 @@ def harness_charter() -> dict[str, Any]:
         conn.close()
 
 
+@app.get("/api/harness/charter/cell")
+def harness_charter_cell(
+    component: str = Query(...),
+    lens: str = Query(...),
+    axis_val: str = Query(...),
+) -> dict[str, Any]:
+    """Drill into one matrix cell — investments, deployed, doctrine chips, 30d pain trend."""
+    from charter import cell_detail
+    conn = connect()
+    try:
+        try:
+            return cell_detail(conn, component, lens, axis_val)
+        except Exception as e:  # noqa: BLE001
+            return {
+                "error": str(e),
+                "component": component, "lens": lens, "axis_val": axis_val,
+                "investments": [], "deployed": [], "pain_trend": [],
+                "doctrine_chips": [], "summary": {},
+            }
+    finally:
+        conn.close()
+
+
 def _iso_start(rng: Range) -> str:
     """ISO-8601 UTC bound for session.started_at queries."""
     now_local = datetime.now().astimezone()

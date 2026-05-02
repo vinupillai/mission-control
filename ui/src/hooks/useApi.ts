@@ -295,6 +295,18 @@ export const useHarnessCharter = (enabled = true) =>
     enabled,
   });
 
+export const useCharterCell = (
+  component: string | null,
+  lens: string | null,
+  axisVal: string | null,
+) =>
+  useQuery({
+    queryKey: ['charter-cell', component, lens, axisVal],
+    queryFn: () => api.charterCell(component!, lens!, axisVal!),
+    enabled: !!(component && lens && axisVal),
+    staleTime: 15_000,
+  });
+
 // ─── Library — slow-changing knowledge surfaces ─────────────────────────────
 
 export const useLibraryCatalogue = (enabled = true) =>
