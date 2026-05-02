@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sparkline } from '@/components/charts/Sparkline';
+import { Takeaway } from './charter/Takeaway';
 import { LoadingState } from './charter/loading-states';
 import { cn } from '@/lib/utils';
 import {
@@ -111,6 +112,12 @@ function Hero({ data }: { data: ContextPatterns }) {
   const tods   = data.patterns.filter((p) => p.kind === 'timeofday');
   const errs   = data.patterns.filter((p) => p.kind === 'error-corr');
   const topSeq = seqs[0];
+  // Most-prevalent pattern by session_count is the strongest "you do this often" signal.
+  const mostApplied = [...data.patterns].sort((a, b) => b.session_count - a.session_count)[0];
+  const worstFailure = [...errs].sort(
+    (a, b) => ((b.rate ?? 0) / Math.max(b.fleet_rate ?? 0.0001, 0.0001))
+            - ((a.rate ?? 0) / Math.max(a.fleet_rate ?? 0.0001, 0.0001)),
+  )[0];
 
   return (
     <Card className="overflow-hidden border-chart-4/30 bg-gradient-to-br from-chart-4/[0.06] via-card to-card">
@@ -130,10 +137,22 @@ function Hero({ data }: { data: ContextPatterns }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 self-center">
-          <KindStat icon={<Workflow className="h-3 w-3" />} label="Sequences"  count={seqs.length} tone="text-chart-1" />
-          <KindStat icon={<Clock className="h-3 w-3" />}    label="Habit windows" count={tods.length} tone="text-chart-2" />
-          <KindStat icon={<AlertTriangle className="h-3 w-3" />} label="Failure modes" count={errs.length} tone="text-chart-5" />
+        <div className="flex flex-col gap-3 self-center">
+          <div className="grid grid-cols-3 gap-3">
+            <KindStat icon={<Workflow className="h-3 w-3" />} label="Sequences"  count={seqs.length} tone="text-chart-1" />
+            <KindStat icon={<Clock className="h-3 w-3" />}    label="Habit windows" count={tods.length} tone="text-chart-2" />
+            <KindStat icon={<AlertTriangle className="h-3 w-3" />} label="Failure modes" count={errs.length} tone="text-chart-5" />
+          </div>
+          {mostApplied ? (
+            <Takeaway>
+              Most-applied pattern: <span className="font-mono">{mostApplied.title}</span> seen across{' '}
+              <span className="num">{formatCountUnit(mostApplied.session_count, 'session')}</span>.{' '}
+              {worstFailure
+                ? <>Worst failure mode: <span className="font-mono">{worstFailure.title}</span> at{' '}
+                    <span className="num">{formatPercent(worstFailure.rate ?? 0)}</span> error rate — click the card to replay.</>
+                : 'No outlier failure modes in this range.'}
+            </Takeaway>
+          ) : null}
         </div>
       </CardContent>
     </Card>

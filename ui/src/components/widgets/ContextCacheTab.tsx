@@ -1,5 +1,6 @@
-import { Sparkles, Flame, Trophy, Zap } from 'lucide-react';
+import { ArrowRight, Sparkles, Flame, Trophy, Zap } from 'lucide-react';
 import { useCacheInsights } from '@/hooks/useApi';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +10,7 @@ import { Gauge } from '@/components/charts/Gauge';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { StatBox } from './StatBox';
 import { RankList, type RankItem } from './RankList';
+import { Takeaway } from './charter/Takeaway';
 import { LoadingState } from './charter/loading-states';
 import {
   formatCost, formatTokens, formatPercent, formatPercentRaw,
@@ -380,29 +382,51 @@ function ByModelCard({ items }: { items: CacheInsights['by_model'] }) {
 // ─── By project ─────────────────────────────────────────────────────────────
 
 function ByProjectCard({ items }: { items: CacheInsights['by_project'] }) {
+  const drillNav = useDrillNav();
   const rankItems: RankItem[] = items.map((p) => ({
     label: p.project,
     value: `${formatPercent(p.hit_rate)} · ${formatTokens(p.billable_tokens)}`,
     share: items[0] ? p.billable_tokens / items[0].billable_tokens : 0,
     badge: p.hit_rate < 0.5 ? 'low' : undefined,
     badgeTone: p.hit_rate < 0.5 ? 'destructive' : 'muted',
+    onClick: () => drillNav(
+      `/project/${encodeURIComponent(p.project)}`,
+      `Project · ${p.project}`,
+    ),
   }));
+  // Worst eligible project for the takeaway — meaningful only when a real gap
+  // exists between best and worst at non-trivial volume.
+  const eligible = items.filter((p) => p.billable_tokens >= 10_000);
+  const sorted = [...eligible].sort((a, b) => a.hit_rate - b.hit_rate);
+  const worst = sorted[0];
+  const best  = sorted[sorted.length - 1];
+
   return (
     <Card className="flex h-full flex-col">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">By project</CardTitle>
         <CardDescription className="text-xs">
-          Cache hit rate per project · ranked by billable tokens
+          Cache hit rate per project · click any row to drill
         </CardDescription>
       </CardHeader>
       <CardContent className="flex-1">
         <RankList items={rankItems} empty="No project activity in this range." />
+        {worst && best && best !== worst && (best.hit_rate - worst.hit_rate) >= 0.2 ? (
+          <Takeaway>
+            Spread of <span className="num">{formatPercentRaw((best.hit_rate - worst.hit_rate) * 100)}</span> between projects:{' '}
+            <span className="font-mono">{worst.project}</span> ({formatPercent(worst.hit_rate)}) vs{' '}
+            <span className="font-mono">{best.project}</span> ({formatPercent(best.hit_rate)}). Compare prefix structure.
+          </Takeaway>
+        ) : null}
       </CardContent>
     </Card>
   );
 }
 
 // ─── Recommendations ────────────────────────────────────────────────────────
+
+type RecCta = { label: string; to: string; drillLabel: string } | null;
+type Rec = { tone: 'good' | 'warn' | 'note'; text: string; detail?: string; cta?: RecCta };
 
 function Recommendations({
   summary, byProject, byModel,
@@ -411,9 +435,9 @@ function Recommendations({
   byProject: CacheInsights['by_project'];
   byModel: CacheInsights['by_model'];
 }) {
-  const recs: { tone: 'good' | 'warn' | 'note'; text: string; detail?: string }[] = [];
+  const drillNav = useDrillNav();
+  const recs: Rec[] = [];
 
-  // Different tone for elite vs struggling users.
   if (summary.overall_hit_rate >= 0.95) {
     recs.push({
       tone: 'good',
@@ -425,6 +449,7 @@ function Recommendations({
       tone: 'good',
       text: `Cache is healthy at ${formatPercent(summary.overall_hit_rate)}.`,
       detail: `${formatCost(summary.savings_usd)} saved versus uncached. Look for the next biggest token sink — try Context · Health.`,
+      cta: { label: 'Open Context · Health', to: '/context?tab=health', drillLabel: 'Context · Health' },
     });
   } else {
     recs.push({
@@ -444,6 +469,11 @@ function Recommendations({
         tone: 'note',
         text: `${worst.project} is at ${formatPercent(worst.hit_rate)} while ${best.project} hits ${formatPercent(best.hit_rate)}.`,
         detail: 'Compare prompt structures — the higher-hit project likely has a more stable prefix.',
+        cta: {
+          label: `Drill into ${worst.project}`,
+          to: `/project/${encodeURIComponent(worst.project)}`,
+          drillLabel: `Project · ${worst.project}`,
+        },
       });
     }
   }
@@ -466,7 +496,7 @@ function Recommendations({
           Recommendations
         </CardTitle>
         <CardDescription className="text-xs">
-          Auto-derived from the metrics above. LLM-extracted suggestions land in Phase 2.5.
+          Auto-derived from the metrics above · click named projects to drill
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -482,6 +512,16 @@ function Recommendations({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">{r.text}</p>
                   {r.detail && <p className="text-xs text-muted-foreground">{r.detail}</p>}
+                  {r.cta && (
+                    <button
+                      type="button"
+                      onClick={() => r.cta && drillNav(r.cta.to, r.cta.drillLabel)}
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-chart-1 hover:underline focus:outline-none focus:underline"
+                    >
+                      {r.cta.label}
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               </li>
             ))}

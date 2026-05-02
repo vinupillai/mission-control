@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { TrendingDown, TrendingUp, AlertTriangle, Sparkles } from 'lucide-react';
+import { ArrowRight, TrendingDown, TrendingUp, AlertTriangle, Sparkles } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
 import { useContextDegradation } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend, type LegendItem } from '@/components/charts/ChartLegend';
 import { StatBox } from './StatBox';
+import { Takeaway } from './charter/Takeaway';
 import { LoadingState } from './charter/loading-states';
 import { cn } from '@/lib/utils';
 import {
@@ -342,8 +344,39 @@ function CurveCard({ data }: { data: ContextDegradation }) {
           </svg>
         </div>
         <ChartLegend items={LEGEND} className="mt-2 justify-end" />
+        <CurveTakeaway data={data} />
       </CardContent>
     </Card>
+  );
+}
+
+function CurveTakeaway({ data }: { data: ContextDegradation }) {
+  const eligible = data.bins.filter((b) => b.samples >= 20);
+  if (eligible.length === 0) {
+    return (
+      <Takeaway>
+        Curve is sample-thin — bins with &lt; 20 calls show as hollow markers and shouldn't be read as trends yet.
+      </Takeaway>
+    );
+  }
+  const peak = [...eligible].sort((a, b) => b.error_rate - a.error_rate)[0];
+  const slowest = [...eligible].sort((a, b) => b.avg_duration_ms - a.avg_duration_ms)[0];
+  const ratio = data.summary.degradation_ratio;
+  if (ratio != null && ratio >= 1.15) {
+    return (
+      <Takeaway>
+        Inflection at <span className="num">{peak.fill_lo}-{peak.fill_hi}%</span> fill — error rate{' '}
+        <span className="num">{formatPercent(peak.error_rate)}</span> · avg latency{' '}
+        <span className="num">{formatDuration(slowest.avg_duration_ms)}</span> in the slowest bin. Compact context before that fill ceiling.
+      </Takeaway>
+    );
+  }
+  return (
+    <Takeaway>
+      Error rate stays flat across fill — context length isn't the bottleneck in this range. Slowest bin:{' '}
+      <span className="num">{slowest.fill_lo}-{slowest.fill_hi}%</span> at{' '}
+      <span className="num">{formatDuration(slowest.avg_duration_ms)}</span>.
+    </Takeaway>
   );
 }
 
@@ -395,12 +428,20 @@ function BinTable({ data }: { data: ContextDegradation }) {
 
 // ─── Recommendations — what to do about it ────────────────────────────────
 
+type RecCta = { label: string; to: string } | null;
+type RecItem = { tone: 'warn' | 'note' | 'good'; text: string; sub?: string; cta?: RecCta };
+
 function Recommendations({ data }: { data: ContextDegradation }) {
+  const navigate = useNavigate();
   const s = data.summary;
   const hasDegradation = s.degradation_ratio != null && s.degradation_ratio >= 1.15;
   const hasLatency = data.bins.some((b) => b.avg_duration_ms > 20_000);
+  const slowestBin = useMemo(
+    () => [...data.bins].sort((a, b) => b.avg_duration_ms - a.avg_duration_ms)[0],
+    [data.bins],
+  );
 
-  const items: { tone: 'warn' | 'note' | 'good'; text: string; sub?: string }[] = [];
+  const items: RecItem[] = [];
   if (s.total_samples < 200) {
     items.push({
       tone: 'note',
@@ -413,6 +454,7 @@ function Recommendations({ data }: { data: ContextDegradation }) {
       tone: 'warn',
       text: `Errors are ${formatPercentRaw((s.degradation_ratio! - 1) * 100)} higher in high-fill bins`,
       sub: 'Compact context earlier — keep the working set under 70% of model max.',
+      cta: { label: 'Inspect failure modes', to: '/context?tab=patterns' },
     });
   } else if (s.total_samples >= 200) {
     items.push({
@@ -421,11 +463,12 @@ function Recommendations({ data }: { data: ContextDegradation }) {
       sub: 'No need to compact aggressively at this fill profile.',
     });
   }
-  if (hasLatency) {
+  if (hasLatency && slowestBin) {
     items.push({
       tone: 'note',
-      text: 'Some bins exceed 20s avg latency',
-      sub: 'Inspect the per-bin breakdown — slow tools may be bottlenecking these turns.',
+      text: `Slowest bin: ${slowestBin.fill_lo}-${slowestBin.fill_hi}% fill at ${formatDuration(slowestBin.avg_duration_ms)} avg`,
+      sub: 'Slow tools may be bottlenecking these turns — inspect tool latency directly.',
+      cta: { label: 'Open Tools detail', to: '/harness?tab=tools' },
     });
   }
   if (s.overall_retry_rate > 0.05) {
@@ -433,6 +476,7 @@ function Recommendations({ data }: { data: ContextDegradation }) {
       tone: 'warn',
       text: `Retry rate ${formatPercent(s.overall_retry_rate)} — non-trivial loop pressure`,
       sub: 'Same tool repeated after an error indicates the harness is grinding rather than recovering.',
+      cta: { label: 'Open Loop detail', to: '/harness?tab=loop' },
     });
   }
 
@@ -441,7 +485,7 @@ function Recommendations({ data }: { data: ContextDegradation }) {
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">Recommendations</CardTitle>
         <CardDescription className="text-xs">
-          Mechanical reads — opens room for an LLM-assisted pass later
+          Mechanical reads · click to drill the supporting surface
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -454,9 +498,19 @@ function Recommendations({ data }: { data: ContextDegradation }) {
                 {it.tone === 'warn' && <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />}
                 {it.tone === 'good' && <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-chart-2" />}
                 {it.tone === 'note' && <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-sm">{it.text}</p>
                   {it.sub && <p className="text-xs text-muted-foreground">{it.sub}</p>}
+                  {it.cta && (
+                    <button
+                      type="button"
+                      onClick={() => navigate({ to: it.cta!.to as never })}
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-chart-1 hover:underline focus:outline-none focus:underline"
+                    >
+                      {it.cta.label}
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
