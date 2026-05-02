@@ -1,8 +1,10 @@
 import { Button } from '@/components/ui/button';
 import { ActionButton } from '@/components/widgets/ActionButton';
 import { buildActionRequest } from '@/components/widgets/PatternDetailPage';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ImpactPill } from './ImpactPill';
 import type { PatternIntelligence, PatternKind } from '@/lib/api';
+import { formatPercent, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
@@ -54,34 +56,60 @@ export function CaseRow({
       />
 
       {isTwoLine ? (
-        <button
-          type="button"
-          onClick={onSelect}
-          className="min-w-0 flex-1 cursor-pointer text-left"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium text-foreground">
-              {pattern.title}
-            </span>
-            <span className="shrink-0">
-              <ImpactPill impact={pattern.impact} compact />
-            </span>
-          </div>
-          <div className="mt-1 truncate text-xs text-muted-foreground">
-            {previewLine}
-          </div>
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={onSelect}
+              className="min-w-0 flex-1 cursor-pointer text-left"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-sm font-medium text-foreground">
+                  {pattern.title}
+                </span>
+                <span className="shrink-0">
+                  <ImpactPill impact={pattern.impact} compact />
+                </span>
+              </div>
+              <div className="mt-1 truncate text-xs text-muted-foreground">
+                {previewLine}
+              </div>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[360px] space-y-0.5 text-[11px]">
+            <div className="font-medium">{pattern.title}</div>
+            <div className="num text-muted-foreground">
+              Confidence {formatPercent(pattern.confidence)} ·{' '}
+              {pattern.evidence.length} evidence row{pattern.evidence.length === 1 ? '' : 's'} ·
+              detected {formatRelativeTime(pattern.detected_at)}
+            </div>
+            <div className="text-muted-foreground">
+              Click row → full case file. Apply → run the recommended action.
+            </div>
+          </TooltipContent>
+        </Tooltip>
       ) : (
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onSelect}
-            className="h-7 min-w-0 flex-1 justify-start truncate px-1 text-sm font-normal hover:bg-transparent hover:text-foreground"
-          >
-            <span className="truncate">{pattern.title}</span>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onSelect}
+                className="h-7 min-w-0 flex-1 justify-start truncate px-1 text-sm font-normal hover:bg-transparent hover:text-foreground"
+              >
+                <span className="truncate">{pattern.title}</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-[360px] space-y-0.5 text-[11px]">
+              <div className="font-medium">{pattern.title}</div>
+              <div className="num text-muted-foreground">
+                Confidence {formatPercent(pattern.confidence)} · detected{' '}
+                {formatRelativeTime(pattern.detected_at)}
+              </div>
+            </TooltipContent>
+          </Tooltip>
           <span className="shrink-0">
             <ImpactPill impact={pattern.impact} compact />
           </span>

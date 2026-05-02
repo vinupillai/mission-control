@@ -88,23 +88,30 @@ export function AuditPulse() {
         ) : (
           <ul className="space-y-1">
             {patternMutations.map((row) => (
-              <li
-                key={row.id}
-                className="grid grid-cols-[16px_70px_1fr_auto_auto] items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-[11px]"
-              >
-                <CheckCircle2 className="h-3 w-3 text-chart-2" />
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  {KIND_LABEL[row.kind]}
-                </span>
-                <span className="truncate font-mono text-[10px]">
-                  {shortCwd(row.target_path)}
-                </span>
-                <span className="num font-mono text-[9px] text-chart-1">
-                  pat {row.pattern_id?.slice(0, 8)}
-                </span>
-                <span className="num text-[9px] text-muted-foreground">
-                  {formatRelativeTime(row.applied_at ?? row.created_at)}
-                </span>
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={() => row.pattern_id && drillNav(
+                    `/patterns/${row.pattern_id}`,
+                    `Pattern · ${row.pattern_id.slice(0, 8)}`,
+                  )}
+                  className="grid w-full grid-cols-[16px_70px_1fr_auto_auto] items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-left text-[11px] transition-colors hover:border-chart-1/40 hover:bg-accent/40 focus-visible:border-chart-1/40 focus-visible:outline-none"
+                  aria-label={`Open pattern ${row.pattern_id?.slice(0, 8)}`}
+                >
+                  <CheckCircle2 className="h-3 w-3 text-chart-2" />
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {KIND_LABEL[row.kind]}
+                  </span>
+                  <span className="truncate font-mono text-[10px]">
+                    {shortCwd(row.target_path)}
+                  </span>
+                  <span className="num font-mono text-[9px] text-chart-1">
+                    pat {row.pattern_id?.slice(0, 8)}
+                  </span>
+                  <span className="num text-[9px] text-muted-foreground">
+                    {formatRelativeTime(row.applied_at ?? row.created_at)}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>

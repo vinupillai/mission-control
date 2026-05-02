@@ -132,6 +132,13 @@ export function PatternsBriefing() {
   const totalMin = summary?.total_potential_impact.time_minutes ?? 0;
   const totalPatterns = summary?.total_patterns ?? 0;
 
+  // Hottest pattern across every group — names the single highest-impact case
+  // so the header sentence stops being a roll-up of counts.
+  const hottest = useMemo<PatternIntelligence | null>(() => {
+    if (patterns.length === 0) return null;
+    return [...patterns].sort((a, b) => normaliseImpact(b) - normaliseImpact(a))[0];
+  }, [patterns]);
+
   return (
     <div className="space-y-8">
       <Card className="relative overflow-hidden">
@@ -156,7 +163,7 @@ export function PatternsBriefing() {
               Patterns intelligence
             </CardTitle>
             <CardDescription className="text-xs">
-              {buildNarrative({ totalPatterns, totalCost, totalMin, range })}
+              {buildNarrative({ totalPatterns, totalCost, totalMin, range, hottest })}
             </CardDescription>
           </div>
           <Tabs value={range} onValueChange={(v) => setRange(v as PatternRange)}>
@@ -201,11 +208,13 @@ function buildNarrative({
   totalCost,
   totalMin,
   range,
+  hottest,
 }: {
   totalPatterns: number;
   totalCost: number;
   totalMin: number;
   range: PatternRange;
+  hottest: PatternIntelligence | null;
 }): string {
   if (totalPatterns === 0) {
     return 'No exploitable patterns detected in this window. The harness is operating cleanly — keep moving.';
@@ -213,6 +222,9 @@ function buildNarrative({
   const bits: string[] = [`${totalPatterns} pattern${totalPatterns === 1 ? '' : 's'} from ${range}`];
   if (totalCost > 0) bits.push(`${formatCost(totalCost)} recoverable`);
   if (totalMin > 0) bits.push(`${formatDuration(totalMin * 60_000)} recoverable`);
+  // Name the hottest pattern so the line points at a specific case, not a
+  // generic count. The CaseRow below carries the apply CTA.
+  if (hottest) bits.push(`hottest: ${hottest.title}`);
   return bits.join(' · ');
 }
 
