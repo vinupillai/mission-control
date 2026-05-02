@@ -1,359 +1,367 @@
-import { useState } from 'react';
-import { Shield, ShieldOff, ShieldCheck, X, Check } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { useHarnessPermissions } from '@/hooks/useApi';
-import { formatCount, formatPercent, formatRelativeTime } from '@/lib/format';
+import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
+import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
+import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { useHarnessCharter, useHarnessPermissions } from '@/hooks/useApi';
+import { formatCount, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { HarnessPermissionRing } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import {
+  sankey as d3sankey,
+  sankeyLinkHorizontal,
+  type SankeyGraph,
+  type SankeyNode,
+} from 'd3-sankey';
+import type { CharterPrimitive, HarnessAuditEntry } from '@/lib/api';
 
-/**
- * Permissions tab — left: a concentric ring boundary map (kernel → sandbox →
- * user), with permitted / denied chips visible per ring. Right: audit log
- * scroller with grant/deny rows colour-coded by outcome.
- *
- * Visual paradigm: concentric rings + audit log. Distinct from other harness tabs.
- */
+const VIEW_W = 720;
+const VIEW_H = 320;
+
+// ─── Sankey graph types ────────────────────────────────────────────────────
+//
+// Three columns:
+//   col 0  tool category (read / write / shell / network / mcp / other)
+//   col 1  decision ring (user / sandbox / kernel)
+//   col 2  outcome (granted / denied)
+// Link weight = number of audit entries flowing along that path.
+
+type NodeCategory = 'category' | 'ring' | 'outcome';
+type SankeyN = { name: string; category: NodeCategory };
+type SankeyL = { source: number; target: number; value: number };
+
+// Tool-name → coarse category. Read tools first, then write/shell/etc.
+function classifyTool(tool: string): string {
+  const t = tool.toLowerCase();
+  if (t.startsWith('mcp')) return 'mcp';
+  if (/^(read|grep|glob|ls|cat|find|search)/.test(t)) return 'read';
+  if (/^(write|edit|patch|str_replace|multiedit)/.test(t)) return 'write';
+  if (/^(bash|exec|run|shell|launchctl|kill)/.test(t)) return 'shell';
+  if (/^(fetch|curl|http|web|gh|git\s+push)/.test(t)) return 'network';
+  return 'other';
+}
+
+const CATEGORY_ORDER = ['read', 'write', 'shell', 'network', 'mcp', 'other'] as const;
+const RING_ORDER = ['user', 'sandbox', 'kernel'] as const;
+const OUTCOME_ORDER = ['granted', 'denied'] as const;
+
+function ringColourClass(ring: string): string {
+  if (ring === 'user')    return 'fill-chart-2';
+  if (ring === 'sandbox') return 'fill-chart-1';
+  return 'fill-chart-5';
+}
+
+function ringStrokeClass(ring: string): string {
+  if (ring === 'user')    return 'stroke-chart-2/40';
+  if (ring === 'sandbox') return 'stroke-chart-1/40';
+  return 'stroke-chart-5/40';
+}
+
+function outcomeColourClass(outcome: string): string {
+  return outcome === 'granted' ? 'fill-chart-2/70' : 'fill-chart-5/70';
+}
+
 export function HarnessPermissionsTab() {
-  const { data, isLoading } = useHarnessPermissions();
-  const [activeRing, setActiveRing] = useState<HarnessPermissionRing['id']>('user');
+  const qc = useQueryClient();
+  const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
+  const { data: perms, isLoading: loadingPerms } = useHarnessPermissions();
+  const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
-  if (isLoading || !data) return <Loading />;
-
-  const ring = data.rings.find((r) => r.id === activeRing) ?? data.rings[0];
-
-  return (
-    <div className="space-y-6">
-      <Header summary={data.summary} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <BoundaryMap
-          rings={data.rings}
-          active={activeRing}
-          onActivate={setActiveRing}
-        />
-        <RingDetail ring={ring} />
-      </div>
-      <AuditLog
-        audit={data.audit}
-        onActorClick={(ringId) => setActiveRing(ringId)}
-      />
-    </div>
+  const primitives = useMemo(
+    () => (charter?.primitives ?? []).filter((p) => p.component === 'permissions'),
+    [charter],
   );
-}
+  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
-function Header({ summary }: { summary: { grants_30d: number; denies_30d: number; deny_rate: number } }) {
-  return (
-    <div className="flex items-end justify-between">
-      <div>
-        <div className="flex items-center">
-          <h2 className="text-base font-semibold">Permissions &amp; sandbox boundary</h2>
-          <Badge variant="outline" className="ml-2 text-[10px]">Component 3</Badge>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Concentric rings — user scope inside, kernel surface outside · click a ring to inspect
-        </p>
-      </div>
-      <div className="grid grid-cols-3 gap-3">
-        <StatBox kicker="Grants"     value={formatCount(summary.grants_30d)} tone="positive" />
-        <StatBox kicker="Denies"     value={formatCount(summary.denies_30d)} tone="peak" />
-        <StatBox kicker="Deny rate"  value={formatPercent(summary.deny_rate)} tone="warn" />
-      </div>
-    </div>
-  );
-}
+  // Build the 3-column sankey from the audit log. Each entry contributes one
+  // unit of weight along category → ring → outcome.
+  const sankeyGraph = useMemo(() => {
+    const audit = perms?.audit ?? [];
+    if (audit.length === 0) return null;
 
-// ─── Boundary map (SVG concentric rings) ────────────────────────────────────
+    // Aggregate edge weights by (category, ring) and (ring, outcome).
+    const catRing = new Map<string, number>();
+    const ringOut = new Map<string, number>();
+    const catSet = new Set<string>();
+    const ringSet = new Set<string>();
+    const outcomeSet = new Set<string>();
+    for (const a of audit as HarnessAuditEntry[]) {
+      const cat = classifyTool(a.tool);
+      const outcome = a.outcome === 'grant' ? 'granted' : 'denied';
+      const k1 = `${cat}::${a.ring}`;
+      const k2 = `${a.ring}::${outcome}`;
+      catRing.set(k1, (catRing.get(k1) ?? 0) + 1);
+      ringOut.set(k2, (ringOut.get(k2) ?? 0) + 1);
+      catSet.add(cat); ringSet.add(a.ring); outcomeSet.add(outcome);
+    }
+    if (catRing.size === 0) return null;
 
-const SVG_W = 420;
-const SVG_H = 360;
-const CX = SVG_W / 2;
-const CY = SVG_H / 2;
+    // Stable ordering: predefined arrays filtered to what's present.
+    const cats     = CATEGORY_ORDER.filter((c) => catSet.has(c));
+    const rings    = RING_ORDER.filter((r) => ringSet.has(r));
+    const outcomes = OUTCOME_ORDER.filter((o) => outcomeSet.has(o));
 
-function BoundaryMap({
-  rings, active, onActivate,
-}: {
-  rings: HarnessPermissionRing[];
-  active: HarnessPermissionRing['id'];
-  onActivate: (id: HarnessPermissionRing['id']) => void;
-}) {
-  // Outer-to-inner radii. Outer = kernel, then sandbox, then user (innermost).
-  // We reverse the rings array since the API order goes innermost-first
-  // (user, sandbox, kernel).
-  const outerOrder: HarnessPermissionRing[] = [...rings].reverse();
-  const radii = [150, 105, 60];
+    const nodes: SankeyN[] = [
+      ...cats.map((c) => ({ name: c, category: 'category' as const })),
+      ...rings.map((r) => ({ name: r, category: 'ring' as const })),
+      ...outcomes.map((o) => ({ name: o, category: 'outcome' as const })),
+    ];
 
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm">Boundary map</CardTitle>
-        <CardDescription className="text-xs">
-          Click a ring to see what crosses through it
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <svg
-          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-          preserveAspectRatio="xMidYMid meet"
-          className="h-[320px] w-full"
-          role="img"
-          aria-label="Concentric permission rings — outer kernel, middle sandbox, inner user"
-        >
-          {/* Outer rings drawn first so inner rings layer on top */}
-          {outerOrder.map((r, i) => {
-            const radius = radii[i];
-            const isActive = r.id === active;
-            const tint = ringTint(r.id);
-            return (
-              <Tooltip key={r.id}>
-                <TooltipTrigger asChild>
-                  <g
-                    className="cursor-pointer focus:outline-none"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onActivate(r.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onActivate(r.id);
-                      }
-                    }}
-                  >
-                    <circle
-                      cx={CX}
-                      cy={CY}
-                      r={radius}
-                      className={cn(
-                        'transition-all',
-                        isActive ? tint.fillActive : tint.fill,
-                        tint.stroke,
-                      )}
-                      strokeWidth={isActive ? 2 : 1.2}
-                    />
-                    <text
-                      x={CX}
-                      y={CY - radius + 16}
-                      textAnchor="middle"
-                      className={cn('text-[10px] uppercase tracking-wider', tint.label)}
-                    >
-                      {r.label}
-                    </text>
-                  </g>
-                </TooltipTrigger>
-                <TooltipContent side="right" className="space-y-0.5 text-[11px]">
-                  <div className="font-medium">{r.label}</div>
-                  <div className="text-muted-foreground">{r.description}</div>
-                  <div className="num text-muted-foreground">
-                    {r.permitted.length} permitted · {r.denied.length} denied
-                  </div>
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
+    const idx = (name: string, cat: NodeCategory) =>
+      nodes.findIndex((n) => n.name === name && n.category === cat);
 
-          {/* Compass labels — sliver of meaning around the rings */}
-          <text x={CX} y={20} textAnchor="middle" className="fill-muted-foreground text-[9px] uppercase tracking-wider">
-            outer surface
-          </text>
-          <text x={CX} y={SVG_H - 8} textAnchor="middle" className="fill-muted-foreground text-[9px] uppercase tracking-wider">
-            inner scope
-          </text>
+    const links: SankeyL[] = [];
+    for (const [k, v] of catRing) {
+      const [c, r] = k.split('::');
+      links.push({ source: idx(c, 'category'), target: idx(r, 'ring'), value: v });
+    }
+    for (const [k, v] of ringOut) {
+      const [r, o] = k.split('::');
+      links.push({ source: idx(r, 'ring'), target: idx(o, 'outcome'), value: v });
+    }
 
-          {/* Centre dot — "the agent" */}
-          <circle cx={CX} cy={CY} r={4} className="fill-foreground" />
-          <text x={CX} y={CY + 18} textAnchor="middle" className="fill-foreground text-[10px] font-medium">
-            agent
-          </text>
-        </svg>
-      </CardContent>
-    </Card>
-  );
-}
+    const layout = d3sankey<SankeyN, SankeyL>()
+      .nodeWidth(14)
+      .nodePadding(18)
+      .extent([[10, 10], [VIEW_W - 10, VIEW_H - 20]]);
 
-function ringTint(id: HarnessPermissionRing['id']): {
-  fill: string; fillActive: string; stroke: string; label: string;
-} {
-  if (id === 'user') {
-    return {
-      fill: 'fill-chart-2/[0.07] hover:fill-chart-2/[0.12]',
-      fillActive: 'fill-chart-2/20',
-      stroke: 'stroke-chart-2',
-      label: 'fill-chart-2',
-    };
-  }
-  if (id === 'sandbox') {
-    return {
-      fill: 'fill-chart-1/[0.05] hover:fill-chart-1/[0.10]',
-      fillActive: 'fill-chart-1/15',
-      stroke: 'stroke-chart-1',
-      label: 'fill-chart-1',
-    };
-  }
-  return {
-    fill: 'fill-chart-5/[0.04] hover:fill-chart-5/[0.08]',
-    fillActive: 'fill-chart-5/15',
-    stroke: 'stroke-chart-5',
-    label: 'fill-chart-5',
+    return layout({
+      nodes: nodes.map((n) => ({ ...n })),
+      links: links.map((l) => ({ ...l })),
+    }) as SankeyGraph<SankeyN, SankeyL>;
+  }, [perms]);
+
+  const linkPath = useMemo(() => sankeyLinkHorizontal<SankeyN, SankeyL>(), []);
+
+  const onApplied = () => {
+    if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
+    setApplyTarget(null);
+    qc.invalidateQueries({ queryKey: ['harness-charter'] });
+    qc.invalidateQueries({ queryKey: ['actions-log'] });
   };
-}
+  const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
-// ─── Per-ring detail card ───────────────────────────────────────────────────
+  // Stat strip — pull from `summary` (always present) plus derived ring counts.
+  const grants = perms?.summary.grants_30d ?? 0;
+  const denies = perms?.summary.denies_30d ?? 0;
+  const denyRate = perms?.summary.deny_rate ?? 0;
+  const ringCount = perms?.rings.length ?? 0;
 
-function RingDetail({ ring }: { ring: HarnessPermissionRing }) {
-  const Icon = ringIcon(ring.id);
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-center gap-2">
-          <Icon className={cn('h-4 w-4', ringIconClass(ring.id))} />
-          <CardTitle className="text-sm">{ring.label}</CardTitle>
-          <Badge variant="outline" className="ml-auto text-[10px] uppercase tracking-wider">
-            {ring.id}
-          </Badge>
-        </div>
-        <CardDescription className="text-xs">{ring.description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div>
-          <p className="mb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-            permitted at this ring
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {ring.permitted.map((p) => (
-              <Tooltip key={p}>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-chart-2/30 bg-chart-2/[0.08] px-2 py-0.5 font-mono text-[10px] text-chart-2">
-                    <Check className="h-2.5 w-2.5" />
-                    {p}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="text-[11px]">
-                  Permitted at {ring.label}
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-        </div>
-        <div>
-          <p className="mb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-            blocked at this ring
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {ring.denied.map((p) => (
-              <Tooltip key={p}>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-chart-5/30 bg-chart-5/[0.08] px-2 py-0.5 font-mono text-[10px] text-chart-5">
-                    <X className="h-2.5 w-2.5" />
-                    {p}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="text-[11px]">
-                  Rejected at {ring.label}
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function ringIcon(id: HarnessPermissionRing['id']) {
-  if (id === 'user') return ShieldCheck;
-  if (id === 'sandbox') return Shield;
-  return ShieldOff;
-}
-function ringIconClass(id: HarnessPermissionRing['id']): string {
-  if (id === 'user') return 'text-chart-2';
-  if (id === 'sandbox') return 'text-chart-1';
-  return 'text-chart-5';
-}
-
-// ─── Audit log ──────────────────────────────────────────────────────────────
-
-function AuditLog({
-  audit, onActorClick,
-}: {
-  audit: { ts: string; outcome: 'grant' | 'deny'; actor: string; tool: string; ring: HarnessPermissionRing['id']; reason: string }[];
-  onActorClick: (ring: HarnessPermissionRing['id']) => void;
-}) {
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <div>
-            <CardTitle className="text-sm">Audit log</CardTitle>
-            <CardDescription className="text-xs">
-              Most recent {audit.length} events · click a ring tag to focus the boundary map
-            </CardDescription>
-          </div>
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            grant / deny stream
-          </span>
-        </div>
-      </CardHeader>
-      <CardContent className="px-0">
-        {audit.length === 0 ? (
-          <p className="px-6 py-8 text-center text-xs text-muted-foreground">No audit entries yet.</p>
-        ) : (
-          <ScrollArea className="h-[320px]">
-            <div className="divide-y">
-              {audit.map((row, i) => (
-                <div
-                  key={`${row.ts}::${i}`}
-                  className="flex items-center gap-3 px-6 py-2 text-xs"
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'h-2 w-2 shrink-0 rounded-full',
-                      row.outcome === 'grant' ? 'bg-chart-2' : 'bg-chart-5',
-                    )}
-                  />
-                  <span className={cn(
-                    'w-12 shrink-0 text-[10px] font-medium uppercase tracking-wider',
-                    row.outcome === 'grant' ? 'text-chart-2' : 'text-chart-5',
-                  )}>
-                    {row.outcome}
-                  </span>
-                  <span className="w-44 shrink-0 truncate font-mono">{row.tool}</span>
-                  <button
-                    type="button"
-                    onClick={() => onActorClick(row.ring)}
-                    className="shrink-0 rounded-full border bg-background px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-muted-foreground hover:border-foreground/30 hover:text-foreground"
-                  >
-                    {row.ring}
-                  </button>
-                  <span className="num min-w-0 flex-1 truncate text-muted-foreground">{row.reason}</span>
-                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                    {row.actor}
-                  </span>
-                  <span className="num shrink-0 text-[10px] text-muted-foreground">
-                    {formatRelativeTime(row.ts)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Loading() {
   return (
     <div className="space-y-6">
-      <Skeleton className="h-12 w-full" />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Skeleton className="h-[360px] rounded-lg" />
-        <Skeleton className="h-[360px] rounded-lg" />
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <ShieldCheck className="h-5 w-5 text-muted-foreground" />
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold">Permissions</h2>
+            <Badge variant="outline" className="text-[10px]">Component 3 · Permission system</Badge>
+            <Badge variant="outline" className="text-[10px]">Axiom 5 · Fail-closed</Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Graduated authorisation · deny-first defaults · auto-approve baseline · multi-signer (Improvement #3)
+          </p>
+        </div>
       </div>
-      <Skeleton className="h-[320px] rounded-lg" />
+
+      {/* Per-tab hero — top-1 priority gap for this component */}
+      {hero.length > 0 ? (
+        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
+      ) : (
+        <Card className="bg-muted/20">
+          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
+            No priority gaps for this component right now.
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Primary viz — d3 sankey */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Permission flow</CardTitle>
+          <CardDescription className="text-xs">
+            Tool category → decision ring → outcome · ribbon thickness = audit count over the last 30d
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingPerms ? (
+            <Skeleton className="h-[320px] w-full" />
+          ) : !sankeyGraph ? (
+            <p className="py-8 text-center text-[11px] italic text-muted-foreground">
+              No permission audit entries in this range.
+            </p>
+          ) : (
+            <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="w-full" aria-label="Permission flow sankey">
+              {/* Links — colour by the ring on either end so the eye traces the
+                  three-ring boundary visually through every ribbon. */}
+              {sankeyGraph.links.map((link, i) => {
+                const path = linkPath(link);
+                if (!path) return null;
+                const sourceNode = link.source as SankeyNode<SankeyN, SankeyL>;
+                const targetNode = link.target as SankeyNode<SankeyN, SankeyL>;
+                // The ring sits in either source (col 0→1 link) or target (col 1→2 link).
+                const ringName = sourceNode.category === 'ring' ? sourceNode.name
+                              :  targetNode.category === 'ring' ? targetNode.name
+                              :  null;
+                const strokeClass = ringName ? ringStrokeClass(ringName) : 'stroke-muted-foreground/40';
+                return (
+                  <Tooltip key={i}>
+                    <TooltipTrigger asChild>
+                      <path
+                        d={path}
+                        className={cn(strokeClass, 'fill-none transition-opacity hover:opacity-100')}
+                        strokeOpacity={0.6}
+                        strokeWidth={Math.max(1, link.width ?? 1)}
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <div className="space-y-0.5 text-[11px]">
+                        <div className="font-medium">
+                          {sourceNode.name} → {targetNode.name}
+                        </div>
+                        <div className="num text-muted-foreground">
+                          {formatCount(link.value)} {link.value === 1 ? 'decision' : 'decisions'}
+                        </div>
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              })}
+
+              {/* Nodes — colour key:
+                    category column = muted (no opinion expressed here)
+                    ring column     = chart-2 / chart-1 / chart-5 (user / sandbox / kernel)
+                    outcome column  = chart-2 (granted) or chart-5 (denied) */}
+              {sankeyGraph.nodes.map((node, i) => {
+                const fillClass =
+                  node.category === 'ring'    ? ringColourClass(node.name) :
+                  node.category === 'outcome' ? outcomeColourClass(node.name) :
+                                                'fill-muted-foreground/40';
+                const x0 = node.x0 ?? 0;
+                const x1 = node.x1 ?? 0;
+                const y0 = node.y0 ?? 0;
+                const y1 = node.y1 ?? 0;
+                const labelLeft = x0 < VIEW_W / 2;
+                return (
+                  <Tooltip key={i}>
+                    <TooltipTrigger asChild>
+                      <g>
+                        <rect
+                          x={x0}
+                          y={y0}
+                          width={x1 - x0}
+                          height={y1 - y0}
+                          className={cn(fillClass, 'transition-opacity hover:opacity-90')}
+                        />
+                        <text
+                          x={labelLeft ? x0 - 6 : x1 + 6}
+                          y={(y0 + y1) / 2}
+                          textAnchor={labelLeft ? 'end' : 'start'}
+                          dy="0.35em"
+                          className="pointer-events-none fill-muted-foreground"
+                          fontSize="10"
+                        >
+                          {node.name}
+                        </text>
+                      </g>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <div className="space-y-0.5 text-[11px]">
+                        <div className="font-medium">{node.name}</div>
+                        <div className="text-muted-foreground capitalize">{node.category} column</div>
+                        <div className="num text-muted-foreground">
+                          {formatCount((node.value ?? 0))} {((node.value ?? 0) === 1) ? 'decision' : 'decisions'}
+                        </div>
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </svg>
+          )}
+          <ChartLegend
+            className="mt-3"
+            items={[
+              { kind: 'mid',  label: 'user ring · auto-approve' },
+              { kind: 'high', label: 'sandbox ring · ask' },
+              { kind: 'peak', label: 'kernel ring · deny / boundary' },
+            ]}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Stat strip */}
+      <div className="grid gap-3 md:grid-cols-4">
+        <StatBox
+          kicker="Grants"
+          value={formatCount(grants)}
+          tone="positive"
+          sub="last 30d"
+        />
+        <StatBox
+          kicker="Denies"
+          value={formatCount(denies)}
+          tone="peak"
+          sub="fail-closed protections"
+        />
+        <StatBox
+          kicker="Deny rate"
+          value={formatPercent(denyRate)}
+          tone={denyRate > 0.2 ? 'destructive' : 'default'}
+          sub="of all decisions"
+        />
+        <StatBox
+          kicker="Permission primitives"
+          value={formatCount(primitives.length)}
+          tone="muted"
+          sub={`across ${formatCount(ringCount)} rings`}
+        />
+      </div>
+
+      {/* Primitives ranked */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Permission primitives</CardTitle>
+          <CardDescription className="text-xs">
+            Decision trace · auto-approve baseline · multi-signer rules — sorted by leverage
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingCharter ? (
+            <Skeleton className="h-32 w-full" />
+          ) : primitives.length === 0 ? (
+            <p className="text-[11px] italic text-muted-foreground">
+              No primitives mapped to <code>component: permissions</code> yet.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {[...primitives]
+                .sort((a, b) => b.leverage - a.leverage)
+                .map((p) => (
+                  <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
+                ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {action && applyTarget ? (
+        <ActionConfirmSheet
+          open={!!applyTarget}
+          onOpenChange={(o) => !o && setApplyTarget(null)}
+          action={action}
+          kind={action.kind}
+          onApplied={onApplied}
+        />
+      ) : null}
     </div>
   );
 }
