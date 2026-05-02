@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -82,7 +82,7 @@ function Header({
 // ─── Server card with violin ────────────────────────────────────────────────
 
 function ServerCard({ server }: { server: HarnessMcpServer }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -121,7 +121,12 @@ function ServerCard({ server }: { server: HarnessMcpServer }) {
               <button
                 key={t.tool}
                 type="button"
-                onClick={() => navigate({ to: `/tool-detail/${fullName}` as never })}
+                onClick={() =>
+                  drillNav(
+                    `/tool-detail/${fullName}`,
+                    `Tool · ${t.tool}`,
+                  )
+                }
                 className="group flex w-full items-center gap-2 text-left transition-colors hover:bg-accent/40 rounded px-1 py-0.5"
               >
                 <span className="min-w-0 flex-1 truncate font-mono text-[11px] group-hover:text-chart-1">{t.tool}</span>

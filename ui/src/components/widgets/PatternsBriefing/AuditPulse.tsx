@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { ArrowUpRight, CheckCircle2, Clock, History } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -26,7 +26,7 @@ const KIND_LABEL: Record<ActionKind, string> = {
 
 export function AuditPulse() {
   const { data, isLoading } = useActionsLog(50);
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
 
   const patternMutations = useMemo(() => {
     return (data?.items ?? [])
@@ -47,7 +47,7 @@ export function AuditPulse() {
           type="button"
           variant="link"
           size="sm"
-          onClick={() => navigate({ to: '/actions' })}
+          onClick={() => drillNav('/actions', 'Audit log')}
           className="h-auto gap-1 p-0 text-[10px] font-normal text-muted-foreground hover:text-chart-1 [&_svg]:size-3"
         >
           full audit log

@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, Wrench } from 'lucide-react';
 import { useNavigate, useRouter } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { useSession } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -161,11 +162,11 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
 // -- subcomponents -----------------------------------------------------------
 
 function ReplayLink({ sessionId }: { sessionId: string }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   return (
     <button
       type="button"
-      onClick={() => navigate({ to: `/replay/${sessionId}` })}
+      onClick={() => drillNav(`/replay/${sessionId}`, `Replay · ${sessionId.slice(0, 6)}`)}
       className="group inline-flex items-center gap-2 rounded-md border border-chart-2/40 bg-chart-2/10 px-3 py-2 text-xs font-medium text-chart-2 transition-colors hover:bg-chart-2/20"
     >
       <Film className="h-3.5 w-3.5" />

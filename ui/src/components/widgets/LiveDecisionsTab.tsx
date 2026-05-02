@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowUpRight, CheckCheck, Clock, MessageSquare, Sparkles, Terminal,
 } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -118,7 +119,7 @@ function CalmEmpty({ liveSessions }: { liveSessions: LiveSession[] }) {
 // could land here. Uses a different visual grammar from PulseTile (compact
 // rows) to avoid copying the Now tab.
 function SessionsAtRisk({ sessions }: { sessions: LiveSession[] }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   if (sessions.length === 0) {
     return (
       <div className="hidden w-72 lg:block">
@@ -142,7 +143,12 @@ function SessionsAtRisk({ sessions }: { sessions: LiveSession[] }) {
           <button
             key={s.session_id}
             type="button"
-            onClick={() => navigate({ to: `/session/${s.session_id}` })}
+            onClick={() =>
+              drillNav(
+                `/session/${s.session_id}`,
+                `Session · ${s.project ?? s.session_id.slice(0, 6)}`,
+              )
+            }
             className="flex w-full items-center gap-2 rounded-md border bg-card px-3 py-2 text-left transition-colors hover:border-foreground/20 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="relative inline-flex h-1.5 w-1.5 shrink-0">
@@ -193,7 +199,7 @@ function DecisionCard({
   d: PendingDecision;
   session: LiveSession | null;
 }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const ageMs = Date.now() - new Date(d.created_at).getTime();
   // Urgency tiers: <2 min = green, <10 min = warn, >10 min = critical.
   const tier = ageMs < 2 * 60_000 ? 'fresh'
@@ -266,7 +272,12 @@ function DecisionCard({
         <div className="flex flex-col gap-1.5">
           <Button
             size="sm"
-            onClick={() => navigate({ to: `/decision/${d.id}` })}
+            onClick={() =>
+              drillNav(
+                `/decision/${d.id}`,
+                `Decision · ${d.session_id?.slice(0, 6) ?? d.id}`,
+              )
+            }
             className="gap-1.5"
           >
             Reply
@@ -276,7 +287,12 @@ function DecisionCard({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => navigate({ to: `/session/${d.session_id}` })}
+              onClick={() =>
+                drillNav(
+                  `/session/${d.session_id}`,
+                  `Session · ${session?.project ?? d.session_id!.slice(0, 6)}`,
+                )
+              }
               className="num gap-1 text-[11px] text-muted-foreground"
             >
               Open session

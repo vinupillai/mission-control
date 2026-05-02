@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   AlertCircle, AlertTriangle, CheckCircle2, ChevronRight,
   CircleDot, Clock, Sparkles,
@@ -269,6 +270,7 @@ function Row({
   ceilingMs: number;
 }) {
   const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const tierMeta = {
     critical: { label: 'critical', tone: 'text-destructive', dot: 'bg-destructive ring-destructive/30' },
     warn:     { label: 'warn',     tone: 'text-chart-5',     dot: 'bg-chart-5 ring-chart-5/30' },
@@ -313,7 +315,10 @@ function Row({
                     )}
                     style={{ left: `${xPct}%` }}
                     onClick={() => {
-                      if (s.cta) navigate({ to: s.cta.to as never });
+                      if (!s.cta) return;
+                      const isHubSwitch = /^\/(today|live|context|harness|library)(\?|$)/.test(s.cta.to);
+                      if (isHubSwitch) navigate({ to: s.cta.to as never });
+                      else drillNav(s.cta.to, `${s.cta.label} · ${s.title}`);
                     }}
                     aria-label={s.title}
                   />
@@ -370,6 +375,7 @@ function SeverityRails({ signals }: { signals: Signal[] }) {
 
 function Rail({ severity, list }: { severity: Severity; list: Signal[] }) {
   const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const meta = {
     critical: { Icon: AlertCircle, label: 'Critical', accent: 'border-destructive/40 text-destructive', bar: 'bg-destructive' },
     warn:     { Icon: AlertTriangle, label: 'Warn',  accent: 'border-chart-5/40 text-chart-5',           bar: 'bg-chart-5' },
@@ -397,7 +403,12 @@ function Rail({ severity, list }: { severity: Severity; list: Signal[] }) {
             <button
               key={s.id}
               type="button"
-              onClick={() => s.cta && navigate({ to: s.cta.to as never })}
+              onClick={() => {
+                if (!s.cta) return;
+                const isHubSwitch = /^\/(today|live|context|harness|library)(\?|$)/.test(s.cta.to);
+                if (isHubSwitch) navigate({ to: s.cta.to as never });
+                else drillNav(s.cta.to, `${s.cta.label} · ${s.title}`);
+              }}
               disabled={!s.cta}
               className={cn(
                 'group flex items-start gap-2 rounded-md border bg-card px-3 py-2 text-left transition-colors',

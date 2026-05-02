@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -153,7 +153,7 @@ function nodeRadius(n: HarnessNode): number {
 }
 
 function GraphCanvas({ data }: { data: HarnessGraphResponse }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const [hoverId, setHoverId] = useState<string | null>(null);
 
   const placed = useMemo(() => layoutNodes(data.nodes), [data.nodes]);
@@ -178,15 +178,21 @@ function GraphCanvas({ data }: { data: HarnessGraphResponse }) {
 
   const onNodeClick = (n: HarnessNode) => {
     if (n.kind === 'project') {
-      navigate({ to: `/project/${n.label}` as never });
+      drillNav(`/project/${n.label}`, `Project · ${n.label}`);
     } else if (n.kind === 'mcp') {
       // MCP node ids are `mcp:mcp__<server>__<tool>`. The tool-detail route
       // expects the canonical `mcp__server__tool` form so identical short
       // labels across servers don't collide.
       const fullName = n.id.replace(/^mcp:/, '');
-      navigate({ to: `/tool-detail/${encodeURIComponent(fullName)}` as never });
+      drillNav(
+        `/tool-detail/${encodeURIComponent(fullName)}`,
+        `Tool · ${n.label}`,
+      );
     } else if (n.kind === 'tool') {
-      navigate({ to: `/tool-detail/${encodeURIComponent(n.label)}` as never });
+      drillNav(
+        `/tool-detail/${encodeURIComponent(n.label)}`,
+        `Tool · ${n.label}`,
+      );
     }
   };
 

@@ -1,5 +1,5 @@
-import { useNavigate } from '@tanstack/react-router';
 import { Radio, MessageCircle, AlertCircle, ArrowRight } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { LoadingState } from '@/components/widgets/charter/loading-states';
@@ -74,7 +74,7 @@ export function ActiveNow() {
 // ─── Card A — Live sessions ────────────────────────────────────────────────
 
 function LiveSessionsCard({ sessions }: { sessions: LiveSession[] }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const top = sessions.slice(0, 3);
 
   return (
@@ -99,7 +99,12 @@ function LiveSessionsCard({ sessions }: { sessions: LiveSession[] }) {
               <li key={s.session_id}>
                 <button
                   type="button"
-                  onClick={() => navigate({ to: `/session/${s.session_id}` })}
+                  onClick={() =>
+                    drillNav(
+                      `/session/${s.session_id}`,
+                      `Session · ${s.project ?? s.session_id.slice(0, 6)}`,
+                    )
+                  }
                   className="flex w-full items-baseline justify-between gap-2 text-left text-[11px] hover:text-foreground"
                 >
                   <span className="truncate text-foreground/85">
@@ -126,7 +131,7 @@ function LiveSessionsCard({ sessions }: { sessions: LiveSession[] }) {
 // ─── Card B — Pending decisions ────────────────────────────────────────────
 
 function PendingDecisionsCard({ decisions }: { decisions: PendingDecision[] }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const top = decisions.slice(0, 3);
 
   return (
@@ -151,7 +156,12 @@ function PendingDecisionsCard({ decisions }: { decisions: PendingDecision[] }) {
               <li key={d.id}>
                 <button
                   type="button"
-                  onClick={() => navigate({ to: `/decision/${d.id}` as never })}
+                  onClick={() =>
+                    drillNav(
+                      `/decision/${d.id}`,
+                      `Decision · ${d.prompt ? d.prompt.slice(0, 32) : d.id}`,
+                    )
+                  }
                   className="group flex w-full items-baseline justify-between gap-2 text-left text-[11px]"
                 >
                   <span className="truncate text-foreground/85">{d.prompt || 'Awaiting reply'}</span>

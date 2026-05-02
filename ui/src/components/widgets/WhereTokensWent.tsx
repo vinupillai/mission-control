@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { useByProject, useByTool } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,7 +9,7 @@ import { formatTokens, formatCost, formatCount, formatCountUnit } from '@/lib/fo
 
 /** Two-tab card: today's tokens by project, today's tool calls by name. */
 export function WhereTokensWent({ className }: { className?: string }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const projects = useByProject('today', 8);
   const tools = useByTool('today', 8);
 
@@ -18,7 +18,7 @@ export function WhereTokensWent({ className }: { className?: string }) {
     value: `${formatTokens(p.tokens)} · ${formatCost(p.cost)}`,
     share: p.share,
     badge: formatCountUnit(p.sessions, 'sess', 'sess'),
-    onClick: () => navigate({ to: `/project/${p.project}` as never }),
+    onClick: () => drillNav(`/project/${p.project}`, `Project · ${p.project}`),
   }));
 
   const toolItems: RankItem[] = (tools.data?.items ?? []).map((t) => ({

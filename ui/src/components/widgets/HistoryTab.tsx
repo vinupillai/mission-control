@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, Search, X } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { useSessionsQuery, useSessionFacets } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -33,7 +33,7 @@ const SORTS: { value: SessionSort; label: string }[] = [
 ];
 
 export function HistoryTab() {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const [range, setRange] = useState<Range>('30d');
   const [sort, setSort] = useState<SessionSort>('recent');
   const [project, setProject] = useState<string>('');
@@ -134,7 +134,12 @@ export function HistoryTab() {
               <SessionRowItem
                 key={s.session_id}
                 s={s}
-                onClick={() => navigate({ to: `/session/${s.session_id}` })}
+                onClick={() =>
+                  drillNav(
+                    `/session/${s.session_id}`,
+                    `Session · ${s.project ?? shortCwd(s.cwd) ?? s.session_id.slice(0, 6)}`,
+                  )
+                }
               />
             ))}
           </ul>

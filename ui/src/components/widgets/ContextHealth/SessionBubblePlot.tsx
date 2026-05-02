@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { Target } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -13,7 +13,7 @@ import type { ContextHealth } from '@/lib/api';
  *  Size = cost. Colour = project (cycle through chart colours).
  *  Top-right danger-zone tinted; click to drill. */
 export function SessionBubblePlot({ data }: { data: ContextHealth }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const sessions = data.sessions;
 
   return (
@@ -38,7 +38,13 @@ export function SessionBubblePlot({ data }: { data: ContextHealth }) {
           <BubblePlot
             sessions={sessions}
             target={data.summary.target_create}
-            onOpen={(id) => navigate({ to: `/session/${id}` })}
+            onOpen={(id) => {
+              const s = sessions.find((x) => x.session_id === id);
+              drillNav(
+                `/session/${id}`,
+                `Session · ${s?.project ?? id.slice(0, 6)}`,
+              );
+            }}
           />
         )}
       </CardContent>

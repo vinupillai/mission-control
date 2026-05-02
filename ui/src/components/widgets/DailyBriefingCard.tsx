@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   AlertTriangle, ArrowUpRight, CheckCircle2, Coffee, Flame, Sparkles, TrendingDown, TrendingUp, Zap,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ type Signal = {
  */
 export function DailyBriefingCard() {
   const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const today = useSummary('today');
   const baseline = useBaseline();
   const cache = useCacheInsights('7d');
@@ -97,7 +99,19 @@ export function DailyBriefingCard() {
                   {sig.cta && (
                     <button
                       type="button"
-                      onClick={() => navigate({ to: sig.cta!.to as never })}
+                      onClick={() => {
+                        // Hub tab switches (/context?tab=…, /harness?tab=…)
+                        // are explicit context switches — no return-context.
+                        // Detail routes (/cost-detail, /tool-detail/…) are
+                        // drills — push return-context so the destination
+                        // can guide back.
+                        const isHubSwitch = /^\/(today|live|context|harness|library)(\?|$)/.test(sig.cta!.to);
+                        if (isHubSwitch) {
+                          navigate({ to: sig.cta!.to as never });
+                        } else {
+                          drillNav(sig.cta!.to, `${sig.cta!.label}`);
+                        }
+                      }}
                       className="inline-flex shrink-0 items-center gap-1 self-center rounded-md border bg-card px-2 py-1 text-[11px] font-medium transition-colors hover:bg-accent/40"
                     >
                       {sig.cta.label}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, ShieldCheck, Lock, Compass, Search } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -184,8 +184,8 @@ function SummaryStrip({
 }
 
 function TechniqueCard({ it }: { it: CatalogueItem }) {
-  const navigate = useNavigate();
-  const open = () => navigate({ to: `/detail/${it.slug}` as never });
+  const drillNav = useDrillNav();
+  const open = () => drillNav(`/detail/${it.slug}`, `Technique · ${it.name}`);
   const meta = GATE_META[it.gate];
   const Icon = meta.icon;
 

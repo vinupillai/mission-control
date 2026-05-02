@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, Clock, Tag } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Separator } from '@/components/ui/separator';
@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 export function LibraryNotesTab() {
   const { data, isLoading } = useLibraryNotes();
   const items = data?.items ?? [];
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const refs = useRef<Record<string, HTMLElement | null>>({});
@@ -68,7 +68,7 @@ export function LibraryNotesTab() {
             </p>
             <button
               type="button"
-              onClick={() => navigate({ to: '/notes-archive' as never })}
+              onClick={() => drillNav('/notes-archive', 'Notes archive')}
               className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground transition-colors hover:text-chart-1"
             >
               Open archive
@@ -115,7 +115,7 @@ function NoteEntry({
   showSeparator: boolean;
   registerRef: (el: HTMLElement | null) => void;
 }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   return (
     <section
       id={`note-${note.id}`}
@@ -154,7 +154,12 @@ function NoteEntry({
         {note.related_session_id && (
           <button
             type="button"
-            onClick={() => navigate({ to: `/session/${note.related_session_id}` as never })}
+            onClick={() =>
+              drillNav(
+                `/session/${note.related_session_id}`,
+                `Session · ${note.related_session_id!.slice(0, 6)}`,
+              )
+            }
             className="ml-auto inline-flex items-center gap-1 font-medium text-foreground hover:text-chart-1"
           >
             open latest session
@@ -163,7 +168,7 @@ function NoteEntry({
         )}
         <button
           type="button"
-          onClick={() => navigate({ to: `/notes/${note.id}` as never })}
+          onClick={() => drillNav(`/notes/${note.id}`, `Note · ${note.title}`)}
           className={cn(
             'inline-flex items-center gap-1 font-medium text-foreground hover:text-chart-1',
             note.related_session_id ? '' : 'ml-auto',

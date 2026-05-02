@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { tabsByHub, type Hub } from '@/lib/routes';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { useSummary, useUsage, useSessions, useBaseline } from '@/hooks/useApi';
 import { TimelineStrip } from '@/components/charts/TimelineStrip';
 import { HistoryTab } from '@/components/widgets/HistoryTab';
@@ -109,6 +110,7 @@ export function RouteStub({ path, label, blurb, hub }: RouteStubProps) {
 
 function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
   const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const today = useSummary('today');
   const usage = useUsage('30d');
   const baseline = useBaseline();
@@ -236,7 +238,13 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           ) : recent.data && recent.data.items.length > 0 ? (
             <RecentSessionsGrouped
               items={recent.data.items}
-              onOpen={(id) => navigate({ to: `/session/${id}` })}
+              onOpen={(id) => {
+                const s = recent.data!.items.find((x) => x.session_id === id);
+                drillNav(
+                  `/session/${id}`,
+                  `Session · ${s?.project ?? id.slice(0, 6)}`,
+                );
+              }}
             />
           ) : (
             <div className="px-6 py-8 text-center text-sm text-muted-foreground">
@@ -277,21 +285,36 @@ import type { SessionRow } from '@/lib/api';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 
-function NavigateOnClick({ to, children }: { to: string; children: React.ReactNode }) {
+function NavigateOnClick({
+  to,
+  label,
+  children,
+}: {
+  to: string;
+  /** Return-banner label. When omitted, click is a plain navigation (no
+   *  return-context push) — used for navigations that aren't drills. */
+  label?: string;
+  children: React.ReactNode;
+}) {
   const navigate = useNavigate();
+  const drillNav = useDrillNav();
+  const go = () => {
+    if (label) drillNav(to, label);
+    else navigate({ to: to as never });
+  };
   return (
     <span
       role="link"
       tabIndex={0}
       onClick={(e) => {
         e.stopPropagation();
-        navigate({ to: to as never });
+        go();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           e.stopPropagation();
-          navigate({ to: to as never });
+          go();
         }
       }}
       className="cursor-pointer focus-visible:outline-none"
@@ -345,7 +368,7 @@ function RecentSessionsGrouped({
                 aria-expanded={isOpen}
               >
                 <ChevronRight className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', isOpen && 'rotate-90')} />
-                <NavigateOnClick to={`/project/${g.project}`}>
+                <NavigateOnClick to={`/project/${g.project}`} label={`Project · ${g.project}`}>
                   <span className="truncate font-mono text-sm font-medium hover:text-chart-1">{g.project}</span>
                 </NavigateOnClick>
                 <span className="num text-[11px] text-muted-foreground">

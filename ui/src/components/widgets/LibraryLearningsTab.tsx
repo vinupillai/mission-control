@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   ArrowUpRight, MoveRight, Search, Sparkles, GitBranch, Clock, AlertTriangle,
 } from 'lucide-react';
@@ -182,8 +182,8 @@ function SummaryStrip({
 }
 
 function LearningCard({ it }: { it: LearningItem }) {
-  const navigate = useNavigate();
-  const open = () => navigate({ to: `/detail/${it.id}` as never });
+  const drillNav = useDrillNav();
+  const open = () => drillNav(`/detail/${it.id}`, `Technique · ${it.title}`);
   const tone = toneFor(it);
   const meta = KIND_META[tone];
   const Icon = meta.icon;
@@ -254,7 +254,13 @@ function LearningCard({ it }: { it: LearningItem }) {
           {firstSession && (
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); navigate({ to: `/session/${firstSession}` as never }); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                drillNav(
+                  `/session/${firstSession}`,
+                  `Session · ${firstSession.slice(0, 6)}`,
+                );
+              }}
               className="inline-flex items-center gap-1 text-foreground hover:text-chart-1"
             >
               latest session

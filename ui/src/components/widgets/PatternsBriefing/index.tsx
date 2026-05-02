@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePatternsIntelligence } from '@/hooks/useApi';
 import { formatCost, formatDuration, formatTokens, formatCount } from '@/lib/format';
+import { pushReturnContext } from '@/lib/return-context';
 import type {
   ActionKind,
   PatternIntelligence,
@@ -95,14 +96,22 @@ export function PatternsBriefing() {
 
   // Row click → navigate to the canonical detail route. The Sheet is gone:
   // detail lives at `/patterns/$id`, with the briefing's range + active group
-  // forwarded so the breadcrumb back-link restores exact context.
+  // forwarded so the breadcrumb back-link restores exact context. We also
+  // push a return-context so the global ReturnBanner can guide the user back
+  // (and pick up tab/range filter state preserved in the source URL).
   const openPattern = (p: PatternIntelligence) => {
+    const back = window.location.pathname + window.location.search;
+    const key = pushReturnContext({
+      label: `Pattern · ${p.id}`,
+      to: back,
+    });
     navigate({
       to: '/patterns/$id',
       params: { id: p.id },
       search: {
         range,
         group: activeGroup ?? undefined,
+        return: key,
       } as never,
     });
   };

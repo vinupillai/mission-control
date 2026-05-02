@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   ArrowUpRight, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning,
   Plus, Radio, Terminal,
@@ -23,7 +23,7 @@ const VISIBLE_ROWS = 3;
  *  At 8-16+ concurrent sessions: card stays the same height (top-3 by
  *  recency), full list lives in a side sheet. */
 export function LiveSessionCard({ className }: { className?: string }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const { data, isLoading } = useLiveSessions();
   const sessions = data?.items ?? [];
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -111,7 +111,12 @@ export function LiveSessionCard({ className }: { className?: string }) {
             <button
               key={s.session_id}
               type="button"
-              onClick={() => navigate({ to: `/session/${s.session_id}` })}
+              onClick={() =>
+                drillNav(
+                  `/session/${s.session_id}`,
+                  `Session · ${s.project ?? s.session_id.slice(0, 6)}`,
+                )
+              }
               className="-mx-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
             >
               <SessionRow s={s} maxRecent={maxRecent} />
@@ -246,7 +251,7 @@ function LiveSessionsSheet({
   maxRecent: number;
   totalRecent: number;
 }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
 
   // Group by project, sort groups by most-recent activity, sessions within
   // each group also sorted by recency.
@@ -305,7 +310,10 @@ function LiveSessionsSheet({
                       type="button"
                       onClick={() => {
                         onOpenChange(false);
-                        navigate({ to: `/session/${s.session_id}` });
+                        drillNav(
+                          `/session/${s.session_id}`,
+                          `Session · ${s.project ?? s.session_id.slice(0, 6)}`,
+                        );
                       }}
                       className="block w-full px-4 py-3 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
                     >

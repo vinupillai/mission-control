@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { ArrowRight, Lightbulb, Clock, AlertTriangle, ChevronRight, Workflow } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { useContextPatterns } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -195,11 +195,11 @@ function FilterBar({
 // ─── Pattern card — visual paradigm picked by kind ────────────────────────
 
 function PatternCard({ pattern }: { pattern: LearnedPattern }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const firstSession = pattern.sample_sessions[0];
   const onOpen = () => {
     if (!firstSession) return;
-    navigate({ to: `/replay/${firstSession}` as never });
+    drillNav(`/replay/${firstSession}`, `Replay · ${firstSession.slice(0, 6)}`);
   };
 
   return (

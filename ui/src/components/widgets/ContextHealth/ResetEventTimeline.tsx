@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -10,7 +10,7 @@ import type { ContextHealth } from '@/lib/api';
  *  significant prefix rebuilding. Plotted on a horizontal time axis spanning
  *  the range. Bar height ∝ cache_create_tokens. Click → open the session. */
 export function ResetEventTimeline({ data }: { data: ContextHealth }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const events = useMemo(() => {
     return data.sessions
       .map((s) => ({
@@ -57,7 +57,13 @@ export function ResetEventTimeline({ data }: { data: ContextHealth }) {
             events={events}
             startDate={data.start_date}
             endDate={data.end_date}
-            onOpen={(id) => navigate({ to: `/session/${id}` })}
+            onOpen={(id) => {
+              const e = events.find((x) => x.session_id === id);
+              drillNav(
+                `/session/${id}`,
+                `Session · ${e?.project ?? id.slice(0, 6)}`,
+              );
+            }}
           />
         )}
       </CardContent>

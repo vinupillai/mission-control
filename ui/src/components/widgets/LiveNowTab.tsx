@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   Activity, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning,
   Clock, Cpu, Folder, Radio, Terminal,
@@ -254,7 +254,7 @@ function label(iso: string): string {
 // Sessions are tiles, not rows — visual paradigm shift from the Today card.
 
 function LiveSessionPulse() {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const { data, isLoading } = useLiveSessions();
   const sessions = data?.items ?? [];
 
@@ -308,7 +308,12 @@ function LiveSessionPulse() {
           <PulseTile
             key={s.session_id}
             s={s}
-            onClick={() => navigate({ to: `/session/${s.session_id}` })}
+            onClick={() =>
+              drillNav(
+                `/session/${s.session_id}`,
+                `Session · ${s.project ?? s.session_id.slice(0, 6)}`,
+              )
+            }
           />
         ))}
       </CardContent>

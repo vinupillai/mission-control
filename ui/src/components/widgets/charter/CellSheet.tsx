@@ -8,7 +8,7 @@ import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { useCharterCell } from '@/hooks/useApi';
 import { formatCount } from '@/lib/format';
-import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { ArrowUpRight, Check, Trash2 } from 'lucide-react';
 import type { CharterPrimitive } from '@/lib/api';
 
@@ -29,7 +29,7 @@ export function CellSheet({
   onApply: (p: CharterPrimitive) => void;
   onUninstall: (actionId: number) => void;
 }) {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const { data, isLoading } = useCharterCell(component, lens, axisVal);
 
   return (
@@ -192,7 +192,12 @@ export function CellSheet({
 
             <button
               type="button"
-              onClick={() => navigate({ to: `/harness/charter/${component}/${axisVal}` as never })}
+              onClick={() =>
+                drillNav(
+                  `/harness/charter/${component}/${axisVal}`,
+                  `Charter · ${component} × ${axisVal}`,
+                )
+              }
               className="flex items-center gap-1 text-[11px] text-primary hover:underline"
             >
               Go deep · /harness/charter/{component}/{axisVal}

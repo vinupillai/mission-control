@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   ArrowLeft, ArrowUpRight, Coins, FolderGit2, Wrench, Zap,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ const TOOL_COLOURS = [
 
 export function ProjectPage({ slug }: { slug: string }) {
   const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const [{ value: range }, setRange] = usePreference('range.project');
   const { data, isLoading, error } = useProject(slug, range);
 
@@ -70,7 +72,10 @@ export function ProjectPage({ slug }: { slug: string }) {
         <CacheCard data={data} />
       </div>
 
-      <SessionsCard data={data} onOpenSession={(id) => navigate({ to: `/session/${id}` })} />
+      <SessionsCard
+        data={data}
+        onOpenSession={(id) => drillNav(`/session/${id}`, `Session · ${slug} ${id.slice(0, 6)}`)}
+      />
     </div>
   );
 }
