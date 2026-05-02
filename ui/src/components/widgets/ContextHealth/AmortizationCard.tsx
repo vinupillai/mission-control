@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import { formatCost, formatTokens } from '@/lib/format';
 import type { ContextHealth } from '@/lib/api';
 import { StatBox } from '../StatBox';
+import { Takeaway } from '../charter/Takeaway';
 import { BarRow, Segment } from './shared';
 
 /** Amortization — are your cache investments paying back?
@@ -93,6 +94,15 @@ export function AmortizationCard({ data }: { data: ContextHealth }) {
           <StatBox kicker="created" value={formatTokens(s.cache_create_tokens)} tone="muted" className="px-2 py-1.5" />
           <StatBox kicker="read"    value={formatTokens(s.cache_read_tokens)}   tone="muted" className="px-2 py-1.5" />
         </div>
+        {invested > 0 ? (
+          <Takeaway>
+            {payback >= 5
+              ? <>Each cache-create earned back {payback.toFixed(1)}× — your prefix structure is stable.</>
+              : payback >= 1
+              ? <>{payback.toFixed(1)}× payback is positive but thin — read/create ratio of {readsPerCreate.toFixed(1)}× says creates aren't being amortised long enough.</>
+              : <>Creates are losing money — only {readsPerCreate.toFixed(1)} reads per create. Either prefix is changing too often or sessions are too short to amortise.</>}
+          </Takeaway>
+        ) : null}
       </CardContent>
     </Card>
   );

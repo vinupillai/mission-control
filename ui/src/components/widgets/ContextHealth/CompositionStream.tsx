@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { formatCost, formatTokens, formatPercent, formatCount } from '@/lib/format';
 import type { ContextHealth } from '@/lib/api';
+import { Takeaway } from '../charter/Takeaway';
 import { Swatch, shortDate } from './shared';
 
 /** Three flowing streams (cache-read / cache-create / fresh) stacked with a
@@ -22,6 +23,7 @@ export function CompositionStream({ data }: { data: ContextHealth }) {
     );
   }
   const leakDays = days.filter((d) => d.leak_usd > 0.01).length;
+  const worstDay = [...days].sort((a, b) => b.leak_usd - a.leak_usd)[0];
 
   return (
     <Card>
@@ -45,6 +47,17 @@ export function CompositionStream({ data }: { data: ContextHealth }) {
       </CardHeader>
       <CardContent>
         <LeakStream days={days} />
+        {worstDay && worstDay.leak_usd > 0.01 ? (
+          <Takeaway>
+            Worst day: <span className="num">{worstDay.date}</span> leaked{' '}
+            <span className="num">{formatCost(worstDay.leak_usd)}</span> on{' '}
+            <span className="num">{formatPercent(worstDay.fresh_share)}</span> fresh share — hover the patch above to see the breakdown.
+          </Takeaway>
+        ) : leakDays === 0 ? (
+          <Takeaway>
+            Clean ribbon — every day's billable input was almost entirely served from cache.
+          </Takeaway>
+        ) : null}
       </CardContent>
     </Card>
   );

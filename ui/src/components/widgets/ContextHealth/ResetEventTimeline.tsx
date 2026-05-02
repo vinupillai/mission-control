@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { formatCost, formatTokens, formatPercent } from '@/lib/format';
+import { Takeaway } from '../charter/Takeaway';
 import type { ContextHealth } from '@/lib/api';
 
 /** "Reset event" = session whose cache_create / billable ratio > 5%, signalling
@@ -53,18 +54,35 @@ export function ResetEventTimeline({ data }: { data: ContextHealth }) {
             No cache reset events detected · prompt structure has been stable.
           </p>
         ) : (
-          <ResetTimeline
-            events={events}
-            startDate={data.start_date}
-            endDate={data.end_date}
-            onOpen={(id) => {
-              const e = events.find((x) => x.session_id === id);
-              drillNav(
-                `/session/${id}`,
-                `Session · ${e?.project ?? id.slice(0, 6)}`,
+          <>
+            <ResetTimeline
+              events={events}
+              startDate={data.start_date}
+              endDate={data.end_date}
+              onOpen={(id) => {
+                const e = events.find((x) => x.session_id === id);
+                drillNav(
+                  `/session/${id}`,
+                  `Session · ${e?.project ?? id.slice(0, 6)}`,
+                );
+              }}
+            />
+            {(() => {
+              const biggest = [...events].sort((a, b) => b.cache_create_tokens - a.cache_create_tokens)[0];
+              const recent = events[events.length - 1];
+              const recentDate = recent.started_at
+                ? new Date(recent.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                : '—';
+              return (
+                <Takeaway>
+                  Most recent reset: <span className="font-mono">{recent.project ?? recent.session_id.slice(0, 8)}</span>{' '}
+                  on <span className="num">{recentDate}</span>. Biggest rebuild:{' '}
+                  <span className="font-mono">{biggest.project ?? biggest.session_id.slice(0, 8)}</span> at{' '}
+                  <span className="num">{formatTokens(biggest.cache_create_tokens)}</span> created — click any bar to inspect what changed.
+                </Takeaway>
               );
-            }}
-          />
+            })()}
+          </>
         )}
       </CardContent>
     </Card>

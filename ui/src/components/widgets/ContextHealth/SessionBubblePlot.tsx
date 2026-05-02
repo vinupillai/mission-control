@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import {
   formatCost, formatTokens, formatPercent, formatPercentRaw, formatCountUnit,
 } from '@/lib/format';
+import { Takeaway } from '../charter/Takeaway';
 import type { ContextHealth } from '@/lib/api';
 
 /** X = log(total_tokens), Y = fresh-share (0..target..1, target marked).
@@ -35,20 +36,62 @@ export function SessionBubblePlot({ data }: { data: ContextHealth }) {
         {sessions.length === 0 ? (
           <p className="text-xs text-muted-foreground">No sessions in this range.</p>
         ) : (
-          <BubblePlot
-            sessions={sessions}
-            target={data.summary.target_create}
-            onOpen={(id) => {
-              const s = sessions.find((x) => x.session_id === id);
-              drillNav(
-                `/session/${id}`,
-                `Session · ${s?.project ?? id.slice(0, 6)}`,
-              );
-            }}
-          />
+          <>
+            <BubblePlot
+              sessions={sessions}
+              target={data.summary.target_create}
+              onOpen={(id) => {
+                const s = sessions.find((x) => x.session_id === id);
+                drillNav(
+                  `/session/${id}`,
+                  `Session · ${s?.project ?? id.slice(0, 6)}`,
+                );
+              }}
+            />
+            <DangerZoneTakeaway sessions={sessions} target={data.summary.target_create} />
+          </>
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function DangerZoneTakeaway({
+  sessions, target,
+}: {
+  sessions: ContextHealth['sessions'];
+  target: number;
+}) {
+  // Danger-zone definition mirrors the rect drawn on the SVG: top 40% of the
+  // log-token range and fresh share above target. Surfacing the count + worst
+  // example is the actionable insight beyond the bubble shape itself.
+  const inDanger = useMemo(() => {
+    if (sessions.length === 0) return [] as ContextHealth['sessions'];
+    const tokens = sessions.map((s) => Math.max(s.total_tokens, 1));
+    const xLogMin = Math.log10(Math.min(...tokens));
+    const xLogMax = Math.log10(Math.max(...tokens)) || (xLogMin + 1);
+    const cutoff = xLogMin + (xLogMax - xLogMin) * 0.6;
+    return sessions
+      .filter((s) => s.fresh_share > target && Math.log10(Math.max(s.total_tokens, 1)) >= cutoff)
+      .sort((a, b) => b.leak_usd - a.leak_usd);
+  }, [sessions, target]);
+
+  if (inDanger.length === 0) {
+    return (
+      <Takeaway>
+        No sessions in the danger zone — large sessions are staying within the {formatPercentRaw(target * 100)} fresh-share target.
+      </Takeaway>
+    );
+  }
+  const worst = inDanger[0];
+  const totalLeak = inDanger.reduce((s, x) => s + x.leak_usd, 0);
+  return (
+    <Takeaway>
+      {inDanger.length} session{inDanger.length === 1 ? '' : 's'} in the danger zone (large + fresh-heavy) leaked{' '}
+      <span className="num">{formatCost(totalLeak)}</span>. Worst:{' '}
+      <span className="font-mono">{worst.project ?? worst.session_id.slice(0, 8)}</span> at{' '}
+      <span className="num">{formatPercent(worst.fresh_share)}</span> fresh — click the bubble to drill.
+    </Takeaway>
   );
 }
 

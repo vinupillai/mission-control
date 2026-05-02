@@ -1,7 +1,10 @@
 import { useMemo } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { formatCost, formatTokens, formatPercent, formatPercentRaw } from '@/lib/format';
+import { Takeaway } from '../charter/Takeaway';
 import type { ContextHealth } from '@/lib/api';
 
 type ProjectAgg = {
@@ -50,12 +53,19 @@ function letterGrade(reuse: number): { letter: string; tone: string; tier: numbe
 }
 
 export function ProjectGradesCard({ data }: { data: ContextHealth }) {
+  const drillNav = useDrillNav();
   const projects = useMemo(() => aggregateProjects(data.sessions), [data.sessions]);
   const top = projects.slice(0, 6);
   const avgReuse = projects.length > 0
     ? projects.reduce((s, p) => s + p.reuse * p.billable, 0) /
       projects.reduce((s, p) => s + p.billable, 0)
     : 0;
+  // Worst-graded eligible project — useful for the Takeaway. Filter under-A
+  // and prefer the one with most billable so we don't surface a grade-F drip.
+  const worstSignificant = useMemo(() => {
+    const sig = projects.filter((p) => p.billable >= 10_000 && p.reuse < 0.85 && p.project !== '(no project)');
+    return sig.sort((a, b) => b.billable - a.billable)[0] ?? null;
+  }, [projects]);
 
   return (
     <Card className="flex h-full flex-col">
@@ -81,32 +91,72 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
         {top.length === 0 ? (
           <p className="text-xs text-muted-foreground">No project activity in this range.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {top.map((p) => <ProjectTile key={p.project} project={p} />)}
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {top.map((p) => (
+                <ProjectTile
+                  key={p.project}
+                  project={p}
+                  onOpen={() => {
+                    if (p.project === '(no project)') return;
+                    drillNav(
+                      `/project/${encodeURIComponent(p.project)}`,
+                      `Project · ${p.project}`,
+                    );
+                  }}
+                />
+              ))}
+            </div>
+            {worstSignificant ? (
+              <Takeaway>
+                <span className="font-mono">{worstSignificant.project}</span> is dragging the average:{' '}
+                grade {letterGrade(worstSignificant.reuse).letter} ·{' '}
+                {formatPercent(worstSignificant.reuse)} reuse on {formatTokens(worstSignificant.billable)}{' '}
+                billable. Click the tile to inspect prefix structure.
+              </Takeaway>
+            ) : avgReuse >= 0.95 ? (
+              <Takeaway>
+                Every project is grade A or higher — prefix discipline is consistent across the portfolio.
+              </Takeaway>
+            ) : null}
+          </>
         )}
       </CardContent>
     </Card>
   );
 }
 
-function ProjectTile({ project: p }: { project: ProjectAgg }) {
+function ProjectTile({ project: p, onOpen }: { project: ProjectAgg; onOpen: () => void }) {
   const g = letterGrade(p.reuse);
   const target = 0.95;
   const pointsToA = Math.max(0, target - p.reuse);
+  const drillable = p.project !== '(no project)';
   return (
-    <div className={cn(
-      'group flex flex-col gap-1.5 rounded-md border bg-muted/20 p-3 transition-colors hover:bg-muted/40',
-      g.tier >= 5 && 'border-chart-2/40',
-      g.tier <= 2 && 'border-chart-5/40',
-    )}>
+    <button
+      type="button"
+      onClick={drillable ? onOpen : undefined}
+      disabled={!drillable}
+      className={cn(
+        'group flex flex-col gap-1.5 rounded-md border bg-muted/20 p-3 text-left transition-colors',
+        drillable && 'hover:bg-muted/40 focus:bg-muted/40 focus:outline-none focus:ring-1 focus:ring-foreground/20',
+        !drillable && 'cursor-default opacity-90',
+        g.tier >= 5 && 'border-chart-2/40',
+        g.tier <= 2 && 'border-chart-5/40',
+      )}
+      title={drillable ? `Open ${p.project}` : p.project}
+    >
       <div className="flex items-baseline justify-between gap-2">
         <span className={cn('num text-3xl font-bold leading-none tracking-tight', g.tone)}>
           {g.letter}
         </span>
-        <span className="num text-[11px] font-semibold">{formatPercent(p.reuse)}</span>
+        <span className="flex items-center gap-1">
+          <span className="num text-[11px] font-semibold">{formatPercent(p.reuse)}</span>
+          {drillable && (
+            <ArrowRight className="h-3 w-3 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+          )}
+        </span>
       </div>
-      <div className="truncate font-mono text-[11px] text-foreground" title={p.project}>
+      <div className="truncate font-mono text-[11px] text-foreground">
         {p.project}
       </div>
       <div className="num text-[10px] text-muted-foreground">
@@ -117,6 +167,6 @@ function ProjectTile({ project: p }: { project: ProjectAgg }) {
           lift {formatPercentRaw(pointsToA * 100)} → A
         </div>
       )}
-    </div>
+    </button>
   );
 }

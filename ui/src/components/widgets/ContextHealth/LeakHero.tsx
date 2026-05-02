@@ -1,16 +1,29 @@
-import { ArrowDownToLine } from 'lucide-react';
+import { useMemo } from 'react';
+import { ArrowDownToLine, ArrowRight } from 'lucide-react';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { formatCost, formatTokens, formatPercent } from '@/lib/format';
 import type { ContextHealth } from '@/lib/api';
 import { StatBox } from '../StatBox';
+import { Takeaway } from '../charter/Takeaway';
 import { BarRow, Segment, Swatch } from './shared';
 
 /** Counterfactual segmented bar: one row for ACTUAL (you-paid, segmented by
  *  component), one row for IDEAL (95% reuse, much shorter). The visible
- *  width gap between them = the leak. Big $ leak number is the focal point. */
+ *  width gap between them = the leak. Big $ leak number is the focal point.
+ *  Adds a named-leakers strip so the user can see *which* sessions are at fault
+ *  and drill straight in (DNA owl-lens specificity + action). */
 export function LeakHero({ data }: { data: ContextHealth }) {
+  const drillNav = useDrillNav();
   const s = data.summary;
+  const topLeakers = useMemo(
+    () => [...data.sessions]
+      .filter((sess) => sess.leak_usd > 0.01)
+      .sort((a, b) => b.leak_usd - a.leak_usd)
+      .slice(0, 3),
+    [data.sessions],
+  );
   const uncachedCost = (s.billable_tokens * 15) / 1_000_000;
   const savings = Math.max(uncachedCost - s.actual_cost, 0);
   const max = Math.max(uncachedCost, 0.01);
@@ -136,6 +149,55 @@ export function LeakHero({ data }: { data: ContextHealth }) {
             <Swatch colorClass="bg-chart-1" label="cache create · 18.75/M" />
             <Swatch colorClass="bg-chart-5" label="fresh input · 15/M (the leak)" />
           </div>
+
+          {!optimized && topLeakers.length > 0 && (
+            <div className="mt-3 flex flex-col gap-1.5 border-t border-border/50 pt-3">
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Top leakers · click to drill
+              </span>
+              <ul className="flex flex-col gap-1">
+                {topLeakers.map((sess) => (
+                  <li key={sess.session_id}>
+                    <button
+                      type="button"
+                      onClick={() => drillNav(
+                        `/session/${sess.session_id}`,
+                        `Session · ${sess.project ?? sess.session_id.slice(0, 6)}`,
+                      )}
+                      className="group flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted/40 focus:bg-muted/40 focus:outline-none"
+                    >
+                      <span className="min-w-0 flex-1 truncate font-mono text-foreground">
+                        {sess.project ?? sess.session_id.slice(0, 8)}
+                      </span>
+                      <span className="num shrink-0 text-muted-foreground">
+                        {formatTokens(sess.input_tokens)} fresh
+                      </span>
+                      <span className="num shrink-0 font-semibold text-chart-5">
+                        {formatCost(sess.leak_usd)}
+                      </span>
+                      <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {optimized ? (
+            <Takeaway>
+              You spent {formatCost(s.actual_cost)} but would have paid {formatCost(uncachedCost)} uncached — caching is doing its job.
+            </Takeaway>
+          ) : topLeakers.length > 0 ? (
+            <Takeaway>
+              {topLeakers[0].project ?? topLeakers[0].session_id.slice(0, 8)} alone leaked{' '}
+              {formatCost(topLeakers[0].leak_usd)} — fixing the worst-3 above recovers{' '}
+              {formatCost(topLeakers.reduce((sum, t) => sum + t.leak_usd, 0))} of the total leak.
+            </Takeaway>
+          ) : (
+            <Takeaway>
+              Leak is {formatCost(s.leak)} but no single session dominates — chase the steady drip in <span className="font-mono">Composition · Daily input</span>.
+            </Takeaway>
+          )}
         </div>
       </CardContent>
     </Card>
