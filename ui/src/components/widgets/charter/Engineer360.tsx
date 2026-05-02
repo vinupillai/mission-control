@@ -135,13 +135,27 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
     );
   }
 
-  const rows: { dim: PracticeDim; label: string; metric: string; sub: string; daysAgo: number | null }[] = [
+  // Each row carries an optional "last headline" so hovering reveals the
+  // most recent entry's title — narrative depth without breaking the
+  // compact 5-row layout. Techniques has no entries exposed; falls back to
+  // a status mix.
+  const rows: {
+    dim: PracticeDim;
+    label: string;
+    metric: string;
+    sub: string;
+    daysAgo: number | null;
+    lastTitle: string | null;
+    lastUrl: string | null;
+  }[] = [
     {
       dim: 'techniques',
       label: 'Techniques',
       metric: `${formatCount(practice.techniques.adopted)}/${formatCount(practice.techniques.candidate)}`,
       sub: relativeFromDays(practice.techniques.last_days_ago),
       daysAgo: practice.techniques.last_days_ago,
+      lastTitle: `${formatCount(practice.techniques.adopted)} adopted · ${formatCount(practice.techniques.candidate)} candidate · ${formatCount(practice.techniques.null_result)} null`,
+      lastUrl: null,
     },
     {
       dim: 'reading',
@@ -149,6 +163,8 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
       metric: formatCount(practice.reading.count),
       sub: relativeFromDays(practice.reading.last_days_ago),
       daysAgo: practice.reading.last_days_ago,
+      lastTitle: lastEntryField(practice.reading.entries, 'title'),
+      lastUrl: lastEntryField(practice.reading.entries, 'url'),
     },
     {
       dim: 'shipped',
@@ -156,6 +172,8 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
       metric: formatCount(practice.shipped.count),
       sub: relativeFromDays(practice.shipped.last_days_ago),
       daysAgo: practice.shipped.last_days_ago,
+      lastTitle: lastEntryField(practice.shipped.entries, 'title'),
+      lastUrl: lastEntryField(practice.shipped.entries, 'url'),
     },
     {
       dim: 'citations',
@@ -163,6 +181,8 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
       metric: formatCount(practice.citations.count),
       sub: relativeFromDays(practice.citations.last_days_ago),
       daysAgo: practice.citations.last_days_ago,
+      lastTitle: lastEntryField(practice.citations.entries, 'cited_by'),
+      lastUrl: lastEntryField(practice.citations.entries, 'url'),
     },
     {
       dim: 'transmission',
@@ -170,6 +190,8 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
       metric: formatCount(practice.transmission.count),
       sub: relativeFromDays(practice.transmission.last_days_ago),
       daysAgo: practice.transmission.last_days_ago,
+      lastTitle: lastEntryField(practice.transmission.entries, 'mentee'),
+      lastUrl: null,
     },
   ];
 
@@ -179,8 +201,8 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
         {rows.map((r) => {
           const Icon = PRACTICE_ICONS[r.dim];
           const dotMark = practiceDot(r.daysAgo, r.dim);
-          return (
-            <li key={r.dim} className="flex items-baseline justify-between gap-2 text-[11px]">
+          const row = (
+            <li className="flex items-baseline justify-between gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1.5 truncate text-foreground/85">
                 <Icon className="h-3 w-3 text-muted-foreground" />
                 {r.label}
@@ -192,10 +214,28 @@ function PracticeMini({ practice }: { practice: PracticeResponse | undefined }) 
               </span>
             </li>
           );
+          if (!r.lastTitle) return <div key={r.dim}>{row}</div>;
+          return (
+            <Tooltip key={r.dim}>
+              <TooltipTrigger asChild><div>{row}</div></TooltipTrigger>
+              <TooltipContent side="left" className="max-w-[300px]">
+                <div className="space-y-1 text-[11px] leading-snug">
+                  <p className="font-medium text-foreground">Last: {r.lastTitle}</p>
+                  {r.lastUrl ? <p className="text-muted-foreground break-all">{r.lastUrl}</p> : null}
+                </div>
+              </TooltipContent>
+            </Tooltip>
+          );
         })}
       </ul>
     </MiniShell>
   );
+}
+
+function lastEntryField(entries: Record<string, unknown>[], field: string): string | null {
+  if (entries.length === 0) return null;
+  const v = entries[entries.length - 1][field];
+  return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
 function practiceDot(daysAgo: number | null, dim: PracticeDim): string {
