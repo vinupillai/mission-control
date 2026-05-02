@@ -42,6 +42,28 @@ export function HarnessCharterTab() {
     qc.invalidateQueries({ queryKey: ['actions-log'] });
   };
 
+  // Uninstall handler — native confirm() is intentional for now; a shadcn
+  // <AlertDialog> wrap is on the Phase 6 polish list. We invalidate the
+  // same three caches as onApplied so the matrix tier and cell summary
+  // both flip back to 'gap' on next refetch.
+  const onUninstall = async (actionId: number) => {
+    if (!confirm('Uninstall this item? It will delete the installed file.')) return;
+    try {
+      const res = await fetch('/api/actions/uninstall', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action_id: actionId }),
+      });
+      if (!res.ok) throw new Error(`uninstall failed (${res.status})`);
+      toast.success('Uninstalled');
+      qc.invalidateQueries({ queryKey: ['harness-charter'] });
+      qc.invalidateQueries({ queryKey: ['charter-cell'] });
+      qc.invalidateQueries({ queryKey: ['actions-log'] });
+    } catch (e) {
+      toast.error(`Uninstall failed: ${(e as Error).message}`);
+    }
+  };
+
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
   return (
@@ -91,6 +113,7 @@ export function HarnessCharterTab() {
         lens={drill?.lens ?? null}
         axisVal={drill?.axisVal ?? null}
         onApply={(p) => { setDrill(null); setApplyTarget(p); }}
+        onUninstall={onUninstall}
       />
 
       {action && applyTarget ? (
