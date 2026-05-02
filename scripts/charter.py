@@ -234,12 +234,49 @@ def cell_detail(conn: sqlite3.Connection, component: str, lens: str, axis_val: s
 
     chips = [m["id"] for m in members]
 
+    deployed_rows: list[dict[str, Any]] = []
+    for m in deployed:
+        # Find the most-recent applied action for this primitive (by pattern_id).
+        # `pattern_id` here is the primitive's `id` (matches what apply-flow logs).
+        # Defensive try/except — actions_log may be missing or pre-Phase-3 schema
+        # (no uninstalled_at column) in fresh checkouts.
+        try:
+            install_action = conn.execute(
+                """
+                SELECT id, applied_at, uninstalled_at
+                FROM actions_log
+                WHERE pattern_id = ? AND status IN ('applied', 'reverted')
+                ORDER BY applied_at DESC LIMIT 1
+                """,
+                (m["id"],),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            install_action = None
+
+        if install_action and not install_action["uninstalled_at"]:
+            installed_at = install_action["applied_at"]
+            pre, post = _pain_pre_post(conn, m, installed_at)
+            outcome = _classify_outcome(pre, post)
+            deployed_rows.append({
+                "id": m["id"], "title": m["title"],
+                "action_id": install_action["id"],
+                "installed_at": installed_at,
+                "pain_pre": pre, "pain_post": post,
+                "outcome": outcome,
+            })
+        else:
+            deployed_rows.append({
+                "id": m["id"], "title": m["title"],
+                "action_id": None, "installed_at": None,
+                "pain_pre": 0, "pain_post": 0, "outcome": "unknown",
+            })
+
     return {
         "component": component,
         "lens": lens,
         "axis_val": axis_val,
         "investments": investments[:5],
-        "deployed": [{"id": m["id"], "title": m["title"]} for m in deployed],
+        "deployed": deployed_rows,
         "pain_trend": trend,
         "doctrine_chips": chips[:6],
         "summary": {
@@ -249,3 +286,54 @@ def cell_detail(conn: sqlite3.Connection, component: str, lens: str, axis_val: s
             "peak_per_day": max((t["count"] for t in trend), default=0),
         },
     }
+
+
+def _pain_pre_post(
+    conn: sqlite3.Connection, primitive: dict[str, Any], installed_at: str
+) -> tuple[int, int]:
+    """Count pattern fires in 14d before vs 14d after install.
+
+    Returns (0, 0) when the primitive has no patterns or `detected_patterns`
+    is missing (pre-Phase-3 schema). Fires the same shape as `pain_count`.
+    """
+    patterns = primitive.get("patterns") or []
+    if not patterns:
+        return 0, 0
+    placeholders = ",".join("?" for _ in patterns)
+    try:
+        pre_row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS n FROM detected_patterns
+            WHERE pattern_id IN ({placeholders})
+              AND created_at >= datetime(?, '-14 days')
+              AND created_at < ?
+            """,
+            (*patterns, installed_at, installed_at),
+        ).fetchone()
+        post_row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS n FROM detected_patterns
+            WHERE pattern_id IN ({placeholders})
+              AND created_at >= ?
+              AND created_at < datetime(?, '+14 days')
+            """,
+            (*patterns, installed_at, installed_at),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return 0, 0
+    return (pre_row["n"] if pre_row else 0, post_row["n"] if post_row else 0)
+
+
+def _classify_outcome(pre: int, post: int) -> str:
+    """Coarse classifier — 'effective' / 'neutral' / 'regression' / 'unknown'.
+
+    30% bands chosen empirically: tighter than 50% (so genuine drift gets
+    flagged) but loose enough to absorb week-to-week noise on small N.
+    """
+    if pre == 0 and post == 0:
+        return "unknown"
+    if post < pre * 0.7:
+        return "effective"
+    if post > pre * 1.3:
+        return "regression"
+    return "neutral"

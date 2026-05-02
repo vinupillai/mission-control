@@ -8,7 +8,7 @@ import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { useCharterCell } from '@/hooks/useApi';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowUpRight, Check } from 'lucide-react';
+import { ArrowUpRight, Check, Trash2 } from 'lucide-react';
 import type { CharterPrimitive } from '@/lib/api';
 
 export function CellSheet({
@@ -18,6 +18,7 @@ export function CellSheet({
   lens,
   axisVal,
   onApply,
+  onUninstall,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -25,6 +26,7 @@ export function CellSheet({
   lens: string | null;
   axisVal: string | null;
   onApply: (p: CharterPrimitive) => void;
+  onUninstall: (actionId: number) => void;
 }) {
   const navigate = useNavigate();
   const { data, isLoading } = useCharterCell(component, lens, axisVal);
@@ -111,15 +113,56 @@ export function CellSheet({
 
             <Separator />
 
-            {/* Region 3 — Deployed */}
+            {/* Region 3 — Deployed (with outcome + uninstall) */}
             {data.deployed.length > 0 && (
               <div>
                 <p className="mb-2 text-xs font-medium">Already deployed</p>
-                <ul className="space-y-1">
+                <ul className="space-y-2">
                   {data.deployed.map((d) => (
-                    <li key={d.id} className="flex items-center gap-2 text-[11px]">
-                      <Check className="h-3 w-3 text-chart-2" />
-                      <span>{d.title}</span>
+                    <li key={d.id} className="group rounded-md border p-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-[11px]">
+                          <Check className="h-3 w-3 text-chart-2" />
+                          {d.title}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <OutcomeBadge outcome={d.outcome} />
+                          {d.action_id != null && (
+                            <button
+                              type="button"
+                              aria-label="Uninstall"
+                              className="opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                              onClick={() => onUninstall(d.action_id!)}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {d.action_id != null && d.pain_pre + d.pain_post > 0 && (
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <div>
+                            <p className="text-[9px] uppercase tracking-wider text-muted-foreground">14d pre</p>
+                            <MiniBars
+                              height={16}
+                              bars={Array.from({ length: 7 }).map((_, i) => ({
+                                label: `pre-${i}`,
+                                value: d.pain_pre / 7,
+                              }))}
+                            />
+                          </div>
+                          <div>
+                            <p className="text-[9px] uppercase tracking-wider text-muted-foreground">14d post</p>
+                            <MiniBars
+                              height={16}
+                              bars={Array.from({ length: 7 }).map((_, i) => ({
+                                label: `post-${i}`,
+                                value: d.pain_post / 7,
+                              }))}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -152,5 +195,23 @@ export function CellSheet({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+// Outcome chip — colour-coded by direction. Arrow encodes pain trend; the
+// shared 14d pre/post MiniBars next to the chip already use the intensity
+// ramp legend at the section level, so no per-row legend needed.
+function OutcomeBadge({ outcome }: { outcome: string }) {
+  const map: Record<string, { label: string; className: string; arrow: string }> = {
+    effective:  { label: 'effective',  className: 'bg-chart-2/15 text-chart-2 border-chart-2/30', arrow: '↓' },
+    neutral:    { label: 'neutral',    className: 'bg-muted/40 text-muted-foreground border-muted', arrow: '→' },
+    regression: { label: 'regression', className: 'bg-chart-5/15 text-chart-5 border-chart-5/30', arrow: '↑' },
+    unknown:    { label: 'unknown',    className: 'bg-muted/40 text-muted-foreground border-muted', arrow: '·' },
+  };
+  const m = map[outcome] ?? map.unknown;
+  return (
+    <span className={`rounded-md border px-1.5 py-0.5 text-[9px] ${m.className}`}>
+      {m.arrow} {m.label}
+    </span>
   );
 }

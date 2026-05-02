@@ -1127,12 +1127,22 @@ export type CharterResponse = {
   error?: string;
 };
 
+export type CharterDeployedRow = {
+  id: string;
+  title: string;
+  action_id: number | null;
+  installed_at: string | null;
+  pain_pre: number;
+  pain_post: number;
+  outcome: 'effective' | 'neutral' | 'regression' | 'unknown';
+};
+
 export type CharterCellDetail = {
   component: string;
   lens: string;
   axis_val: string;
   investments: CharterPrimitive[];
-  deployed: { id: string; title: string }[];
+  deployed: CharterDeployedRow[];
   pain_trend: { date: string; count: number }[];
   doctrine_chips: string[];
   summary: { mapped: number; deployed_count: number; gap_count: number; peak_per_day: number };
