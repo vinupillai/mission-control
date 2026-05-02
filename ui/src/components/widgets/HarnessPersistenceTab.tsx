@@ -124,7 +124,8 @@ export function HarnessPersistenceTab() {
     const out: Insight[] = [];
     if (stats.totalSessions === 0) return out;
 
-    // A — audit gap (< 95% completeness)
+    // A — audit gap (< 95% completeness). Primary: install validator. If no
+    // primitive exists, the observation alone still earns the insight slot.
     if (stats.avgCompleteness < 0.95) {
       const gapPct = (1 - stats.avgCompleteness) * 100;
       const prim =
@@ -134,26 +135,24 @@ export function HarnessPersistenceTab() {
         observation: `${formatPercentRaw(stats.avgCompleteness * 100)} of sessions are fully audited — ${formatPercentRaw(gapPct)} have incomplete JSONL.`,
         recommendation: 'Install a session-jsonl-validator skill to catch schema drift before it\'s lost.',
         severity: 'warn',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : undefined,
+        onCta: prim ? () => setApplyTarget(prim) : undefined,
       });
     }
 
-    // B — high-volume + imperfect audit = resume coverage opportunity
+    // B — high-volume + imperfect audit = resume coverage opportunity. Broad
+    // observation — informational. The fix is the same validator install in
+    // insight A; no point duplicating the CTA.
     const sessionsPerDay = stats.activeDays > 0 ? stats.totalSessions / stats.activeDays : 0;
     if (sessionsPerDay > 5 && stats.avgCompleteness < 1) {
       out.push({
         observation: `You'd benefit from a resume-aware persistence model — ${formatCount(Math.round(sessionsPerDay))} sessions per day deserve guaranteed reconstructability.`,
         recommendation: 'Build resume hooks atop a verified JSONL substrate so /continue is always trustworthy.',
         severity: 'opportunity',
-        ctaLabel: 'Browse charter',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
       });
     }
     return out;
-  }, [stats, allPrimitives, navigate]);
+  }, [stats, allPrimitives, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-6">

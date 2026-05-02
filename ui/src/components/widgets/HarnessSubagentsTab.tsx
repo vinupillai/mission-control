@@ -11,6 +11,7 @@ import { primitiveToActionRequest } from '@/components/widgets/charter/primitive
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useHarnessSubagents } from '@/hooks/useApi';
+import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatDuration, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -24,7 +25,10 @@ const TOP_PAIRS = 12;
 const shortenLabel = (s: string | null) => (s ?? '(unknown project)').replace(/^\/Users\/[^/]+\//, '~/');
 
 type DispatchPair = {
+  /** Display label — home dir replaced with ~/ for readability. */
   project: string;
+  /** Raw project slug as emitted by the API; used for navigation. */
+  projectSlug: string | null;
   agentType: string;
   count: number;
   errors: number;
@@ -56,9 +60,10 @@ export function HarnessSubagentsTab() {
     const allDurations: number[] = [];
     for (const p of subagents.parents) {
       const proj = shortenLabel(p.parent_project);
+      const projectSlug = p.parent_project;
       for (const c of p.children) {
         const key = `${proj}::${c.agent_type}`;
-        const row = map.get(key) ?? { project: proj, agentType: c.agent_type, count: 0, errors: 0, durationsMs: [] };
+        const row = map.get(key) ?? { project: proj, projectSlug, agentType: c.agent_type, count: 0, errors: 0, durationsMs: [] };
         row.count += 1;
         if (c.status === 'error') row.errors += 1;
         if (c.duration_ms != null) row.durationsMs.push(c.duration_ms);
@@ -105,12 +110,26 @@ export function HarnessSubagentsTab() {
   const isLineageUnsupported =
     !loadingSubagents && (lineageSupported === 'lineage_uuid_unsupported' || childTotal === 0);
 
+  // Drill into the project page that owns the concentrated dispatches. The
+  // /project/$slug route accepts the raw project name; the API uses the same
+  // identifier in `parent_project`. Push a return-context key so back banner
+  // lands the user on the Sub-agents tab.
+  const drillToProject = (slug: string, returnLabel: string) => {
+    const key = pushReturnContext({
+      label: returnLabel,
+      to: '/harness?tab=subagents',
+    });
+    navigate({ to: `/project/${encodeURIComponent(slug)}?return=${key}` as never });
+  };
+
   // Insights for the data path (when we DO have dispatches).
   const dataInsights = useMemo<Insight[]>(() => {
     const out: Insight[] = [];
     if (pairs.length === 0) return out;
 
-    // A — concentration: top pair > 40% share
+    // A — concentration: top pair > 40% share. Primary: drill to the project
+    // page when we have a slug; otherwise drop the CTA — observation alone
+    // tells the user where to look.
     const top = pairs[0];
     const share = childTotal > 0 ? top.count / childTotal : 0;
     if (share > 0.4) {
@@ -118,34 +137,44 @@ export function HarnessSubagentsTab() {
         observation: `${top.project} → ${top.agentType} concentrates ${formatPercent(share)} of all sub-agent runs.`,
         recommendation: 'High concentration suggests a missing skill abstraction; consider promoting this pair into a deployed skill.',
         severity: 'opportunity',
-        ctaLabel: 'Browse charter',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: top.projectSlug ? `View ${top.project} project` : undefined,
+        onCta: top.projectSlug
+          ? () => drillToProject(top.projectSlug!, `Sub-agents · ${top.project} concentration`)
+          : undefined,
       });
     }
 
-    // B — duration outlier (avg > 5 min suggests poor sub-agent ROI)
+    // B — duration outlier (avg > 5 min suggests poor sub-agent ROI). Primary:
+    // drill into the top project so the user can inspect long-running sessions.
+    // No good "Apply primitive" exists for this; the doctrine pointer was
+    // killing focus and is removed.
     if (avgMs != null && avgMs > 5 * 60_000) {
       out.push({
         observation: `Average sub-agent run is ${formatDuration(avgMs)} — long enough to question dispatch ROI.`,
         recommendation: 'Sub-agents earn their context cost only when the parent saves more than 7× the dispatched tokens.',
         severity: 'warn',
-        ctaLabel: 'Read doctrine',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: top.projectSlug ? `View ${top.project} project` : undefined,
+        onCta: top.projectSlug
+          ? () => drillToProject(top.projectSlug!, `Sub-agents · ${top.project} duration`)
+          : undefined,
       });
     }
 
-    // C — error rate
+    // C — error rate. Primary: drill to the project that owns the most
+    // dispatches so the user can audit the failing sessions in context.
     if (errRate > 0.05) {
       out.push({
         observation: `Sub-agent error rate is ${formatPercent(errRate)} — above the 5% bar.`,
         recommendation: 'Each errored dispatch wasted its context cost. Add an evaluator template before generators run.',
         severity: 'critical',
-        ctaLabel: 'Browse charter',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: top.projectSlug ? `View ${top.project} project` : undefined,
+        onCta: top.projectSlug
+          ? () => drillToProject(top.projectSlug!, `Sub-agents · ${top.project} errors`)
+          : undefined,
       });
     }
     return out;
-  }, [pairs, childTotal, avgMs, errRate, navigate]);
+  }, [pairs, childTotal, avgMs, errRate, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLineageUnsupported) {
     const roiPrim =
@@ -192,17 +221,21 @@ export function HarnessSubagentsTab() {
                     observation: 'Sub-agent ROI tracking requires a lineage hook.',
                     recommendation: 'Install a sub-agent ROI detector hook to log dispatches as they happen.',
                     severity: 'opportunity',
-                    ctaLabel: roiPrim ? truncateLabel(`Install ${roiPrim.title}`) : 'Browse charter',
-                    onCta: roiPrim
-                      ? () => setApplyTarget(roiPrim)
-                      : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+                    ctaLabel: roiPrim ? truncateLabel(`Install ${roiPrim.title}`) : undefined,
+                    onCta: roiPrim ? () => setApplyTarget(roiPrim) : undefined,
                   },
                   {
                     observation: 'Anthropic\'s planner-generator-evaluator triad is the canonical sub-agent topology.',
                     recommendation: 'Adopt this pattern for complex tasks — it overcomes self-evaluation bias.',
                     severity: 'info',
                     ctaLabel: 'Read the doctrine',
-                    onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+                    onCta: () => {
+                      const key = pushReturnContext({
+                        label: 'Sub-agents · seeking doctrine',
+                        to: '/harness?tab=subagents',
+                      });
+                      navigate({ to: `/harness?tab=charter&return=${key}` as never });
+                    },
                   },
                 ]}
               />

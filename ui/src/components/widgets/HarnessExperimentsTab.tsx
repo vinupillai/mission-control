@@ -10,7 +10,9 @@ import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { DrillSheet } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessCharter, useHarnessExperiments } from '@/hooks/useApi';
+import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatCost, formatPercent, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,6 +39,7 @@ export function HarnessExperimentsTab() {
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: experimentsData, isLoading: loadingExperiments } = useHarnessExperiments();
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [stalledDrillOpen, setStalledDrillOpen] = useState(false);
 
   // Charter linkage — Experiments is cross-cutting, so we filter primitives
   // by the presence of a charter Improvement number rather than a single
@@ -48,28 +51,35 @@ export function HarnessExperimentsTab() {
 
   const experiments = experimentsData?.experiments ?? [];
 
-  const experimentsInsights = useMemo<Insight[]>(() => {
-    const out: Insight[] = [];
-
-    // A — stalled experiments (no movement in 14+ days)
+  // Stalled experiments — recomputed for the drill sheet body too.
+  const stalledExperiments = useMemo(() => {
     const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
     const now = Date.now();
-    const stalled = experiments.filter((e) => {
+    return experiments.filter((e) => {
       if (e.status !== 'running' && e.status !== 'paused') return false;
       const startedAt = new Date(e.started_at).getTime();
       return Number.isFinite(startedAt) && (now - startedAt) > FOURTEEN_DAYS_MS;
     });
-    if (stalled.length > 0) {
+  }, [experiments]);
+
+  const experimentsInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+
+    // A — stalled experiments (no movement in 14+ days). Aggregate insight —
+    // open a drill listing them in place so the user can decide ship-or-close.
+    if (stalledExperiments.length > 0) {
       out.push({
-        observation: `${formatCount(stalled.length)} experiment${stalled.length === 1 ? '' : 's'} haven't moved in 14+ days.`,
+        observation: `${formatCount(stalledExperiments.length)} experiment${stalledExperiments.length === 1 ? '' : 's'} haven't moved in 14+ days.`,
         recommendation: 'Either ship them as charter improvements or close them out — stale experiments cost mental overhead.',
         severity: 'warn',
-        ctaLabel: 'Review experiments',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'experiments' } as never }),
+        ctaLabel: 'Review stalled experiments',
+        onCta: () => setStalledDrillOpen(true),
       });
     }
 
-    // B — charter coverage (improvements without an experiment)
+    // B — charter coverage (improvements without an experiment). Informational
+    // — the action is "go define an experiment" which lives in experiments.yml,
+    // not the dashboard. Observation alone makes the user check their YAML.
     const totalImprovements = (charter?.primitives ?? []).filter((p) => p.charter.improvement != null).length;
     const testedImprovements = experiments.length;
     if (totalImprovements > 0 && testedImprovements / totalImprovements < 0.3) {
@@ -77,23 +87,29 @@ export function HarnessExperimentsTab() {
         observation: `Only ${formatCount(testedImprovements)} of ${formatCount(totalImprovements)} charter improvements have an experiment running.`,
         recommendation: 'Charter improvements without an experiment never get validated.',
         severity: 'opportunity',
-        ctaLabel: 'Browse charter',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
       });
     }
 
-    // C — no experiments at all → point to charter improvements they could test
+    // C — no experiments at all → the user genuinely has to start from charter
+    // improvements (the source of hypotheses). Push a return-context key so
+    // they land back on the Experiments tab when they back out.
     if (experiments.length === 0 && totalImprovements > 0) {
       out.push({
         observation: 'No experiments registered — charter improvements are flying blind.',
         recommendation: `You have ${formatCount(totalImprovements)} charter improvement${totalImprovements === 1 ? '' : 's'} that could anchor a hypothesis.`,
         severity: 'info',
-        ctaLabel: 'Browse charter',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: 'Browse charter improvements',
+        onCta: () => {
+          const key = pushReturnContext({
+            label: 'Experiments · seeking hypothesis',
+            to: '/harness?tab=experiments',
+          });
+          navigate({ to: `/harness?tab=charter&return=${key}` as never });
+        },
       });
     }
     return out;
-  }, [experiments, charter, navigate]);
+  }, [experiments, charter, navigate, stalledExperiments]);
 
 
   const running = experiments.filter((e) => e.status === 'running').length;
@@ -215,6 +231,39 @@ export function HarnessExperimentsTab() {
           onApplied={onApplied}
         />
       ) : null}
+
+      <DrillSheet
+        open={stalledDrillOpen}
+        onOpenChange={(o) => setStalledDrillOpen(o)}
+        kicker="Stalled experiments"
+        title={`${formatCount(stalledExperiments.length)} experiment${stalledExperiments.length === 1 ? '' : 's'} stuck for 14+ days`}
+        description="Either ship them as charter improvements or close them out — every stale experiment is mental overhead."
+        sections={[
+          {
+            title: 'Stalled list',
+            body: stalledExperiments.length === 0 ? (
+              <p className="text-[11px] italic text-muted-foreground">No stalled experiments — your queue is fresh.</p>
+            ) : (
+              <ul className="divide-y rounded-md border">
+                {stalledExperiments.map((ex) => (
+                  <li key={ex.id} className="flex items-start justify-between gap-3 px-3 py-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{ex.name}</div>
+                      <div className="truncate text-[10px] italic text-muted-foreground">{ex.hypothesis}</div>
+                    </div>
+                    <div className="num shrink-0 text-right text-[10px] text-muted-foreground">
+                      <div>{ex.status}</div>
+                      <div>started {formatRelativeTime(ex.started_at)}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ),
+          },
+        ]}
+        returnLabel={'Experiments · stalled'}
+        returnTo={'/harness?tab=experiments'}
+      />
     </div>
   );
 }
