@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Wrench } from 'lucide-react';
+import { ArrowDown, ArrowUp, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -14,57 +13,51 @@ import { formatCount, formatDuration, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { max as d3max } from 'd3-array';
-import { scaleBand, scaleLinear } from 'd3-scale';
 import type { CharterPrimitive, ToolRow } from '@/lib/api';
 
-const VIEW_W = 720;
-const VIEW_H = 360;
-const MARGIN = { top: 16, right: 24, bottom: 28, left: 140 };
-const PLOT_W = VIEW_W - MARGIN.left - MARGIN.right;
-const PLOT_H = VIEW_H - MARGIN.top - MARGIN.bottom;
+type SortKey = 'calls' | 'errors' | 'avg_ms' | 'share';
+type SortDir = 'asc' | 'desc';
 
 export function HarnessToolsTab() {
   const qc = useQueryClient();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: byTool, isLoading: loadingTools } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey>('calls');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'tools'),
     [charter],
   );
 
-  // ToolRow: { tool_name, calls, sessions, errors, avg_ms, share }.
-  // No per-call timestamps and no token counts — so the dot plot encodes:
-  //   x = call count, dot size = avg latency (ms), colour = error rate.
-  // The meaning still reads cleanly: dominant tools cluster right, slow tools
-  // grow large dots, error-prone tools turn warm.
   const tools = byTool?.items ?? [];
 
-  const { xScale, yScale, sizeScale, xTicks } = useMemo(() => {
-    if (tools.length === 0) {
-      return {
-        xScale: scaleLinear().domain([0, 1]).range([0, PLOT_W]),
-        yScale: scaleBand<string>().domain([]).range([0, PLOT_H]),
-        sizeScale: scaleLinear().domain([0, 1]).range([3, 14]),
-        xTicks: [0],
-      };
-    }
-    const maxCalls = d3max(tools, (t) => t.calls) ?? 1;
-    const maxMs = d3max(tools, (t) => t.avg_ms ?? 0) ?? 1;
-    const x = scaleLinear().domain([0, maxCalls]).range([0, PLOT_W]).nice();
-    const y = scaleBand<string>()
-      .domain(tools.map((t) => t.tool_name))
-      .range([0, PLOT_H])
-      .padding(0.3);
-    const size = scaleLinear().domain([0, maxMs]).range([3, 14]);
-    return { xScale: x, yScale: y, sizeScale: size, xTicks: x.ticks(5) };
-  }, [tools]);
+  // Sorted view for the table. avg_ms can be null — null sorts last regardless
+  // of direction so the user never lands on a column of dashes.
+  const sorted = useMemo(() => {
+    const arr = [...tools];
+    arr.sort((a, b) => compareTool(a, b, sortKey, sortDir));
+    return arr;
+  }, [tools, sortKey, sortDir]);
 
   const totalCalls = tools.reduce((s, t) => s + t.calls, 0);
   const totalErrors = tools.reduce((s, t) => s + t.errors, 0);
   const overallErrorRate = totalCalls > 0 ? totalErrors / totalCalls : 0;
+  const maxCalls = Math.max(1, ...tools.map((t) => t.calls));
+
+  // Used to phrase the takeaway — top tool's call count and ratio over second.
+  const takeawayLine = useMemo(() => {
+    if (tools.length === 0) return 'No tool-call data in this range.';
+    const ranked = [...tools].sort((a, b) => b.calls - a.calls);
+    const top = ranked[0];
+    if (ranked.length === 1) {
+      return `${top.tool_name} owns 100% of tool calls — single-tool dominance suggests a missing application-legibility primitive.`;
+    }
+    const second = ranked[1];
+    const ratio = second.calls > 0 ? top.calls / second.calls : top.calls;
+    return `${top.tool_name} dominates with ${ratio.toFixed(2)}× the calls of ${second.tool_name} — a candidate for an application-legibility primitive.`;
+  }, [tools]);
 
   const onApplied = () => {
     if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
@@ -73,6 +66,15 @@ export function HarnessToolsTab() {
     qc.invalidateQueries({ queryKey: ['actions-log'] });
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
+
+  const onSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -91,39 +93,32 @@ export function HarnessToolsTab() {
         </div>
       </div>
 
-      {/* Primary viz — dot-density plot */}
+      {/* Primary viz — sortable tools table */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Tool footprint · 30d</CardTitle>
+          <CardTitle className="text-sm">Tool footprint · 30d · sortable</CardTitle>
           <CardDescription className="text-xs">
-            Each row is a tool · X = call count · dot size = avg latency · colour = error rate. Dominant tools
-            cluster right; slow tools grow large dots; error-prone tools turn warm.
+            Real call counts &amp; error rates from <code>/api/tools/by-count</code>. Click a column header to sort.
+            Click a row to drill into pattern view filtered by that tool.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {loadingTools ? (
-            <Skeleton className="h-[360px] w-full" />
+            <Skeleton className="h-72 w-full" />
           ) : tools.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No tool-call data in this range.
             </p>
           ) : (
-            <ToolDotPlot
-              tools={tools}
-              xScale={xScale}
-              yScale={yScale}
-              sizeScale={sizeScale}
-              xTicks={xTicks}
+            <ToolsTable
+              rows={sorted}
+              maxCalls={maxCalls}
+              sortKey={sortKey}
+              sortDir={sortDir}
+              onSort={onSort}
             />
           )}
-          <ChartLegend
-            className="mt-3"
-            items={[
-              { kind: 'mid',  label: 'low error' },
-              { kind: 'high', label: 'mid error (1–5%)' },
-              { kind: 'peak', label: 'high error (>5%)' },
-            ]}
-          />
+          <Takeaway>{takeawayLine}</Takeaway>
         </CardContent>
       </Card>
 
@@ -185,97 +180,107 @@ export function HarnessToolsTab() {
   );
 }
 
-// ─── Dot-density plot ──────────────────────────────────────────────────────
+// ─── Sortable tools table ──────────────────────────────────────────────────
 
-type Scales = {
-  tools: ToolRow[];
-  xScale: ReturnType<typeof scaleLinear<number, number>>;
-  yScale: ReturnType<typeof scaleBand<string>>;
-  sizeScale: ReturnType<typeof scaleLinear<number, number>>;
-  xTicks: number[];
-};
-
-function ToolDotPlot({ tools, xScale, yScale, sizeScale, xTicks }: Scales) {
-  const bandwidth = yScale.bandwidth();
-
+function ToolsTable({
+  rows, maxCalls, sortKey, sortDir, onSort,
+}: {
+  rows: ToolRow[];
+  maxCalls: number;
+  sortKey: SortKey;
+  sortDir: SortDir;
+  onSort: (k: SortKey) => void;
+}) {
   return (
-    <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="w-full" role="img" aria-label="Tool call dot-density plot">
-      <g transform={`translate(${MARGIN.left}, ${MARGIN.top})`}>
-        {/* Y axis — tool labels */}
-        {tools.map((t) => (
-          <text
-            key={t.tool_name}
-            x={-8}
-            y={(yScale(t.tool_name) ?? 0) + bandwidth / 2}
-            textAnchor="end"
-            dy="0.35em"
-            className="fill-muted-foreground"
-            fontSize="10"
-          >
-            {t.tool_name}
-          </text>
-        ))}
-
-        {/* Row guidelines */}
-        {tools.map((t) => (
-          <line
-            key={`grid-${t.tool_name}`}
-            x1={0}
-            x2={PLOT_W}
-            y1={(yScale(t.tool_name) ?? 0) + bandwidth / 2}
-            y2={(yScale(t.tool_name) ?? 0) + bandwidth / 2}
-            className="stroke-border/40"
-            strokeDasharray="2 3"
-          />
-        ))}
-
-        {/* X axis */}
-        <line x1={0} x2={PLOT_W} y1={PLOT_H} y2={PLOT_H} className="stroke-border" />
-        {xTicks.map((v) => (
-          <g key={v} transform={`translate(${xScale(v)}, ${PLOT_H})`}>
-            <line y2={4} className="stroke-border" />
-            <text y={16} textAnchor="middle" className="fill-muted-foreground" fontSize="9">
-              {formatCount(v)}
-            </text>
-          </g>
-        ))}
-
-        {/* Dots */}
-        {tools.map((t) => {
-          const cy = (yScale(t.tool_name) ?? 0) + bandwidth / 2;
-          const cx = xScale(t.calls);
-          const r = sizeScale(t.avg_ms ?? 0);
+    <div className="overflow-hidden rounded-md border">
+      {/* Header */}
+      <div
+        className="grid items-center gap-3 border-b bg-muted/30 px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground"
+        style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1.5fr' }}
+      >
+        <div>Tool</div>
+        <SortHeader label="Calls"      k="calls"   sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
+        <SortHeader label="Errors"     k="errors"  sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
+        <SortHeader label="Avg ms"     k="avg_ms"  sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
+        <SortHeader label="Share"      k="share"   sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
+        <div className="text-left">Density</div>
+      </div>
+      {/* Rows */}
+      <ul className="divide-y">
+        {rows.map((t) => {
           const errorRate = t.calls > 0 ? t.errors / t.calls : 0;
-          const tone =
-            errorRate > 0.05 ? 'fill-chart-5/70 stroke-chart-5' :
-            errorRate > 0.01 ? 'fill-chart-1/70 stroke-chart-1' :
-                               'fill-chart-2/70 stroke-chart-2';
+          const errorTone =
+            errorRate > 0.05 ? 'text-destructive' :
+            errorRate > 0.01 ? 'text-chart-1' :
+            'text-foreground/80';
+          const widthPct = Math.min(100, Math.max(2, (t.calls / maxCalls) * 100));
           return (
-            <Tooltip key={t.tool_name}>
-              <TooltipTrigger asChild>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={r}
-                  className={cn('transition-opacity hover:opacity-100', tone)}
-                  strokeWidth={1}
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                <div className="space-y-0.5 text-[11px]">
-                  <div className="font-medium">{t.tool_name}</div>
-                  <div className="num text-muted-foreground">
-                    {formatCount(t.calls)} calls · {formatDuration(t.avg_ms)} avg
-                  </div>
-                  <div className="num text-muted-foreground">
-                    error rate {formatPercentRaw(errorRate * 100)}
+            <li key={t.tool_name}>
+              <button
+                type="button"
+                // TODO: drill to patterns view filtered by t.tool_name once that route lands.
+                className="grid w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/30"
+                style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1.5fr' }}
+              >
+                <div className="truncate text-xs font-medium">{t.tool_name}</div>
+                <div className="num text-right text-xs">{formatCount(t.calls)}</div>
+                <div className={cn('num text-right text-xs', errorTone)}>{formatCount(t.errors)}</div>
+                <div className="num text-right text-xs text-muted-foreground">{formatDuration(t.avg_ms)}</div>
+                <div className="num text-right text-xs text-muted-foreground">{formatPercentRaw(t.share * 100)}</div>
+                <div className="flex items-center">
+                  <div className="h-2 w-full rounded bg-chart-1/15">
+                    <div
+                      className="h-2 rounded bg-chart-1/60"
+                      style={{ width: `${widthPct}%` }}
+                      aria-label={`${t.tool_name} density ${formatPercentRaw(widthPct)}`}
+                    />
                   </div>
                 </div>
-              </TooltipContent>
-            </Tooltip>
+              </button>
+            </li>
           );
         })}
-      </g>
-    </svg>
+      </ul>
+    </div>
   );
+}
+
+function SortHeader({
+  label, k, sortKey, sortDir, onSort, align,
+}: {
+  label: string;
+  k: SortKey;
+  sortKey: SortKey;
+  sortDir: SortDir;
+  onSort: (k: SortKey) => void;
+  align: 'left' | 'right';
+}) {
+  const active = sortKey === k;
+  const Icon = sortDir === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(k)}
+      className={cn(
+        'flex items-center gap-1 text-[10px] uppercase tracking-wider transition-colors hover:text-foreground',
+        align === 'right' ? 'justify-end' : 'justify-start',
+        active ? 'text-foreground' : 'text-muted-foreground',
+      )}
+    >
+      <span>{label}</span>
+      {active ? <Icon className="h-3 w-3" aria-hidden /> : null}
+    </button>
+  );
+}
+
+function compareTool(a: ToolRow, b: ToolRow, key: SortKey, dir: SortDir): number {
+  const sign = dir === 'desc' ? -1 : 1;
+  if (key === 'avg_ms') {
+    // Nulls sort to the bottom regardless of direction.
+    if (a.avg_ms == null && b.avg_ms == null) return 0;
+    if (a.avg_ms == null) return 1;
+    if (b.avg_ms == null) return -1;
+    return sign * (a.avg_ms - b.avg_ms);
+  }
+  return sign * (a[key] - b[key]);
 }
