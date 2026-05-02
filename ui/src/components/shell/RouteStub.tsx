@@ -44,8 +44,10 @@ const HarnessGraphTab        = lazy(() => import('@/components/widgets/HarnessGr
 const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
 const HarnessExperimentsTab  = lazy(() => import('@/components/widgets/HarnessExperimentsTab').then((m) => ({ default: m.HarnessExperimentsTab })));
 // TODO: Re-import HarnessSkillsTab, HarnessMcpTab as content sources for Extensibility in Dispatch 4.
-// TODO: Re-import HarnessDetectorsTab as a content source folded into per-component sensor sections in Dispatch 5.
-// HarnessCohortsTab is retired here; Cohorts moves to /library/cohorts in Dispatch 5.
+// Detectors retired in Dispatch 5; backend endpoint stays for future fold-in
+// to per-component sensor sections.
+// HarnessCohortsTab is now mounted under /library?tab=cohorts (Dispatch 5).
+const HarnessCohortsTab      = lazy(() => import('@/components/widgets/HarnessCohortsTab').then((m) => ({ default: m.HarnessCohortsTab })));
 const HarnessPermissionsTab  = lazy(() => import('@/components/widgets/HarnessPermissionsTab').then((m) => ({ default: m.HarnessPermissionsTab })));
 const HarnessCharterTab      = lazy(() => import('@/components/widgets/HarnessCharterTab').then((m) => ({ default: m.HarnessCharterTab })));
 const HarnessLoopTab          = lazy(() => import('@/components/widgets/HarnessLoopTab').then((m) => ({ default: m.HarnessLoopTab })));
@@ -456,6 +458,7 @@ function renderTabBody(
     hubKey === 'library' && tabValue === 'catalogue'    ? <LibraryCatalogueTab /> :
     hubKey === 'library' && tabValue === 'learnings'    ? <LibraryLearningsTab /> :
     hubKey === 'library' && tabValue === 'notes'        ? <LibraryNotesTab /> :
+    hubKey === 'library' && tabValue === 'cohorts'      ? <HarnessCohortsTab /> :
     hubKey === 'context' && tabValue === 'health'       ? <ContextHealthTab /> :
     hubKey === 'context' && tabValue === 'degradation'  ? <ContextDegradationTab /> :
     hubKey === 'context' && tabValue === 'cache'        ? <ContextCacheTab /> :

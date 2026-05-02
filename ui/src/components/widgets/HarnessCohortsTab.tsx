@@ -1,3 +1,5 @@
+// NOTE: surfaced under /library/cohorts as of Dispatch 5 — file name kept
+// for git history; rename in a future polish pass.
 import { useEffect, useState } from 'react';
 import { Plus, Save, ArrowLeftRight, Check } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
