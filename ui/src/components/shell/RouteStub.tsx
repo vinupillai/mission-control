@@ -41,14 +41,19 @@ const LiveNowTab             = lazy(() => import('@/components/widgets/LiveNowTa
 const LiveSignalsTab         = lazy(() => import('@/components/widgets/LiveSignalsTab').then((m) => ({ default: m.LiveSignalsTab })));
 const LiveDecisionsTab       = lazy(() => import('@/components/widgets/LiveDecisionsTab').then((m) => ({ default: m.LiveDecisionsTab })));
 const HarnessGraphTab        = lazy(() => import('@/components/widgets/HarnessGraphTab').then((m) => ({ default: m.HarnessGraphTab })));
-const HarnessSkillsTab       = lazy(() => import('@/components/widgets/HarnessSkillsTab').then((m) => ({ default: m.HarnessSkillsTab })));
-const HarnessMcpTab          = lazy(() => import('@/components/widgets/HarnessMcpTab').then((m) => ({ default: m.HarnessMcpTab })));
 const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
-const HarnessDetectorsTab    = lazy(() => import('@/components/widgets/HarnessDetectorsTab').then((m) => ({ default: m.HarnessDetectorsTab })));
-const HarnessCohortsTab      = lazy(() => import('@/components/widgets/HarnessCohortsTab').then((m) => ({ default: m.HarnessCohortsTab })));
 const HarnessExperimentsTab  = lazy(() => import('@/components/widgets/HarnessExperimentsTab').then((m) => ({ default: m.HarnessExperimentsTab })));
+// TODO: Re-import HarnessSkillsTab, HarnessMcpTab as content sources for Extensibility in Dispatch 4.
+// TODO: Re-import HarnessDetectorsTab as a content source folded into per-component sensor sections in Dispatch 5.
+// HarnessCohortsTab is retired here; Cohorts moves to /library/cohorts in Dispatch 5.
 const HarnessPermissionsTab  = lazy(() => import('@/components/widgets/HarnessPermissionsTab').then((m) => ({ default: m.HarnessPermissionsTab })));
 const HarnessCharterTab      = lazy(() => import('@/components/widgets/HarnessCharterTab').then((m) => ({ default: m.HarnessCharterTab })));
+const HarnessLoopTab          = lazy(() => import('@/components/widgets/HarnessLoopTab').then((m) => ({ default: m.HarnessLoopTab })));
+const HarnessToolsTab         = lazy(() => import('@/components/widgets/HarnessToolsTab').then((m) => ({ default: m.HarnessToolsTab })));
+const HarnessContextTab       = lazy(() => import('@/components/widgets/HarnessContextTab').then((m) => ({ default: m.HarnessContextTab })));
+const HarnessExtensibilityTab = lazy(() => import('@/components/widgets/HarnessExtensibilityTab').then((m) => ({ default: m.HarnessExtensibilityTab })));
+const HarnessPersistenceTab   = lazy(() => import('@/components/widgets/HarnessPersistenceTab').then((m) => ({ default: m.HarnessPersistenceTab })));
+import { HarnessNarrativeBanner } from '@/components/widgets/charter/HarnessNarrativeBanner';
 import { KpiTile } from '@/components/widgets/KpiTile';
 import { AttentionBanner } from '@/components/widgets/AttentionBanner';
 import { DailyBriefingCard } from '@/components/widgets/DailyBriefingCard';
@@ -408,6 +413,8 @@ function TabbedHubShape({
     <div className="space-y-6">
       <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
 
+      {hubKey === 'harness' && <HarnessNarrativeBanner />}
+
       <Tabs
         value={active}
         onValueChange={(value) =>
@@ -456,15 +463,16 @@ function renderTabBody(
     hubKey === 'live'    && tabValue === 'now'          ? <LiveNowTab /> :
     hubKey === 'live'    && tabValue === 'signals'      ? <LiveSignalsTab /> :
     hubKey === 'live'    && tabValue === 'decisions'    ? <LiveDecisionsTab /> :
-    hubKey === 'harness' && tabValue === 'charter'      ? <HarnessCharterTab /> :
-    hubKey === 'harness' && tabValue === 'graph'        ? <HarnessGraphTab /> :
-    hubKey === 'harness' && tabValue === 'skills'       ? <HarnessSkillsTab /> :
-    hubKey === 'harness' && tabValue === 'mcp'          ? <HarnessMcpTab /> :
-    hubKey === 'harness' && tabValue === 'subagents'    ? <HarnessSubagentsTab /> :
-    hubKey === 'harness' && tabValue === 'detectors'    ? <HarnessDetectorsTab /> :
-    hubKey === 'harness' && tabValue === 'cohorts'      ? <HarnessCohortsTab /> :
-    hubKey === 'harness' && tabValue === 'experiments'  ? <HarnessExperimentsTab /> :
-    hubKey === 'harness' && tabValue === 'permissions'  ? <HarnessPermissionsTab /> :
+    hubKey === 'harness' && tabValue === 'charter'       ? <HarnessCharterTab /> :
+    hubKey === 'harness' && tabValue === 'loop'          ? <HarnessLoopTab /> :
+    hubKey === 'harness' && tabValue === 'tools'         ? <HarnessToolsTab /> :
+    hubKey === 'harness' && tabValue === 'permissions'   ? <HarnessPermissionsTab /> :
+    hubKey === 'harness' && tabValue === 'context'       ? <HarnessContextTab /> :
+    hubKey === 'harness' && tabValue === 'extensibility' ? <HarnessExtensibilityTab /> :
+    hubKey === 'harness' && tabValue === 'persistence'   ? <HarnessPersistenceTab /> :
+    hubKey === 'harness' && tabValue === 'subagents'     ? <HarnessSubagentsTab /> :
+    hubKey === 'harness' && tabValue === 'graph'         ? <HarnessGraphTab /> :
+    hubKey === 'harness' && tabValue === 'experiments'   ? <HarnessExperimentsTab /> :
     null;
 
   if (lazyNode) {
