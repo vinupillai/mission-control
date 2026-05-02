@@ -4424,6 +4424,54 @@ def action_create_command(body: CreateCommandBody) -> dict[str, Any]:
                             diff=diff, applied=True, action_id=action_id)
 
 
+# ─── uninstall (Phase 3 outcome tracking) ───────────────────────────────────
+#
+# Reverses a previously-applied action by deleting the file it created. We
+# keep the audit row — flip `status` to 'reverted' and stamp `uninstalled_at`
+# — so the actions feed still narrates "applied … reverted" honestly. Path
+# resolution intentionally trusts `target_path` because that value was
+# produced by `_validate_action_path` at apply time, before the row was
+# inserted.
+
+class UninstallRequest(BaseModel):
+    action_id: int
+
+
+@app.post("/api/actions/uninstall")
+def action_uninstall(req: UninstallRequest) -> dict[str, Any]:
+    """Reverse a previously-applied action by deleting the file(s) it created."""
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT id, payload_json, target_path, status, uninstalled_at "
+            "FROM actions_log WHERE id = ?",
+            (req.action_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, f"action {req.action_id} not found")
+        if row["uninstalled_at"]:
+            raise HTTPException(400, "action already uninstalled")
+        if row["status"] != "applied":
+            raise HTTPException(
+                400,
+                f"can only uninstall 'applied' actions; current status: {row['status']}",
+            )
+
+        target_path = Path(os.path.expanduser(row["target_path"]))
+        if target_path.exists():
+            target_path.unlink()
+
+        ts = _now_iso()
+        conn.execute(
+            "UPDATE actions_log SET uninstalled_at = ?, status = 'reverted' WHERE id = ?",
+            (ts, req.action_id),
+        )
+        conn.commit()
+        return {"action_id": req.action_id, "uninstalled_at": ts}
+    finally:
+        conn.close()
+
+
 # ─── audit log ──────────────────────────────────────────────────────────────
 
 @app.get("/api/actions/log")
