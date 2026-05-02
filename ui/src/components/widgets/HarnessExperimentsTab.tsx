@@ -9,10 +9,12 @@ import { StatBox } from '@/components/widgets/StatBox';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { useHarnessCharter, useHarnessExperiments } from '@/hooks/useApi';
 import { formatCount, formatCost, formatPercent, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive, HarnessExperiment } from '@/lib/api';
 
@@ -31,6 +33,7 @@ const RANGE_PCT = 0.2;
 
 export function HarnessExperimentsTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: experimentsData, isLoading: loadingExperiments } = useHarnessExperiments();
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
@@ -44,6 +47,55 @@ export function HarnessExperimentsTab() {
   );
 
   const experiments = experimentsData?.experiments ?? [];
+
+  const experimentsInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+
+    // A — stalled experiments (no movement in 14+ days)
+    const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const stalled = experiments.filter((e) => {
+      if (e.status !== 'running' && e.status !== 'paused') return false;
+      const startedAt = new Date(e.started_at).getTime();
+      return Number.isFinite(startedAt) && (now - startedAt) > FOURTEEN_DAYS_MS;
+    });
+    if (stalled.length > 0) {
+      out.push({
+        observation: `${formatCount(stalled.length)} experiment${stalled.length === 1 ? '' : 's'} haven't moved in 14+ days.`,
+        recommendation: 'Either ship them as charter improvements or close them out — stale experiments cost mental overhead.',
+        severity: 'warn',
+        ctaLabel: 'Review experiments',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'experiments' } as never }),
+      });
+    }
+
+    // B — charter coverage (improvements without an experiment)
+    const totalImprovements = (charter?.primitives ?? []).filter((p) => p.charter.improvement != null).length;
+    const testedImprovements = experiments.length;
+    if (totalImprovements > 0 && testedImprovements / totalImprovements < 0.3) {
+      out.push({
+        observation: `Only ${formatCount(testedImprovements)} of ${formatCount(totalImprovements)} charter improvements have an experiment running.`,
+        recommendation: 'Charter improvements without an experiment never get validated.',
+        severity: 'opportunity',
+        ctaLabel: 'Browse charter',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // C — no experiments at all → point to charter improvements they could test
+    if (experiments.length === 0 && totalImprovements > 0) {
+      out.push({
+        observation: 'No experiments registered — charter improvements are flying blind.',
+        recommendation: `You have ${formatCount(totalImprovements)} charter improvement${totalImprovements === 1 ? '' : 's'} that could anchor a hypothesis.`,
+        severity: 'info',
+        ctaLabel: 'Browse charter',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+    return out;
+  }, [experiments, charter, navigate]);
+
+
   const running = experiments.filter((e) => e.status === 'running').length;
   const paused = experiments.filter((e) => e.status === 'paused').length;
   const done = experiments.filter((e) => e.status === 'completed').length;
@@ -74,6 +126,9 @@ export function HarnessExperimentsTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={experimentsInsights} loading={loadingExperiments || loadingCharter} />
 
       {/* Primary viz — bullet chart per experiment */}
       <Card>
