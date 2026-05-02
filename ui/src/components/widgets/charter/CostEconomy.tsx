@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Sparkline } from '@/components/charts/Sparkline';
 import { Donut } from '@/components/charts/Donut';
 import { ChartLegend } from '@/components/charts/ChartLegend';
@@ -21,9 +21,9 @@ import { formatCost, formatPercent, formatTokens } from '@/lib/format';
  */
 
 export function CostEconomy() {
-  const { data: usage, isLoading: l1 } = useUsage('30d');
-  const { data: tools, isLoading: l2 } = useByTool('30d', 8);
-  const { data: cache, isLoading: l3 } = useCacheInsights('30d');
+  const { data: usage } = useUsage('30d');
+  const { data: tools } = useByTool('30d', 8);
+  const { data: cache } = useCacheInsights('30d');
 
   const dollarsPerSession = useMemo(() => {
     const days = usage?.days ?? [];
@@ -65,7 +65,7 @@ export function CostEconomy() {
   const cacheTokens    = cache?.summary.cache_read_tokens ?? 0;
   const freshTokens    = Math.max(billable - cacheTokens, 0);
 
-  const loading = l1 || l2 || l3;
+  const allReady = !!(usage && tools && cache);
 
   // Concentration: leader vs runner-up. >2× = the burn is clustered.
   const ampLeader = useMemo(() => {
@@ -91,8 +91,8 @@ export function CostEconomy() {
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
           <div className="flex flex-1 flex-col items-center justify-center gap-2 min-h-[120px]">
-            {loading ? (
-              <Skeleton className="h-16 w-full" />
+            {!usage ? (
+              <LoadingState label="Loading $/session…" height="h-16" className="w-full" />
             ) : (
               <>
                 <span className="num text-3xl font-semibold tracking-tight">{formatCost(last7Avg)}</span>
@@ -117,8 +117,8 @@ export function CostEconomy() {
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
           <div className="flex flex-1 items-center justify-center min-h-[120px]">
-            {loading ? (
-              <Skeleton className="h-32 w-32 rounded-full" />
+            {!cache ? (
+              <LoadingState label="Loading cache hit…" height="h-32" className="w-32 rounded-full" />
             ) : (
               <Donut
                 size={140}
@@ -154,8 +154,8 @@ export function CostEconomy() {
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
           <div className="flex flex-1 flex-col justify-center min-h-[120px]">
-            {loading ? (
-              <Skeleton className="h-32 w-full" />
+            {!tools ? (
+              <LoadingState label="Loading amplifiers…" height="h-32" />
             ) : amplifiers.length === 0 ? (
               <p className="text-[11px] italic text-muted-foreground">
                 No tool aggregates yet.
@@ -171,7 +171,7 @@ export function CostEconomy() {
         </CardContent>
       </Card>
       </div>
-      {!loading && (
+      {allReady && (
         <Takeaway>
           {(() => {
             const cacheCopy = cacheReadShare >= 0.7

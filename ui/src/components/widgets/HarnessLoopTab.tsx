@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Repeat } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
@@ -177,6 +177,11 @@ export function HarnessLoopTab() {
             Reasoning loop health · iteration count · premature-wrap detection
           </p>
         </div>
+        {(loadingSessions || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading loop data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -194,7 +199,7 @@ export function HarnessLoopTab() {
           </CardHeader>
           <CardContent className="flex flex-1 flex-col">
             {loadingSessions ? (
-              <Skeleton className="h-[220px] w-full" />
+              <LoadingState label="Loading iteration distribution…" height="h-[220px]" />
             ) : sessions.length === 0 ? (
               <p className="py-8 text-center text-[11px] italic text-muted-foreground">
                 No sessions in this range.
@@ -209,9 +214,11 @@ export function HarnessLoopTab() {
                 { kind: 'mid',  label: 'normal session' },
               ]}
             />
-            <Takeaway>
-              {prematureWrapTakeaway(loopStats.prematureRate, loopStats.sampledSessions)}
-            </Takeaway>
+            {!loadingSessions ? (
+              <Takeaway>
+                {prematureWrapTakeaway(loopStats.prematureRate, loopStats.sampledSessions)}
+              </Takeaway>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -225,7 +232,7 @@ export function HarnessLoopTab() {
           </CardHeader>
           <CardContent className="flex flex-1 flex-col">
             {loadingSessions ? (
-              <Skeleton className="h-[220px] w-full" />
+              <LoadingState label="Loading iteration trend…" height="h-[220px]" />
             ) : dailyTrend.points.length === 0 ? (
               <p className="py-8 text-center text-[11px] italic text-muted-foreground">
                 Not enough daily history yet.
@@ -240,7 +247,7 @@ export function HarnessLoopTab() {
                 { kind: 'peak', label: 'p95 (long tail)' },
               ]}
             />
-            <Takeaway>{trendTakeaway(dailyTrend)}</Takeaway>
+            {!loadingSessions ? <Takeaway>{trendTakeaway(dailyTrend)}</Takeaway> : null}
           </CardContent>
         </Card>
       </div>
@@ -282,7 +289,7 @@ export function HarnessLoopTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading loop primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: agent-loop</code> in <code>harness-doctrine-map.yml</code> yet.

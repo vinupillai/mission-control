@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -187,6 +187,11 @@ export function HarnessPermissionsTab() {
             Graduated authorisation · deny-first defaults · auto-approve baseline · multi-signer (Improvement #3)
           </p>
         </div>
+        {(loadingPerms || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading permissions data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -203,7 +208,7 @@ export function HarnessPermissionsTab() {
         </CardHeader>
         <CardContent>
           {loadingPerms ? (
-            <Skeleton className="h-72 w-full" />
+            <LoadingState label="Loading per-tool decisions…" height="h-72" />
           ) : perTool.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No permission audit entries in this window.
@@ -214,7 +219,7 @@ export function HarnessPermissionsTab() {
               <PerToolList rows={perTool} />
             </div>
           )}
-          <Takeaway>{takeawayLine}</Takeaway>
+          {!loadingPerms ? <Takeaway>{takeawayLine}</Takeaway> : null}
         </CardContent>
       </Card>
 
@@ -256,7 +261,7 @@ export function HarnessPermissionsTab() {
         </CardHeader>
         <CardContent>
           {loadingPerms ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading rings…" height="h-32" />
           ) : !perms || perms.rings.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">No rings configured.</p>
           ) : (
@@ -279,7 +284,7 @@ export function HarnessPermissionsTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading permission primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: permissions</code> yet.

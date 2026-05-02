@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Database } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
@@ -170,6 +170,11 @@ export function HarnessPersistenceTab() {
             Append-only JSONL audit · session resume coverage · reconstructability over time.
           </p>
         </div>
+        {(loadingSessions || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading persistence data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -186,7 +191,7 @@ export function HarnessPersistenceTab() {
         </CardHeader>
         <CardContent>
           {loadingSessions ? (
-            <Skeleton className="h-[88px] w-full" />
+            <LoadingState label="Loading audit horizon…" height="h-[88px]" />
           ) : strip.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No session data in this range.
@@ -248,7 +253,7 @@ export function HarnessPersistenceTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading persistence primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: persistence</code> yet.

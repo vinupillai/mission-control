@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, AlertCircle, ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { LoadingRow } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
@@ -272,7 +272,7 @@ export function AnomalyBoard({
           {loading ? (
             <div className="space-y-2">
               {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-9 w-full" />
+                <LoadingRow key={i} height="h-9" />
               ))}
             </div>
           ) : anomalies.length === 0 ? (

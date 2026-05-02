@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { ArrowRight, Activity } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { TodaysBrief } from '@/components/widgets/charter/TodaysBrief';
 import { VitalsRow } from '@/components/widgets/charter/VitalsRow';
 import { AnomalyBoard } from '@/components/widgets/charter/AnomalyBoard';
@@ -17,7 +17,7 @@ import { ReliabilityScorecard } from '@/components/widgets/charter/ReliabilitySc
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
-import { useHarnessCharter } from '@/hooks/useApi';
+import { useHarnessCharter, useActionsLog } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
 import type { CharterPrimitive } from '@/lib/api';
 
@@ -44,7 +44,11 @@ import type { CharterPrimitive } from '@/lib/api';
 export function HarnessOverviewTab() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { data: charter, isLoading } = useHarnessCharter();
+  const { data: charter } = useHarnessCharter();
+  // Top-of-page "still loading" hint — only when at least one downstream
+  // hook hasn't yielded its first response. Flicker-free across refetches.
+  const { data: actionsForHint } = useActionsLog(5);
+  const anyLoading = !charter || !actionsForHint;
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
   // When the user lands here via a ReturnBanner click (?restore=<key>), this
   // holds the original anomaly id so AnomalyBoard reopens its drill sheet.
@@ -78,6 +82,11 @@ export function HarnessOverviewTab() {
             Streak · today's action · what just broke · what's running · the harness arc · cost · reliability · investments
           </p>
         </div>
+        {anyLoading ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading harness state…" />
+          </div>
+        ) : null}
       </div>
 
       {/* 1 · Today's brief */}
@@ -116,8 +125,8 @@ export function HarnessOverviewTab() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {isLoading ? (
-            <Skeleton className="h-40 w-full" />
+          {!charter ? (
+            <LoadingState label="Loading investment backlog…" height="h-40" />
           ) : hero.length === 0 ? (
             <p className="py-4 text-center text-[11px] italic text-muted-foreground">
               No priority gaps right now — the doctrine reads complete.

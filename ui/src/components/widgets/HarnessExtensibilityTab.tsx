@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Puzzle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -190,6 +190,11 @@ export function HarnessExtensibilityTab() {
             Hooks · skills · plugins · MCP — graduated by extension cost-tier. Subsumes the prior Skills and MCP tabs.
           </p>
         </div>
+        {loadingTiers ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading extensibility data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -205,7 +210,7 @@ export function HarnessExtensibilityTab() {
         </CardHeader>
         <CardContent>
           {loadingTiers ? (
-            <Skeleton className="h-48 w-full" />
+            <LoadingState label="Loading extension tiers…" height="h-48" />
           ) : (
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
               {TIER_ORDER.map((t) => (
@@ -259,7 +264,7 @@ export function HarnessExtensibilityTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading extensibility primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: extensibility</code> yet.

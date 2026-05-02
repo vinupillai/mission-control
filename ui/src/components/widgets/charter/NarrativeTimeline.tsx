@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { useUsage, useActionsLog } from '@/hooks/useApi';
@@ -144,7 +144,7 @@ export function NarrativeTimeline() {
       </CardHeader>
       <CardContent>
         {loading ? (
-          <Skeleton className="h-[240px] w-full" />
+          <LoadingState label="Loading harness narrative…" height="h-[240px]" />
         ) : days.length === 0 ? (
           <p className="py-8 text-center text-[11px] italic text-muted-foreground">
             No usage data in this range.

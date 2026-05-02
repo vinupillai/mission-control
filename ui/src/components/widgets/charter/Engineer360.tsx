@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { Trophy, BookOpen, FileEdit, Quote, Users, CheckCircle2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { ChartLegend, type LegendItem } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
@@ -76,12 +76,12 @@ const TIER_LEGEND: LegendItem[] = [
 ];
 
 export function Engineer360() {
-  const { data: practice,      isLoading: l1 } = useHarnessPractice();
-  const { data: charter,       isLoading: l2 } = useHarnessCharter();
-  const { data: actions,       isLoading: l3 } = useActionsLog(50);
-  const { data: usage,         isLoading: l4 } = useUsage('30d');
+  const { data: practice } = useHarnessPractice();
+  const { data: charter } = useHarnessCharter();
+  const { data: actions } = useActionsLog(50);
+  const { data: usage } = useUsage('30d');
 
-  const loading = l1 || l2 || l3 || l4;
+  const allReady = !!(practice && charter && actions && usage);
 
   return (
     <Card>
@@ -92,24 +92,33 @@ export function Engineer360() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {loading ? (
-          <Skeleton className="h-[220px] w-full" />
-        ) : (
-          <>
-            <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 lg:grid-cols-4">
-              <PracticeMini practice={practice} />
-              <KnowledgeBreadthMini primitives={charter?.primitives ?? []} />
-              <ThisWeekMini actions={actions?.items ?? []} />
-              <PersonalBestsMini
-                actions={actions?.items ?? []}
-                days={usage?.days ?? []}
-              />
-            </div>
-            <Takeaway>
-              {buildEngineerTakeaway(practice, charter?.primitives ?? [], actions?.items ?? [])}
-            </Takeaway>
-          </>
-        )}
+        <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 lg:grid-cols-4">
+          {practice ? (
+            <PracticeMini practice={practice} />
+          ) : (
+            <LoadingState label="Practice…" height="h-[220px]" />
+          )}
+          {charter ? (
+            <KnowledgeBreadthMini primitives={charter.primitives ?? []} />
+          ) : (
+            <LoadingState label="Knowledge breadth…" height="h-[220px]" />
+          )}
+          {actions ? (
+            <ThisWeekMini actions={actions.items ?? []} />
+          ) : (
+            <LoadingState label="This week…" height="h-[220px]" />
+          )}
+          {actions && usage ? (
+            <PersonalBestsMini actions={actions.items ?? []} days={usage.days ?? []} />
+          ) : (
+            <LoadingState label="Personal bests…" height="h-[220px]" />
+          )}
+        </div>
+        {allReady ? (
+          <Takeaway>
+            {buildEngineerTakeaway(practice, charter.primitives ?? [], actions.items ?? [])}
+          </Takeaway>
+        ) : null}
       </CardContent>
     </Card>
   );

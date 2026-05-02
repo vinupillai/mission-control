@@ -1,6 +1,6 @@
 import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Flame, Target, Package, Sparkles } from 'lucide-react';
 import { useHarnessCharter, useActionsLog } from '@/hooks/useApi';
 import { formatCount, formatPercentRaw, formatRelativeTime } from '@/lib/format';
@@ -14,11 +14,11 @@ import { cn } from '@/lib/utils';
  *   coverage · pain components · priority gaps · last install · practice status
  */
 export function HarnessNarrativeBanner() {
-  const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
+  const { data: charter } = useHarnessCharter();
   const { data: actions, isLoading: loadingActions } = useActionsLog(5);
 
-  if (loadingCharter || !charter) {
-    return <Skeleton className="h-12 w-full" />;
+  if (!charter) {
+    return <LoadingState label="Loading harness banner…" height="h-12" />;
   }
 
   const { summary, primitives = [] } = charter;

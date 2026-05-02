@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Donut } from '@/components/charts/Donut';
 import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
@@ -35,10 +35,10 @@ function fmt(daysAgo: number | null): string {
 }
 
 export function PracticeLayer() {
-  const { data, isLoading } = useHarnessPractice();
+  const { data } = useHarnessPractice();
   const [expanded, setExpanded] = useState(false);
 
-  if (isLoading || !data) return <Skeleton className="h-12 w-full" />;
+  if (!data) return <LoadingState label="Loading practice…" height="h-12" />;
 
   return (
     <Card>

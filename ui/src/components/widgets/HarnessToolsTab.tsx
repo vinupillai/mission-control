@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
@@ -177,6 +177,11 @@ export function HarnessToolsTab() {
             Tool execution surface · application legibility · architectural invariants over implementation prescriptions
           </p>
         </div>
+        {(loadingTools || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading tools data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -193,7 +198,7 @@ export function HarnessToolsTab() {
         </CardHeader>
         <CardContent>
           {loadingTools ? (
-            <Skeleton className="h-72 w-full" />
+            <LoadingState label="Loading tool footprint…" height="h-72" />
           ) : tools.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No tool-call data in this range.
@@ -243,7 +248,7 @@ export function HarnessToolsTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading tools primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: tools</code> yet.

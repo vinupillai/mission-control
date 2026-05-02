@@ -1,8 +1,8 @@
 import { useNavigate } from '@tanstack/react-router';
 import { ShieldCheck, Brain, Repeat, Wrench, DollarSign, Package } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import {
   useSummary,
@@ -56,15 +56,30 @@ const STATE_LABEL: Record<VitalState, string> = {
 
 export function VitalsRow() {
   const navigate = useNavigate();
-  const { data: summary,     isLoading: l1 } = useSummary('30d');
-  const { data: usage,       isLoading: l2 } = useUsage('30d');
-  const { data: byTool,      isLoading: l3 } = useByTool('30d', 12);
-  const { data: sessions,    isLoading: l4 } = useSessions('30d', 50);
-  const { data: charter,     isLoading: l5 } = useHarnessCharter();
-  const { data: permissions, isLoading: l6 } = useHarnessPermissions();
+  const { data: summary } = useSummary('30d');
+  const { data: usage } = useUsage('30d');
+  const { data: byTool } = useByTool('30d', 12);
+  const { data: sessions } = useSessions('30d', 50);
+  const { data: charter } = useHarnessCharter();
+  const { data: permissions } = useHarnessPermissions();
 
-  const loading = l1 || l2 || l3 || l4 || l5 || l6;
-  if (loading) return <Skeleton className="h-[110px] w-full" />;
+  const ready = !!(summary && usage && byTool && sessions && charter && permissions);
+  if (!ready) {
+    // Render the same 6-cell grid shape with labelled placeholders so the page
+    // doesn't reflow when data arrives — kickers tell the user what's coming.
+    const KICKERS = ['Loop', 'Tools', 'Context', 'Permissions', 'Cost', 'Coverage'];
+    return (
+      <Card>
+        <CardContent className="p-3">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+            {KICKERS.map((k) => (
+              <LoadingStatBox key={k} kicker={k} />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const vitals = computeVitals({
     summary,

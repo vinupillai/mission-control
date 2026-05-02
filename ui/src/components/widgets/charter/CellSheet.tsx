@@ -1,5 +1,5 @@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,8 +44,8 @@ export function CellSheet({
 
         {isLoading || !data ? (
           <div className="mt-4 space-y-4">
-            <Skeleton className="h-32" />
-            <Skeleton className="h-48" />
+            <LoadingState label="Loading cell summary…" height="h-32" />
+            <LoadingState label="Loading investments…" height="h-48" />
           </div>
         ) : (
           <div className="mt-4 max-h-[calc(100vh-120px)] space-y-4 overflow-y-auto pr-2">

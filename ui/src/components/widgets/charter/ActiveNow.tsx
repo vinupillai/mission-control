@@ -1,8 +1,8 @@
 import { useNavigate } from '@tanstack/react-router';
 import { Radio, MessageCircle, AlertCircle, ArrowRight } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { useLiveSessions, usePendingDecisions, useAttention } from '@/hooks/useApi';
 import { formatCount, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -14,16 +14,36 @@ import type { LiveSession, PendingDecision, AttentionItem } from '@/lib/api';
  * attention" card so the row doesn't read as broken.
  */
 export function ActiveNow() {
-  const { data: live,    isLoading: l1 } = useLiveSessions();
-  const { data: pending, isLoading: l2 } = usePendingDecisions();
-  const { data: att,     isLoading: l3 } = useAttention();
+  const { data: live } = useLiveSessions();
+  const { data: pending } = usePendingDecisions();
+  const { data: att } = useAttention();
 
-  const loading = l1 || l2 || l3;
-  if (loading) return <Skeleton className="h-[120px] w-full" />;
+  // Each card resolves on its own hook — render shells while their data flies.
+  if (!live || !pending || !att) {
+    return (
+      <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
+        {live ? (
+          <LiveSessionsCard sessions={live.items ?? []} />
+        ) : (
+          <LoadingState label="Live sessions…" height="h-[120px]" />
+        )}
+        {pending ? (
+          <PendingDecisionsCard decisions={pending.items ?? []} />
+        ) : (
+          <LoadingState label="Pending decisions…" height="h-[120px]" />
+        )}
+        {att ? (
+          <AttentionCard items={(att.items ?? []).filter((a) => a.severity !== 'info')} />
+        ) : (
+          <LoadingState label="Attention…" height="h-[120px]" />
+        )}
+      </div>
+    );
+  }
 
-  const sessions = live?.items ?? [];
-  const decisions = pending?.items ?? [];
-  const attentionItems = (att?.items ?? []).filter((a) => a.severity !== 'info');
+  const sessions = live.items ?? [];
+  const decisions = pending.items ?? [];
+  const attentionItems = (att.items ?? []).filter((a) => a.severity !== 'info');
 
   if (sessions.length === 0 && decisions.length === 0 && attentionItems.length === 0) {
     return (

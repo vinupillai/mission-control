@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -39,7 +39,7 @@ export function CharterDeepRoute({
       <BreadcrumbBar component={component} lens={lens} />
 
       {isLoading ? (
-        <Skeleton className="h-72" />
+        <LoadingState label="Loading charter cell…" height="h-72" />
       ) : (
         <Card>
           <CardHeader>

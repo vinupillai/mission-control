@@ -13,7 +13,7 @@ import {
 } from 'd3-shape';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Sheet,
@@ -333,7 +333,7 @@ export function TokenCompositionChart({ days: rawDays, loading, primitives, onAp
 
       <CardContent>
         {loading ? (
-          <Skeleton className="h-[340px] w-full" />
+          <LoadingState label="Loading token composition…" height="h-[340px]" />
         ) : days.length === 0 ? (
           <p className="py-8 text-center text-[11px] italic text-muted-foreground">
             No usage data in this range.

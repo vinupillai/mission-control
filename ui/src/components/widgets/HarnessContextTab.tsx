@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Brain } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -133,6 +133,11 @@ export function HarnessContextTab() {
             For deep operational data, see <a href="/context" className="underline underline-offset-2">/context</a>.
           </p>
         </div>
+        {(loadingUsage || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading context data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -167,7 +172,7 @@ export function HarnessContextTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading context primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: context</code> yet.

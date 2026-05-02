@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { Card, CardContent } from '@/components/ui/card';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DoctrinePrimitives } from '@/components/widgets/charter/DoctrinePrimitives';
@@ -16,22 +16,13 @@ import type { CharterPrimitive } from '@/lib/api';
 
 export function HarnessCharterTab() {
   const qc = useQueryClient();
-  const { data, isLoading } = useHarnessCharter();
+  const { data } = useHarnessCharter();
   const [drill, setDrill] = useState<{ component: string; axisVal: string; lens: 'control_types' | 'extension_tiers' } | null>(null);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
-  if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-[520px] w-full" />
-        <Skeleton className="h-12 w-full" />
-      </div>
-    );
-  }
-
   const summary = data?.summary;
   const primitives = data?.primitives ?? [];
+  const loading = !data;
 
   const onApplied = () => {
     if (applyTarget) {
@@ -77,18 +68,26 @@ export function HarnessCharterTab() {
         </Card>
       )}
 
-      <HeroStrip
-        hero={data?.hero ?? []}
-        onApply={(p) => setApplyTarget(p)}
-      />
+      {loading ? (
+        <LoadingState label="Loading priority hero strip…" height="h-32" />
+      ) : (
+        <HeroStrip
+          hero={data?.hero ?? []}
+          onApply={(p) => setApplyTarget(p)}
+        />
+      )}
 
-      <DoctrinePrimitives
-        primitives={primitives}
-        onApply={(p) => setApplyTarget(p)}
-        onChipClick={(component, controlType) =>
-          setDrill({ component, axisVal: controlType, lens: 'control_types' })
-        }
-      />
+      {loading ? (
+        <LoadingState label="Loading doctrine primitives…" height="h-[520px]" />
+      ) : (
+        <DoctrinePrimitives
+          primitives={primitives}
+          onApply={(p) => setApplyTarget(p)}
+          onChipClick={(component, controlType) =>
+            setDrill({ component, axisVal: controlType, lens: 'control_types' })
+          }
+        />
+      )}
 
       {summary ? (
         <div className="grid gap-3 md:grid-cols-4">

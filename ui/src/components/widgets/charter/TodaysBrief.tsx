@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import { Flame, Clock, ArrowRight, Sparkles } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import {
   useActionsLog,
   useHarnessCharter,
@@ -32,11 +32,9 @@ export function TodaysBrief({
 }: {
   onApply: (primitive: CharterPrimitive) => void;
 }) {
-  const { data: actions,  isLoading: l1 } = useActionsLog(200);
-  const { data: charter,  isLoading: l2 } = useHarnessCharter();
-  const { data: patterns, isLoading: l3 } = usePatternsIntelligence('7d');
-
-  const loading = l1 || l2 || l3;
+  const { data: actions } = useActionsLog(200);
+  const { data: charter } = useHarnessCharter();
+  const { data: patterns } = usePatternsIntelligence('7d');
 
   const { current, longest } = useMemo(
     () => computeStreak(actions?.items ?? []),
@@ -50,14 +48,24 @@ export function TodaysBrief({
     [actions, patterns],
   );
 
-  if (loading) return <Skeleton className="h-[140px] w-full" />;
-
   return (
     <Card>
       <CardContent className="grid grid-cols-1 gap-4 p-4 md:grid-cols-4">
-        <StreakColumn current={current} longest={longest} />
-        <ActionColumn primitive={heroPrimitive} onApply={onApply} />
-        <ChangesColumn changes={changes} />
+        {actions ? (
+          <StreakColumn current={current} longest={longest} />
+        ) : (
+          <LoadingState label="Streak…" height="h-24" />
+        )}
+        {charter ? (
+          <ActionColumn primitive={heroPrimitive} onApply={onApply} />
+        ) : (
+          <LoadingState label="Today's action…" height="h-24" className="md:col-span-2" />
+        )}
+        {actions && patterns ? (
+          <ChangesColumn changes={changes} />
+        ) : (
+          <LoadingState label="Recent changes…" height="h-24" />
+        )}
       </CardContent>
     </Card>
   );

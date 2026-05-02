@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
@@ -37,12 +37,16 @@ const TONE_BAR: Record<SurfaceRow['tone'], string> = {
 };
 
 export function ReliabilityScorecard() {
-  const { data: byTool,      isLoading: l1 } = useByTool('30d', 12);
-  const { data: subagents,   isLoading: l2 } = useHarnessSubagents('30d', 50);
-  const { data: permissions, isLoading: l3 } = useHarnessPermissions();
-  const { data: sessions,    isLoading: l4 } = useSessions('30d', 100);
+  const { data: byTool } = useByTool('30d', 12);
+  const { data: subagents } = useHarnessSubagents('30d', 50);
+  const { data: permissions } = useHarnessPermissions();
+  const { data: sessions } = useSessions('30d', 100);
 
-  const loading = l1 || l2 || l3 || l4;
+  // Card-A (per-surface bars) waits on byTool + subagents + permissions +
+  // sessions; Card-B (gauge) only needs sessions. Render each independently.
+  const cardAReady = !!(byTool && subagents && permissions && sessions);
+  const cardBReady = !!sessions;
+  const allReady = cardAReady && cardBReady;
 
   const rows = useMemo<SurfaceRow[]>(() => {
     const result: SurfaceRow[] = [];
@@ -133,8 +137,8 @@ export function ReliabilityScorecard() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
-          {loading ? (
-            <Skeleton className="h-32 w-full" />
+          {!cardAReady ? (
+            <LoadingState label="Loading reliability surfaces…" height="h-32" />
           ) : (
             <div className="flex flex-1 flex-col gap-2.5 min-h-[160px] justify-center">
               {rows.map((r) => (
@@ -176,8 +180,8 @@ export function ReliabilityScorecard() {
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
           <div className="flex flex-1 flex-col items-center justify-center gap-2 min-h-[160px]">
-            {loading ? (
-              <Skeleton className="h-24 w-24 rounded-full" />
+            {!cardBReady ? (
+              <LoadingState label="Loading productivity gauge…" height="h-24" className="w-24 rounded-full" />
             ) : (
               <>
                 <div className="relative">
@@ -216,7 +220,7 @@ export function ReliabilityScorecard() {
         </CardContent>
       </Card>
       </div>
-      {!loading && weakest && (
+      {allReady && weakest && (
         <Takeaway>
           {`${formatPercentRaw(completionPct * 100)} of sessions are productive · weakest surface is ${weakest.label} at ${formatPercentRaw(weakest.rate * 100)} ${weakest.id === 'permissions' ? 'deny rate' : weakest.id === 'loop' ? 'premature-wrap rate' : 'error rate'} (${weakest.tone === 'green' ? 'within healthy band' : weakest.tone === 'yellow' ? 'in the watch band' : 'over the alert threshold'}).`}
         </Takeaway>

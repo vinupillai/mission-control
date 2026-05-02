@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FlaskConical, Activity, Pause, CheckCircle2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
@@ -125,6 +125,11 @@ export function HarnessExperimentsTab() {
             A/B harness experiments · charter Improvement coverage · range / target / actual per variant
           </p>
         </div>
+        {(loadingExperiments || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading experiments…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -141,7 +146,7 @@ export function HarnessExperimentsTab() {
         </CardHeader>
         <CardContent>
           {loadingExperiments ? (
-            <Skeleton className="h-64 w-full" />
+            <LoadingState label="Loading variant outcomes…" height="h-64" />
           ) : experiments.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No experiments registered. Define one in <code>experiments.yml</code> to start tracking.
@@ -184,7 +189,7 @@ export function HarnessExperimentsTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading improvement primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives carry a charter <code>improvement</code> mapping yet.

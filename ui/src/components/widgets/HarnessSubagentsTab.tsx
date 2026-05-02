@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Network } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -253,6 +253,11 @@ export function HarnessSubagentsTab() {
             Sub-agent dispatch ROI · planner / generator / evaluator triad · 7× context budget rule
           </p>
         </div>
+        {(loadingSubagents || loadingCharter) ? (
+          <div className="ml-auto">
+            <LoadingStrip label="Loading sub-agents data…" />
+          </div>
+        ) : null}
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -268,7 +273,7 @@ export function HarnessSubagentsTab() {
         </CardHeader>
         <CardContent>
           {loadingSubagents ? (
-            <Skeleton className="h-72 w-full" />
+            <LoadingState label="Loading dispatch pairs…" height="h-72" />
           ) : pairs.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No sub-agent dispatches in this range.
@@ -276,7 +281,7 @@ export function HarnessSubagentsTab() {
           ) : (
             <DispatchRankedList pairs={pairs} maxCount={maxCount} />
           )}
-          <Takeaway>{takeawayLine}</Takeaway>
+          {!loadingSubagents ? <Takeaway>{takeawayLine}</Takeaway> : null}
         </CardContent>
       </Card>
 
@@ -317,7 +322,7 @@ export function HarnessSubagentsTab() {
         </CardHeader>
         <CardContent>
           {loadingCharter ? (
-            <Skeleton className="h-32 w-full" />
+            <LoadingState label="Loading sub-agent primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
               No primitives mapped to <code>component: sub-agents</code> yet.
