@@ -122,7 +122,9 @@ export function HarnessExtensibilityTab() {
   const extensibilityInsights = useMemo<Insight[]>(() => {
     const out: Insight[] = [];
 
-    // A — lowest-coverage tier with available gaps
+    // A — lowest-coverage tier with available gaps. Primary: install the
+    // highest-leverage gap primitive in that tier. If no primitive exists,
+    // drop the CTA — observation + recommendation alone is still actionable.
     const tierCounts = TIER_ORDER.map((t) => ({ tier: t, count: tiers[t].deployed.length }));
     const lowest = [...tierCounts].sort((a, b) => a.count - b.count)[0];
     if (lowest && lowest.count <= 1) {
@@ -133,14 +135,14 @@ export function HarnessExtensibilityTab() {
           ? 'Hooks are the cheapest context-tier; install one to compound.'
           : `Add a ${TIER_META[lowest.tier].label.toLowerCase()} tier primitive to round out your extension surface.`,
         severity: 'opportunity',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : undefined,
+        onCta: prim ? () => setApplyTarget(prim) : undefined,
       });
     }
 
-    // B — tier dominance
+    // B — tier dominance — informational only. No clear action exists at the
+    // tier level (the "fix" is to install something in the underweighted tier,
+    // already covered by insight A). Render as observation-only.
     if (totalDeployed > 0) {
       const ranked = [...tierCounts].sort((a, b) => b.count - a.count);
       const top = ranked[0];
@@ -150,13 +152,12 @@ export function HarnessExtensibilityTab() {
           observation: `${TIER_META[top.tier].label} dominates your extension surface (${Math.round(share * 100)}%) — your harness investment is concentrated.`,
           recommendation: 'Diversify across tiers — different tiers have different context-cost profiles.',
           severity: 'info',
-          ctaLabel: 'Browse charter',
-          onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
         });
       }
     }
 
-    // C — unused MCP servers (calls === 0 in 30d)
+    // C — unused MCP servers (calls === 0 in 30d). Aggregate insight — open a
+    // sheet listing the servers.
     const unusedMcp = (mcp?.servers ?? []).filter((s) => s.calls === 0);
     if (unusedMcp.length > 0) {
       out.push({
@@ -168,7 +169,7 @@ export function HarnessExtensibilityTab() {
       });
     }
     return out;
-  }, [tiers, totalDeployed, mcp, allPrimitives, navigate]);
+  }, [tiers, totalDeployed, mcp, allPrimitives, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unusedMcpServers = useMemo(
     () => (mcp?.servers ?? []).filter((s) => s.calls === 0),
