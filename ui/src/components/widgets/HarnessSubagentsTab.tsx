@@ -8,10 +8,13 @@ import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useHarnessSubagents } from '@/hooks/useApi';
 import { formatCount, formatDuration, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive } from '@/lib/api';
 
@@ -30,6 +33,7 @@ type DispatchPair = {
 
 export function HarnessSubagentsTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: subagents, isLoading: loadingSubagents } = useHarnessSubagents('30d', 200);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
@@ -38,6 +42,7 @@ export function HarnessSubagentsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'sub-agents'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
 
   // Aggregate parents → children into project × agent-type pairs. This is the
   // same data the chord visualised, but as a ranked list — every row reads
@@ -93,6 +98,146 @@ export function HarnessSubagentsTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  // The lineage UUID isn't yet emitted by Claude Code's session log, so the
+  // endpoint returns supported='lineage_uuid_unsupported' or zero children for
+  // every project. Detect both: empty data is the more common case.
+  const lineageSupported = subagents?.summary?.supported;
+  const isLineageUnsupported =
+    !loadingSubagents && (lineageSupported === 'lineage_uuid_unsupported' || childTotal === 0);
+
+  // Insights for the data path (when we DO have dispatches).
+  const dataInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+    if (pairs.length === 0) return out;
+
+    // A — concentration: top pair > 40% share
+    const top = pairs[0];
+    const share = childTotal > 0 ? top.count / childTotal : 0;
+    if (share > 0.4) {
+      out.push({
+        observation: `${top.project} → ${top.agentType} concentrates ${formatPercent(share)} of all sub-agent runs.`,
+        recommendation: 'High concentration suggests a missing skill abstraction; consider promoting this pair into a deployed skill.',
+        severity: 'opportunity',
+        ctaLabel: 'Browse charter',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // B — duration outlier (avg > 5 min suggests poor sub-agent ROI)
+    if (avgMs != null && avgMs > 5 * 60_000) {
+      out.push({
+        observation: `Average sub-agent run is ${formatDuration(avgMs)} — long enough to question dispatch ROI.`,
+        recommendation: 'Sub-agents earn their context cost only when the parent saves more than 7× the dispatched tokens.',
+        severity: 'warn',
+        ctaLabel: 'Read doctrine',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // C — error rate
+    if (errRate > 0.05) {
+      out.push({
+        observation: `Sub-agent error rate is ${formatPercent(errRate)} — above the 5% bar.`,
+        recommendation: 'Each errored dispatch wasted its context cost. Add an evaluator template before generators run.',
+        severity: 'critical',
+        ctaLabel: 'Browse charter',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+    return out;
+  }, [pairs, childTotal, avgMs, errRate, navigate]);
+
+  if (isLineageUnsupported) {
+    const roiPrim =
+      findPrimitiveById(allPrimitives, 'subagent-roi-detector')
+      ?? findPriorityGapInComponent(allPrimitives, 'sub-agents');
+    return (
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex items-center gap-3">
+          <Network className="h-5 w-5 text-muted-foreground" />
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold">Sub-agents</h2>
+              <Badge variant="outline" className="text-[10px]">Component 7 · Sub-agent coordination</Badge>
+              <Badge variant="outline" className="text-[10px]">Axiom 2 · Graduated layering</Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Sub-agent dispatch ROI · planner / generator / evaluator triad · 7× context budget rule
+            </p>
+          </div>
+        </div>
+
+        <Card className="border-dashed">
+          <CardContent className="space-y-4 py-8">
+            <div className="text-center">
+              <Network className="mx-auto h-8 w-8 text-muted-foreground" />
+              <h3 className="mt-3 text-sm font-medium">Sub-agent dispatch lineage isn't tracked yet</h3>
+              <p className="mx-auto mt-1 max-w-md text-[11px] text-muted-foreground">
+                Your Claude Code session log doesn't yet expose lineage UUIDs that link
+                parent sessions to dispatched sub-agents. This is normal for current builds —
+                sub-agent observability is a near-future capability.
+                {lineageSupported ? (
+                  <> Endpoint reports <code className="rounded border bg-background px-1 py-0.5 text-[10px]">{lineageSupported}</code>.</>
+                ) : null}
+              </p>
+            </div>
+            <div className="mx-auto max-w-2xl space-y-2">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                What you can do today
+              </p>
+              <InsightStrip
+                insights={[
+                  {
+                    observation: 'Sub-agent ROI tracking requires a lineage hook.',
+                    recommendation: 'Install a sub-agent ROI detector hook to log dispatches as they happen.',
+                    severity: 'opportunity',
+                    ctaLabel: roiPrim ? truncateLabel(`Install ${roiPrim.title}`) : 'Browse charter',
+                    onCta: roiPrim
+                      ? () => setApplyTarget(roiPrim)
+                      : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+                  },
+                  {
+                    observation: 'Anthropic\'s planner-generator-evaluator triad is the canonical sub-agent topology.',
+                    recommendation: 'Adopt this pattern for complex tasks — it overcomes self-evaluation bias.',
+                    severity: 'info',
+                    ctaLabel: 'Read the doctrine',
+                    onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+                  },
+                ]}
+              />
+            </div>
+
+            {primitives.length > 0 && (
+              <div className="mx-auto max-w-2xl">
+                <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Sub-agent primitives in your charter
+                </p>
+                <ul className="space-y-2">
+                  {[...primitives]
+                    .sort((a, b) => b.leverage - a.leverage)
+                    .map((p) => (
+                      <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
+                    ))}
+                </ul>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {action && applyTarget ? (
+          <ActionConfirmSheet
+            open={!!applyTarget}
+            onOpenChange={(o) => !o && setApplyTarget(null)}
+            action={action}
+            kind={action.kind}
+            onApplied={onApplied}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -109,6 +254,9 @@ export function HarnessSubagentsTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={dataInsights} loading={loadingSubagents || loadingCharter} />
 
       {/* Primary viz — ranked project ↔ agent-type pairs */}
       <Card>
@@ -197,6 +345,10 @@ export function HarnessSubagentsTab() {
       ) : null}
     </div>
   );
+}
+
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 // ─── Ranked dispatch list ──────────────────────────────────────────────────
