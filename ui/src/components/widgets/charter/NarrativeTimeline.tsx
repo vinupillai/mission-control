@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { useUsage, useActionsLog } from '@/hooks/useApi';
 import { formatCost, formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -110,6 +111,26 @@ export function NarrativeTimeline() {
   const installs   = markers.filter((m) => m.type === 'install').length;
   const totalCost  = days.reduce((a, d) => a + d.cost, 0);
   const totalSess  = days.reduce((a, d) => a + d.sessions, 0);
+
+  // Compare 7-day average around the latest install vs the 7-day average
+  // before it. Surfaces "did the curve bend?" in one sentence.
+  const installDelta = useMemo(() => {
+    if (markers.length === 0 || days.length < 14) return null;
+    const lastInstall = markers[markers.length - 1].ts.getTime();
+    const before = days.filter((d) => {
+      const t = d.date.getTime();
+      return t < lastInstall && t >= lastInstall - 7 * 86_400_000;
+    });
+    const after = days.filter((d) => {
+      const t = d.date.getTime();
+      return t >= lastInstall && t <= lastInstall + 7 * 86_400_000;
+    });
+    if (before.length < 2 || after.length < 2) return null;
+    const avgBefore = before.reduce((a, d) => a + d.cost, 0) / before.length;
+    const avgAfter  = after.reduce((a, d) => a + d.cost, 0) / after.length;
+    if (avgBefore <= 0) return null;
+    return { pct: (avgAfter - avgBefore) / avgBefore, before: avgBefore, after: avgAfter };
+  }, [markers, days]);
 
   const loading = l1 || l2;
 
@@ -229,6 +250,19 @@ export function NarrativeTimeline() {
             <span><span className="num text-foreground">{formatCount(totalSess)}</span> sessions · 30d</span>
           </div>
         </div>
+        {!loading && days.length > 0 && (
+          <Takeaway>
+            {installs === 0
+              ? 'No installs in this window — the harness curve is whatever it was before you opened mission control.'
+              : installDelta === null
+                ? `${formatCount(installs)} install${installs === 1 ? '' : 's'} in 30d — not enough data on either side of the latest to compare yet.`
+                : installDelta.pct < -0.05
+                  ? `Cost trended down ${(Math.abs(installDelta.pct) * 100).toFixed(0)}% after the latest install — the harness is compounding.`
+                  : installDelta.pct > 0.05
+                    ? `Cost rose ${(installDelta.pct * 100).toFixed(0)}% after the latest install — review whether the install is paying off.`
+                    : 'Cost is flat across the latest install — install is neutral so far; watch the next 7 days.'}
+          </Takeaway>
+        )}
       </CardContent>
     </Card>
   );

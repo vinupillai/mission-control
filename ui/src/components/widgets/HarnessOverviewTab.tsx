@@ -6,9 +6,12 @@ import { ArrowRight, Activity } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TodaysBrief } from '@/components/widgets/charter/TodaysBrief';
 import { VitalsRow } from '@/components/widgets/charter/VitalsRow';
 import { AnomalyBoard } from '@/components/widgets/charter/AnomalyBoard';
+import { ActiveNow } from '@/components/widgets/charter/ActiveNow';
 import { NarrativeTimeline } from '@/components/widgets/charter/NarrativeTimeline';
+import { Engineer360 } from '@/components/widgets/charter/Engineer360';
 import { CostEconomy } from '@/components/widgets/charter/CostEconomy';
 import { ReliabilityScorecard } from '@/components/widgets/charter/ReliabilityScorecard';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
@@ -18,20 +21,24 @@ import { useHarnessCharter } from '@/hooks/useApi';
 import type { CharterPrimitive } from '@/lib/api';
 
 /**
- * Harness Mission Control — the always-default landing tab.
+ * Harness Mission Control — the always-default landing tab and the daily-
+ * return surface. Every section concludes with a takeaway line and offers
+ * one-click Apply where a matching primitive exists.
  *
- * Six sections, each rendered with a different visual paradigm so the eye
- * can navigate by glance (DNA 20d):
- *   1. Vitals row              traffic-light strip (6 cells)
- *   2. Anomaly board           ranked escalation list
- *   3. Narrative timeline      area + line + markers
- *   4. Cost & token economy    sparkline / donut / ranked list
- *   5. Reliability scorecard   horizontal bars + gauge
- *   6. Investment backlog      hero card grid (top-3 charter priorities)
+ * Order of sections (visually distinct paradigms — DNA 20d):
+ *   1. Today's brief         3-column "streak / action / changes" card
+ *   2. Vitals row            6-cell traffic-light strip
+ *   3. Anomaly board         ranked list w/ inline Apply CTA
+ *   4. Active now            3-card live monitor
+ *   5. Harness narrative     area + line + install markers
+ *   6. Engineer 360°         4-mini-card personal-arc grid
+ *   7. Cost & token economy  number+sparkline / donut / ranked list
+ *   8. Reliability           horizontal bars + gauge
+ *   9. Investment backlog    hero card grid (top-3 priorities)
  *
- * Charter remains a peer tab — this surface is for the daily rhythm; Charter
- * is the doctrine map. The narrative banner above every harness tab still
- * applies (RouteStub renders it).
+ * `applyTarget` routes one-click installs from BOTH TodaysBrief and
+ * AnomalyBoard through the same ActionConfirmSheet — the dispatch flow
+ * matches the existing HeroStrip path.
  */
 export function HarnessOverviewTab() {
   const qc = useQueryClient();
@@ -60,27 +67,36 @@ export function HarnessOverviewTab() {
             <Badge variant="outline" className="text-[10px]">Overview</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Is everything OK · what just broke · did installs work · where the cost is going · what's reliable
+            Streak · today's action · what just broke · what's running · the harness arc · cost · reliability · investments
           </p>
         </div>
       </div>
 
-      {/* 1 · Vitals */}
+      {/* 1 · Today's brief */}
+      <TodaysBrief onApply={(p) => setApplyTarget(p)} />
+
+      {/* 2 · Vitals */}
       <VitalsRow />
 
-      {/* 2 · Anomaly board */}
-      <AnomalyBoard />
+      {/* 3 · Anomaly board (one-click) */}
+      <AnomalyBoard onApply={(p) => setApplyTarget(p)} />
 
-      {/* 3 · Narrative timeline */}
+      {/* 4 · Active now */}
+      <ActiveNow />
+
+      {/* 5 · Narrative timeline */}
       <NarrativeTimeline />
 
-      {/* 4 · Cost economy */}
+      {/* 6 · Engineer 360° */}
+      <Engineer360 />
+
+      {/* 7 · Cost economy */}
       <CostEconomy />
 
-      {/* 5 · Reliability scorecard */}
+      {/* 8 · Reliability scorecard */}
       <ReliabilityScorecard />
 
-      {/* 6 · Investment backlog */}
+      {/* 9 · Investment backlog */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Investment backlog</CardTitle>

@@ -3,6 +3,7 @@ import { ShieldCheck, Brain, Repeat, Wrench, DollarSign, Package } from 'lucide-
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import {
   useSummary,
   useUsage,
@@ -74,6 +75,11 @@ export function VitalsRow() {
     denyRate: permissions?.summary.deny_rate ?? 0,
   });
 
+  const greens = vitals.filter((v) => v.state === 'green').length;
+  const reds   = vitals.filter((v) => v.state === 'red');
+  const yellows = vitals.filter((v) => v.state === 'yellow');
+  const weakest = reds[0] ?? yellows[0] ?? null;
+
   return (
     <Card>
       <CardContent className="p-3">
@@ -107,6 +113,13 @@ export function VitalsRow() {
             </Tooltip>
           ))}
         </div>
+        <Takeaway>
+          {greens === vitals.length
+            ? `All ${greens} vitals in the green — the harness reads steady.`
+            : weakest
+              ? `${greens} of ${vitals.length} vitals in the green — ${weakest.label} is the ${weakest.state === 'red' ? 'weakest' : 'softest'} signal.`
+              : `${greens} of ${vitals.length} vitals in the green.`}
+        </Takeaway>
       </CardContent>
     </Card>
   );

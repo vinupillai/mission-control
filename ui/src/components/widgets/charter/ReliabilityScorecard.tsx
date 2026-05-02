@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import {
   useByTool,
   useHarnessSubagents,
@@ -115,7 +116,14 @@ export function ReliabilityScorecard() {
 
   const maxRate = Math.max(...rows.map((r) => r.rate), 0.01);
 
+  // Pick the weakest surface for the takeaway anchor.
+  const weakest = useMemo(
+    () => [...rows].sort((a, b) => b.rate - a.rate)[0] ?? null,
+    [rows],
+  );
+
   return (
+    <div>
     <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
       <Card className="flex h-full flex-col md:col-span-2">
         <CardHeader className="pb-3">
@@ -207,6 +215,12 @@ export function ReliabilityScorecard() {
           </div>
         </CardContent>
       </Card>
+      </div>
+      {!loading && weakest && (
+        <Takeaway>
+          {`${formatPercentRaw(completionPct * 100)} of sessions are productive · weakest surface is ${weakest.label} at ${formatPercentRaw(weakest.rate * 100)} ${weakest.id === 'permissions' ? 'deny rate' : weakest.id === 'loop' ? 'premature-wrap rate' : 'error rate'} (${weakest.tone === 'green' ? 'within healthy band' : weakest.tone === 'yellow' ? 'in the watch band' : 'over the alert threshold'}).`}
+        </Takeaway>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Sparkline } from '@/components/charts/Sparkline';
 import { Donut } from '@/components/charts/Donut';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { RankList, type RankItem } from '@/components/widgets/RankList';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { useUsage, useByTool, useCacheInsights } from '@/hooks/useApi';
 import { formatCost, formatPercent, formatTokens } from '@/lib/format';
 
@@ -66,7 +67,19 @@ export function CostEconomy() {
 
   const loading = l1 || l2 || l3;
 
+  // Concentration: leader vs runner-up. >2× = the burn is clustered.
+  const ampLeader = useMemo(() => {
+    const items = tools?.items ?? [];
+    if (items.length < 2) return null;
+    const sorted = [...items]
+      .map((t) => ({ tool: t.tool_name, amp: t.calls * (t.avg_ms ?? 0) }))
+      .sort((a, b) => b.amp - a.amp);
+    if (sorted[1].amp <= 0) return null;
+    return { tool: sorted[0].tool, ratio: sorted[0].amp / sorted[1].amp };
+  }, [tools]);
+
   return (
+    <div>
     <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
       {/* $/session trend */}
       <Card className="flex h-full flex-col">
@@ -157,6 +170,24 @@ export function CostEconomy() {
           </div>
         </CardContent>
       </Card>
+      </div>
+      {!loading && (
+        <Takeaway>
+          {(() => {
+            const cacheCopy = cacheReadShare >= 0.7
+              ? `cache hit ${formatPercent(cacheReadShare)} — cheap reuse is doing the work`
+              : cacheReadShare >= 0.4
+                ? `cache hit ${formatPercent(cacheReadShare)} — room to push reuse higher`
+                : `cache hit ${formatPercent(cacheReadShare)} — fresh input is dominating cost`;
+            const ampCopy = ampLeader && ampLeader.ratio >= 2
+              ? `${ampLeader.tool} concentrates burn ${ampLeader.ratio.toFixed(1)}× the next tool`
+              : ampLeader
+                ? `${ampLeader.tool} leads but the load is spread`
+                : 'no clear amplifier';
+            return `$${last7Avg.toFixed(2)}/session · ${cacheCopy} · ${ampCopy}.`;
+          })()}
+        </Takeaway>
+      )}
     </div>
   );
 }

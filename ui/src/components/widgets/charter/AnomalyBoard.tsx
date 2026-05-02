@@ -4,15 +4,17 @@ import { AlertTriangle, AlertCircle, ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import {
   usePatternsIntelligence,
   useUsage,
   useByTool,
   useHarnessSubagents,
+  useHarnessCharter,
 } from '@/hooks/useApi';
 import { formatCount, formatCost, formatPercentRaw, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { PatternKind } from '@/lib/api';
+import type { CharterPrimitive, PatternKind } from '@/lib/api';
 
 /**
  * Anomaly board — top-N escalation queue. Two source families:
@@ -39,6 +41,9 @@ type Severity = 'warn' | 'alert';
 
 type Anomaly = {
   id: string;
+  /** Pattern ID when this anomaly originated from the detector — used to
+   *  match against `CharterPrimitive.patterns[]` for one-click Apply. */
+  patternId: string | null;
   severity: Severity;
   headline: string;
   source: string;
@@ -58,14 +63,35 @@ const PATTERN_KIND_TAB: Record<PatternKind, string> = {
   skill_emergence: 'extensibility',
 };
 
-export function AnomalyBoard() {
+export function AnomalyBoard({
+  onApply,
+}: {
+  onApply?: (primitive: CharterPrimitive) => void;
+}) {
   const navigate = useNavigate();
   const { data: patterns,  isLoading: l1 } = usePatternsIntelligence('30d');
   const { data: usage,     isLoading: l2 } = useUsage('30d');
   const { data: byTool,    isLoading: l3 } = useByTool('30d', 12);
   const { data: subagents, isLoading: l4 } = useHarnessSubagents('30d', 50);
+  const { data: charter,   isLoading: l5 } = useHarnessCharter();
 
-  const loading = l1 || l2 || l3 || l4;
+  const loading = l1 || l2 || l3 || l4 || l5;
+
+  /**
+   * Index every primitive by every pattern ID it claims to address. When an
+   * anomaly carries a `patternId`, we look it up here and surface a one-click
+   * Apply CTA instead of the default Investigate link.
+   */
+  const primitiveByPatternId = useMemo(() => {
+    const map = new Map<string, CharterPrimitive>();
+    for (const p of charter?.primitives ?? []) {
+      for (const pid of p.patterns ?? []) {
+        // First-write-wins; primitives.json is authored highest-leverage-first.
+        if (!map.has(pid)) map.set(pid, p);
+      }
+    }
+    return map;
+  }, [charter]);
 
   const anomalies = useMemo<Anomaly[]>(() => {
     if (loading) return [];
@@ -83,6 +109,7 @@ export function AnomalyBoard() {
                    : `${formatCount(p.impact.estimate)} errors`;
       list.push({
         id: `pattern-${p.id}`,
+        patternId: p.id,
         severity: p.confidence >= 0.7 ? 'alert' : 'warn',
         headline: `${p.title} — ${formatCount(fires)} fires · ${impact}${horizon} impact`,
         source: `Detector: ${PATTERN_KIND_LABEL[p.kind]}`,
@@ -102,6 +129,7 @@ export function AnomalyBoard() {
         if (avg > 0 && today.cost_usd > 2 * avg) {
           list.push({
             id: `cost-spike-${today.date}`,
+            patternId: null,
             severity: 'alert',
             headline: `Cost spike on ${today.date} — ${formatCost(today.cost_usd)} vs ${formatCost(avg)} 7d avg`,
             source: 'Threshold: cost-day-spike',
@@ -123,6 +151,7 @@ export function AnomalyBoard() {
         if ((t.avg_ms ?? 0) > p95 && t.calls >= 5) {
           list.push({
             id: `latency-${t.tool_name}`,
+            patternId: null,
             severity: 'warn',
             headline: `${t.tool_name} latency outlier — ${(t.avg_ms ?? 0).toFixed(0)} ms avg over ${formatCount(t.calls)} calls`,
             source: 'Threshold: latency-spike',
@@ -144,6 +173,7 @@ export function AnomalyBoard() {
       if (fleetErrRate > 0 && rate > 2 * fleetErrRate) {
         list.push({
           id: `err-${t.tool_name}`,
+          patternId: null,
           severity: 'alert',
           headline: `${t.tool_name} error spike — ${formatPercentRaw(rate * 100)} (${formatCount(t.errors)}/${formatCount(t.calls)}) vs ${formatPercentRaw(fleetErrRate * 100)} fleet`,
           source: 'Threshold: error-spike',
@@ -162,6 +192,7 @@ export function AnomalyBoard() {
         if ((c.duration_ms ?? 0) > 8 * 60_000) {
           list.push({
             id: `subagent-${c.tool_use_id}`,
+            patternId: null,
             severity: 'warn',
             headline: `Long sub-agent run — ${(c.agent_type)} took ${((c.duration_ms ?? 0) / 60_000).toFixed(2)} min`,
             source: 'Threshold: sub-agent-duration',
@@ -204,33 +235,80 @@ export function AnomalyBoard() {
           </p>
         ) : (
           <ul className="divide-y">
-            {anomalies.map((a) => (
-              <li key={a.id}>
-                <button
-                  type="button"
-                  onClick={() => navigate({ to: '/harness', search: { tab: a.tabValue } as never })}
-                  className="group flex w-full items-center gap-3 py-2 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:bg-muted/30"
-                >
-                  <SeverityIcon severity={a.severity} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm">{a.headline}</div>
-                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                      <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{a.source}</Badge>
-                      {a.ts && <span className="num">{formatRelativeTime(a.ts)}</span>}
-                    </div>
+            {anomalies.map((a) => {
+              const matched = a.patternId ? primitiveByPatternId.get(a.patternId) : undefined;
+              const canApply = !!(matched && onApply);
+              return (
+                <li key={a.id}>
+                  <div className="group flex w-full items-center gap-3 py-2 transition-colors hover:bg-muted/30">
+                    <button
+                      type="button"
+                      onClick={() => navigate({ to: '/harness', search: { tab: a.tabValue } as never })}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none"
+                      aria-label={`Open ${a.tabValue} tab for ${a.headline}`}
+                    >
+                      <SeverityIcon severity={a.severity} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm">{a.headline}</div>
+                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{a.source}</Badge>
+                          {a.ts && <span className="num">{formatRelativeTime(a.ts)}</span>}
+                          {canApply && matched && (
+                            <span className="truncate text-foreground/70">
+                              · primitive: <span className="text-foreground">{matched.title}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                    {canApply && matched ? (
+                      <button
+                        type="button"
+                        onClick={() => onApply!(matched)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-chart-1/30 bg-chart-1/10 px-2 py-1 text-[10px] font-medium text-chart-1 transition-colors hover:bg-chart-1/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chart-1/40"
+                      >
+                        Apply
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => navigate({ to: '/harness', search: { tab: a.tabValue } as never })}
+                        className="inline-flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground transition-colors group-hover:text-foreground"
+                      >
+                        Investigate
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground transition-colors group-hover:text-foreground">
-                    Investigate
-                    <ArrowRight className="h-3 w-3" />
-                  </span>
-                </button>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
+        )}
+        {!loading && anomalies.length > 0 && (
+          <Takeaway>{buildAnomalyTakeaway(anomalies, primitiveByPatternId)}</Takeaway>
         )}
       </CardContent>
     </Card>
   );
+}
+
+function buildAnomalyTakeaway(
+  anomalies: Anomaly[],
+  byPattern: Map<string, CharterPrimitive>,
+): string {
+  const total = anomalies.length;
+  const detectors = anomalies.filter((a) => a.patternId !== null).length;
+  const applicable = anomalies.filter((a) => a.patternId && byPattern.has(a.patternId)).length;
+  const alerts = anomalies.filter((a) => a.severity === 'alert').length;
+  if (applicable > 0) {
+    return `${formatCount(total)} event${total === 1 ? '' : 's'} surfaced · ${formatCount(applicable)} ha${applicable === 1 ? 's' : 've'} a one-click primitive — install the highest-leverage above.`;
+  }
+  if (alerts > 0) {
+    return `${formatCount(alerts)} alert${alerts === 1 ? '' : 's'} of ${formatCount(total)} · no matching primitive yet — investigate the top row.`;
+  }
+  return `${formatCount(total)} event${total === 1 ? '' : 's'} (${formatCount(detectors)} from detectors) — all warnings, no alerts.`;
 }
 
 function SeverityIcon({ severity }: { severity: Severity }) {
