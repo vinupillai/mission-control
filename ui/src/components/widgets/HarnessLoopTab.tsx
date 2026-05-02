@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Repeat } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -14,59 +15,34 @@ import { formatCount, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import {
-  forceCenter,
-  forceLink,
-  forceManyBody,
-  forceSimulation,
-  type Simulation,
-  type SimulationNodeDatum,
-} from 'd3-force';
-import type { CharterPrimitive } from '@/lib/api';
+import type { CharterPrimitive, SessionRow } from '@/lib/api';
 
-// ─── Loop graph data — the canonical agent loop ────────────────────────────
-//
-// This is a conceptual diagram of the four loop stages, not a live readout.
-// The pulse on `tool` and the muted warn on `context` are illustrative — they
-// label the *kinds* of states each stage can be in, not measurements. Per-stage
-// live health requires per-step OTEL spans which the API doesn't expose yet.
-
-type LoopNodeKind = 'model' | 'tool' | 'result' | 'context';
-type LoopRole = 'active' | 'state';
-type LoopNode = SimulationNodeDatum & {
-  id: string;
-  kind: LoopNodeKind;
+// Iteration buckets — chosen so a healthy session lands in one of the middle
+// bands; 0 calls flags premature wrap, 100+ flags context-anxiety / runaway.
+type IterationBucket = {
   label: string;
-  role: LoopRole;
+  /** Inclusive lower bound. */
+  lo: number;
+  /** Inclusive upper bound; null = open-ended. */
+  hi: number | null;
 };
-type LoopLink = { source: string; target: string };
-
-// Pulse marks the action stage (where time is spent); state marks every other
-// stage. No node carries a live status — the chart's job here is to show the
-// *shape* of the loop, not to flash green/red.
-const LOOP_NODES: LoopNode[] = [
-  { id: 'model',   kind: 'model',   label: 'Model',   role: 'state' },
-  { id: 'tool',    kind: 'tool',    label: 'Tool',    role: 'active' },
-  { id: 'result',  kind: 'result',  label: 'Result',  role: 'state' },
-  { id: 'context', kind: 'context', label: 'Context', role: 'state' },
+const ITERATION_BUCKETS: IterationBucket[] = [
+  { label: '0',     lo: 0,   hi: 0 },
+  { label: '1–5',   lo: 1,   hi: 5 },
+  { label: '6–15',  lo: 6,   hi: 15 },
+  { label: '16–40', lo: 16,  hi: 40 },
+  { label: '41–100', lo: 41, hi: 100 },
+  { label: '100+',  lo: 101, hi: null },
 ];
 
-const LOOP_LINKS: LoopLink[] = [
-  { source: 'model',   target: 'tool' },
-  { source: 'tool',    target: 'result' },
-  { source: 'result',  target: 'context' },
-  { source: 'context', target: 'model' },
-];
-
-const VIEW_W = 480;
-const VIEW_H = 280;
-
-// ─── Component ─────────────────────────────────────────────────────────────
+// Premature wrap = the model emitted at least one assistant turn but never
+// invoked a tool. A heuristic for context-anxiety hooks / overcautious agents.
+const PREMATURE_WRAP_THRESHOLD = 0.10;
 
 export function HarnessLoopTab() {
   const qc = useQueryClient();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
-  const { data: sessionsData, isLoading: loadingSessions } = useSessions('30d', 50);
+  const { data: sessionsData, isLoading: loadingSessions } = useSessions('30d', 200);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
   const primitives = useMemo(
@@ -75,9 +51,7 @@ export function HarnessLoopTab() {
   );
   const sessions = sessionsData?.items ?? [];
 
-  // Iteration distribution from tool_count per session in last 30d. Premature-
-  // wrap heuristic: assistant_turns > 1 with tool_count == 0 means the model
-  // wrapped without taking action.
+  // Headline iteration stats (drive both stat strip + p95 trend takeaway).
   const loopStats = useMemo(() => {
     if (sessions.length === 0) {
       return { medianIters: 0, p95Iters: 0, prematureRate: 0, sampledSessions: 0 };
@@ -93,6 +67,23 @@ export function HarnessLoopTab() {
       sampledSessions: sessions.length,
     };
   }, [sessions]);
+
+  // Histogram bucket counts for the left card. Map every session into exactly
+  // one bucket via lo/hi bounds.
+  const histogram = useMemo(() => {
+    const counts = ITERATION_BUCKETS.map(() => 0);
+    for (const s of sessions) {
+      const i = ITERATION_BUCKETS.findIndex(
+        (b) => s.tool_count >= b.lo && (b.hi === null || s.tool_count <= b.hi),
+      );
+      if (i >= 0) counts[i] += 1;
+    }
+    return counts;
+  }, [sessions]);
+
+  // p50 / p95 daily series for the right card. Group by local-date string
+  // off `started_at`, compute median + p95 of tool_count per day.
+  const dailyTrend = useMemo(() => buildDailyTrend(sessions, 28), [sessions]);
 
   const onApplied = () => {
     if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
@@ -119,30 +110,68 @@ export function HarnessLoopTab() {
         </div>
       </div>
 
-      {/* Primary viz — d3 force-directed loop topology */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Loop topology</CardTitle>
-          <CardDescription className="text-xs">
-            The four stages of the canonical agent loop · pulse = action stage · edges = state transitions.
-            Conceptual reference — live per-stage health is in the stat strip below.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingSessions ? (
-            <Skeleton className="h-[280px] w-full" />
-          ) : (
-            <LoopForceGraph />
-          )}
-          <ChartLegend
-            className="mt-3"
-            items={[
-              { kind: 'mid', label: 'state stage' },
-              { kind: 'now', label: 'action stage' },
-            ]}
-          />
-        </CardContent>
-      </Card>
+      {/* Primary viz — 2 real charts side by side */}
+      <div className="grid gap-6 md:grid-cols-2 [&>*]:h-full" >
+        {/* Left — iteration distribution histogram */}
+        <Card className="flex h-full flex-col">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Iteration distribution</CardTitle>
+            <CardDescription className="text-xs">
+              Sessions binned by tool_count · 30d
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col">
+            {loadingSessions ? (
+              <Skeleton className="h-[220px] w-full" />
+            ) : sessions.length === 0 ? (
+              <p className="py-8 text-center text-[11px] italic text-muted-foreground">
+                No sessions in this range.
+              </p>
+            ) : (
+              <IterationHistogram counts={histogram} />
+            )}
+            <ChartLegend
+              className="mt-3"
+              items={[
+                { kind: 'peak', label: '0 calls (premature wrap)' },
+                { kind: 'mid',  label: 'normal session' },
+              ]}
+            />
+            <Takeaway>
+              {prematureWrapTakeaway(loopStats.prematureRate, loopStats.sampledSessions)}
+            </Takeaway>
+          </CardContent>
+        </Card>
+
+        {/* Right — p50 / p95 trend over 28d */}
+        <Card className="flex h-full flex-col">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Iteration trend · p50 / p95</CardTitle>
+            <CardDescription className="text-xs">
+              Daily median &amp; p95 tool_count · last 28d
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col">
+            {loadingSessions ? (
+              <Skeleton className="h-[220px] w-full" />
+            ) : dailyTrend.points.length === 0 ? (
+              <p className="py-8 text-center text-[11px] italic text-muted-foreground">
+                Not enough daily history yet.
+              </p>
+            ) : (
+              <IterationTrendChart points={dailyTrend.points} />
+            )}
+            <ChartLegend
+              className="mt-3"
+              items={[
+                { kind: 'mid',  label: 'p50 (median)' },
+                { kind: 'peak', label: 'p95 (long tail)' },
+              ]}
+            />
+            <Takeaway>{trendTakeaway(dailyTrend)}</Takeaway>
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Loop stats — operational body */}
       <div className="grid gap-3 md:grid-cols-4">
@@ -160,7 +189,7 @@ export function HarnessLoopTab() {
         <StatBox
           kicker="Premature-wrap rate"
           value={formatPercentRaw(loopStats.prematureRate * 100)}
-          tone={loopStats.prematureRate > 0.1 ? 'destructive' : 'positive'}
+          tone={loopStats.prematureRate > PREMATURE_WRAP_THRESHOLD ? 'destructive' : 'positive'}
           sub="sessions with no tool calls"
         />
         <StatBox
@@ -212,125 +241,235 @@ export function HarnessLoopTab() {
   );
 }
 
-// ─── d3 force-directed graph ───────────────────────────────────────────────
-//
-// React owns the SVG; d3-force only computes node positions. Each tick pushes
-// fresh coordinates into state and re-renders. The simulation runs once on
-// mount and is stopped on unmount — no imperative d3 selections.
+// ─── Histogram viz ─────────────────────────────────────────────────────────
 
-function LoopForceGraph() {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [nodes, setNodes] = useState<LoopNode[]>(() => LOOP_NODES.map((n) => ({ ...n })));
-  const links = useRef<LoopLink[]>(LOOP_LINKS.map((l) => ({ ...l })));
-
-  useEffect(() => {
-    const simNodes = LOOP_NODES.map((n) => ({ ...n }));
-    const simLinks = LOOP_LINKS.map((l) => ({ ...l }));
-
-    const sim: Simulation<LoopNode, undefined> = forceSimulation<LoopNode>(simNodes)
-      .force(
-        'link',
-        forceLink<LoopNode, LoopLink>(simLinks)
-          .id((d) => d.id)
-          .distance(140)
-          .strength(0.6),
-      )
-      .force('charge', forceManyBody().strength(-380))
-      .force('center', forceCenter(VIEW_W / 2, VIEW_H / 2))
-      .alphaDecay(0.03);
-
-    sim.on('tick', () => {
-      setNodes(simNodes.map((n) => ({ ...n })));
-    });
-
-    return () => {
-      sim.stop();
-    };
-  }, []);
+function IterationHistogram({ counts }: { counts: number[] }) {
+  const max = Math.max(...counts, 1);
+  const total = counts.reduce((s, n) => s + n, 0);
+  const W = 480;
+  const H = 220;
+  const PAD = { top: 12, right: 12, bottom: 28, left: 28 };
+  const plotW = W - PAD.left - PAD.right;
+  const plotH = H - PAD.top - PAD.bottom;
+  const bandW = plotW / counts.length;
+  const ticks = [0, 0.5, 1].map((r) => Math.round(max * r));
 
   return (
     <svg
-      ref={svgRef}
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      viewBox={`0 0 ${W} ${H}`}
       className="w-full"
       role="img"
-      aria-label="Agent loop topology — model, tool, result, context"
+      aria-label="Iteration distribution histogram"
     >
-      <defs>
-        <marker
-          id="loop-arrow"
-          viewBox="0 -5 10 10"
-          refX="20"
-          refY="0"
-          markerWidth="6"
-          markerHeight="6"
-          orient="auto"
-        >
-          <path d="M0,-5L10,0L0,5" className="fill-border" />
-        </marker>
-      </defs>
-
-      {/* Edges */}
-      {links.current.map((l, i) => {
-        const source = nodes.find((n) => n.id === l.source);
-        const target = nodes.find((n) => n.id === l.target);
-        if (!source || !target) return null;
-        return (
-          <line
-            key={i}
-            x1={source.x ?? 0}
-            y1={source.y ?? 0}
-            x2={target.x ?? 0}
-            y2={target.y ?? 0}
-            className="stroke-border"
-            strokeWidth={1.5}
-            markerEnd="url(#loop-arrow)"
-          />
-        );
-      })}
-
-      {/* Nodes */}
-      {nodes.map((n) => (
-        <Tooltip key={n.id}>
-          <TooltipTrigger asChild>
-            <g transform={`translate(${n.x ?? 0}, ${n.y ?? 0})`} className="cursor-default">
-              {n.role === 'active' && (
-                <circle r={32} className="fill-chart-1/15">
-                  <animate attributeName="r" from="22" to="36" dur="1.6s" repeatCount="indefinite" />
-                  <animate attributeName="opacity" from="0.6" to="0" dur="1.6s" repeatCount="indefinite" />
-                </circle>
-              )}
-              <circle
-                r={22}
-                className={cn(
-                  'stroke-2 transition-colors',
-                  n.role === 'state'  && 'fill-chart-2/15 stroke-chart-2/60',
-                  n.role === 'active' && 'fill-chart-1/30 stroke-chart-1',
-                )}
-              />
-              <text
-                textAnchor="middle"
-                dy="0.35em"
-                className="pointer-events-none fill-foreground font-medium"
-                fontSize="11"
-              >
-                {n.label}
+      <g transform={`translate(${PAD.left}, ${PAD.top})`}>
+        {/* Y ticks + gridlines */}
+        {ticks.map((t, i) => {
+          const y = plotH - (t / max) * plotH;
+          return (
+            <g key={i}>
+              <line x1={0} x2={plotW} y1={y} y2={y} className="stroke-border/40" strokeDasharray="2 3" />
+              <text x={-6} y={y} textAnchor="end" dy="0.35em" className="fill-muted-foreground" fontSize="9">
+                {formatCount(t)}
               </text>
             </g>
-          </TooltipTrigger>
-          <TooltipContent>
-            <div className="space-y-0.5 text-[11px]">
-              <div className="font-medium">{n.label}</div>
-              <div className="text-muted-foreground">
-                {n.kind === 'model'   && 'Reasoning step — model emits intents'}
-                {n.kind === 'tool'    && 'Action step — model invokes a tool'}
-                {n.kind === 'result'  && 'Observation step — tool result returns'}
-                {n.kind === 'context' && 'State step — context updates'}
-              </div>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-      ))}
+          );
+        })}
+
+        {/* Bars */}
+        {counts.map((n, i) => {
+          const h = (n / max) * plotH;
+          const x = i * bandW + 4;
+          const w = bandW - 8;
+          const y = plotH - h;
+          const isPremature = i === 0;
+          const fillCls = isPremature ? 'fill-chart-5' : 'fill-chart-2';
+          const share = total > 0 ? n / total : 0;
+          return (
+            <Tooltip key={i}>
+              <TooltipTrigger asChild>
+                <g>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={w}
+                    height={Math.max(h, 1)}
+                    rx={2}
+                    className={cn(fillCls, 'transition-opacity hover:opacity-80')}
+                  />
+                  <text
+                    x={x + w / 2}
+                    y={plotH + 14}
+                    textAnchor="middle"
+                    className="fill-muted-foreground"
+                    fontSize="9"
+                  >
+                    {ITERATION_BUCKETS[i].label}
+                  </text>
+                </g>
+              </TooltipTrigger>
+              <TooltipContent>
+                <div className="space-y-0.5 text-[11px]">
+                  <div className="font-medium">{ITERATION_BUCKETS[i].label} tool calls</div>
+                  <div className="num text-muted-foreground">
+                    {formatCount(n)} sessions · {formatPercentRaw(share * 100)}
+                  </div>
+                </div>
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
+
+        {/* Baseline */}
+        <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
+      </g>
     </svg>
   );
+}
+
+// ─── p50 / p95 daily trend ─────────────────────────────────────────────────
+
+type DailyPoint = { date: string; p50: number; p95: number; n: number };
+type DailyTrend = {
+  points: DailyPoint[];
+  /** First / last halves' p95 averages — used to phrase the takeaway. */
+  earlyP95Avg: number;
+  lateP95Avg: number;
+  delta: number;
+};
+
+function buildDailyTrend(sessions: SessionRow[], days: number): DailyTrend {
+  if (sessions.length === 0) {
+    return { points: [], earlyP95Avg: 0, lateP95Avg: 0, delta: 0 };
+  }
+  // Local-date bucketing; matches the spec's DATE(ts, 'localtime') rule.
+  const byDay = new Map<string, number[]>();
+  for (const s of sessions) {
+    if (!s.started_at) continue;
+    const d = new Date(s.started_at);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const arr = byDay.get(key) ?? [];
+    arr.push(s.tool_count);
+    byDay.set(key, arr);
+  }
+  // Build a continuous date axis ending today so empty days render as gaps.
+  const points: DailyPoint[] = [];
+  const today = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const arr = (byDay.get(key) ?? []).slice().sort((a, b) => a - b);
+    if (arr.length === 0) continue;
+    const p50 = arr[Math.floor(arr.length / 2)] ?? 0;
+    const p95 = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))] ?? 0;
+    points.push({ date: key, p50, p95, n: arr.length });
+  }
+  if (points.length < 2) return { points, earlyP95Avg: 0, lateP95Avg: 0, delta: 0 };
+  const half = Math.max(1, Math.floor(points.length / 2));
+  const earlyP95Avg = points.slice(0, half).reduce((s, p) => s + p.p95, 0) / half;
+  const lateP95Avg = points.slice(-half).reduce((s, p) => s + p.p95, 0) / half;
+  return { points, earlyP95Avg, lateP95Avg, delta: lateP95Avg - earlyP95Avg };
+}
+
+function IterationTrendChart({ points }: { points: DailyPoint[] }) {
+  const W = 480;
+  const H = 220;
+  const PAD = { top: 12, right: 12, bottom: 28, left: 28 };
+  const plotW = W - PAD.left - PAD.right;
+  const plotH = H - PAD.top - PAD.bottom;
+  const max = Math.max(1, ...points.map((p) => p.p95));
+  const ticks = [0, 0.5, 1].map((r) => Math.round(max * r));
+  const xAt = (i: number) => (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+  const yAt = (v: number) => plotH - (v / max) * plotH;
+  const linePath = (pick: (p: DailyPoint) => number) =>
+    points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(pick(p))}`).join(' ');
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Iteration p50/p95 trend">
+      <g transform={`translate(${PAD.left}, ${PAD.top})`}>
+        {ticks.map((t, i) => {
+          const y = yAt(t);
+          return (
+            <g key={i}>
+              <line x1={0} x2={plotW} y1={y} y2={y} className="stroke-border/40" strokeDasharray="2 3" />
+              <text x={-6} y={y} textAnchor="end" dy="0.35em" className="fill-muted-foreground" fontSize="9">
+                {formatCount(t)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* p50 line */}
+        <path d={linePath((p) => p.p50)} className="fill-none stroke-chart-2" strokeWidth={1.5} />
+        {/* p95 line */}
+        <path d={linePath((p) => p.p95)} className="fill-none stroke-chart-5" strokeWidth={1.5} />
+
+        {/* Points + tooltips on p95 (the more meaningful series) */}
+        {points.map((p, i) => (
+          <Tooltip key={p.date}>
+            <TooltipTrigger asChild>
+              <g>
+                <circle cx={xAt(i)} cy={yAt(p.p50)} r={2.5} className="fill-chart-2" />
+                <circle cx={xAt(i)} cy={yAt(p.p95)} r={2.5} className="fill-chart-5" />
+                <rect
+                  x={xAt(i) - 8}
+                  y={0}
+                  width={16}
+                  height={plotH}
+                  className="fill-transparent"
+                />
+              </g>
+            </TooltipTrigger>
+            <TooltipContent>
+              <div className="space-y-0.5 text-[11px]">
+                <div className="font-medium">{p.date}</div>
+                <div className="num text-muted-foreground">
+                  p50 {formatCount(p.p50)} · p95 {formatCount(p.p95)} · {formatCount(p.n)} sessions
+                </div>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        ))}
+
+        <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
+
+        {/* X axis: first / last labels only — keeps it readable. */}
+        {points.length > 0 && (
+          <>
+            <text x={0} y={plotH + 14} textAnchor="start" className="fill-muted-foreground" fontSize="9">
+              {points[0].date.slice(5)}
+            </text>
+            <text x={plotW} y={plotH + 14} textAnchor="end" className="fill-muted-foreground" fontSize="9">
+              {points[points.length - 1].date.slice(5)}
+            </text>
+          </>
+        )}
+      </g>
+    </svg>
+  );
+}
+
+// ─── Takeaway lines ────────────────────────────────────────────────────────
+
+function prematureWrapTakeaway(rate: number, n: number): string {
+  if (n === 0) return 'No 30d sessions to score yet — premature-wrap detection waits on data.';
+  const pct = formatPercentRaw(rate * 100);
+  if (rate > PREMATURE_WRAP_THRESHOLD) {
+    return `${pct} of sessions ended with 0 tool calls — above the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold suggests a context-anxiety hook is wrapping the loop early.`;
+  }
+  return `${pct} of sessions ended with 0 tool calls — premature-wrap rate is healthy below the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold.`;
+}
+
+function trendTakeaway(t: DailyTrend): string {
+  if (t.points.length < 2) return 'Need at least two active days to call a trend — keep shipping.';
+  const start = formatCount(Math.round(t.earlyP95Avg));
+  const end = formatCount(Math.round(t.lateP95Avg));
+  if (Math.abs(t.delta) < 1) {
+    return `p95 iterations held flat near ${end} across the window — loop length is stable.`;
+  }
+  if (t.delta > 0) {
+    return `p95 iterations climbed from ${start} to ${end} over the window — long loops are getting longer.`;
+  }
+  return `p95 iterations fell from ${start} to ${end} over the window — long loops are shortening.`;
 }
