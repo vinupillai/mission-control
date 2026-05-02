@@ -1,321 +1,340 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { Network } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { useHarnessSubagents } from '@/hooks/useApi';
-import {
-  formatCount, formatCountUnit, formatDuration, formatRelativeTime, formatPercent, shortCwd,
-} from '@/lib/format';
+import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
+import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
+import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { useHarnessCharter, useHarnessSubagents } from '@/hooks/useApi';
+import { formatCount, formatDuration, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { usePreference } from '@/lib/preferences';
-import type { SubagentParent, SubagentChild, Range } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { chord as d3chord, ribbon as d3ribbon } from 'd3-chord';
+import { arc as d3arc } from 'd3-shape';
+import { descending } from 'd3-array';
+import type { CharterPrimitive } from '@/lib/api';
 
-const RANGES: { value: Range; label: string }[] = [
-  { value: '7d',  label: '7 days' },
-  { value: '30d', label: '30 days' },
-  { value: 'all', label: 'All' },
-];
+const VIEW = 480;
+const INNER_R = (VIEW / 2) - 90;
+const OUTER_R = (VIEW / 2) - 70;
+const TOP_PROJECTS = 6;
+
+// Strip the user's home-dir prefix on cwd-style paths so labels read short.
+const shortenLabel = (s: string) => s.replace(/^\/Users\/[^/]+\//, '~/');
 
 export function HarnessSubagentsTab() {
-  const [{ value: range }, setRange] = usePreference('range.harness');
-  const { data, isLoading } = useHarnessSubagents(range);
+  const qc = useQueryClient();
+  const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
+  const { data: subagents, isLoading: loadingSubagents } = useHarnessSubagents('30d', 200);
+  const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
-  const parents = data?.parents ?? [];
-  const supported = data?.summary.supported;
-  const totalChildren = data?.summary.children ?? 0;
-  const totalErrors = data?.summary.errors ?? 0;
-  const errRate = totalChildren > 0 ? totalErrors / totalChildren : 0;
-
-  const allDurations = useMemo(
-    () => parents.flatMap((p) => p.children.map((c) => c.duration_ms)).filter((d): d is number => d != null),
-    [parents],
+  const primitives = useMemo(
+    () => (charter?.primitives ?? []).filter((p) => p.component === 'sub-agents'),
+    [charter],
   );
-  const avgMs = allDurations.length > 0
-    ? allDurations.reduce((s, d) => s + d, 0) / allDurations.length
-    : null;
-  const maxMs = allDurations.length > 0 ? Math.max(...allDurations) : null;
+  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
 
-  // When the JSONL parentUuid column hasn't landed AND we have no parents to
-  // measure, surfacing zeroed StatBoxes as if they were observations would be
-  // a lie. Show a single SchemaNotice instead.
-  const schemaUnsupported = supported === 'lineage_uuid_unsupported' && parents.length === 0;
+  // Aggregate parents → children into a project × agent-type matrix. d3-chord
+  // wants a square symmetric matrix indexed by a flat id list, so we
+  // concatenate [projects..., agentTypes...] and mirror counts across the
+  // diagonal. Top-N projects keeps the diagram readable at 480px.
+  const { matrix, projectLabels, agentLabels, parentTotal, childTotal, errorTotal, durations } =
+    useMemo(() => {
+      const empty = {
+        matrix: [] as number[][],
+        projectLabels: [] as string[],
+        agentLabels: [] as string[],
+        parentTotal: 0,
+        childTotal: 0,
+        errorTotal: 0,
+        durations: [] as number[],
+      };
+      if (!subagents || subagents.parents.length === 0) return empty;
+
+      const counts: Record<string, Record<string, number>> = {};
+      const allDurations: number[] = [];
+      let errors = 0;
+      for (const p of subagents.parents) {
+        const proj = p.parent_project ?? '(unknown project)';
+        counts[proj] ??= {};
+        for (const c of p.children) {
+          counts[proj][c.agent_type] = (counts[proj][c.agent_type] ?? 0) + 1;
+          if (c.duration_ms != null) allDurations.push(c.duration_ms);
+          if (c.status === 'error') errors += 1;
+        }
+      }
+      const projects = Object.keys(counts)
+        .map((proj) => ({ proj, total: Object.values(counts[proj]).reduce((s, v) => s + v, 0) }))
+        .sort((a, b) => descending(a.total, b.total))
+        .slice(0, TOP_PROJECTS);
+      const projectIds = projects.map((p) => p.proj);
+
+      const agentTypeSet = new Set<string>();
+      for (const proj of projectIds) for (const at of Object.keys(counts[proj])) agentTypeSet.add(at);
+      const agentTypes = Array.from(agentTypeSet).sort();
+
+      const n = projectIds.length + agentTypes.length;
+      const m: number[][] = Array.from({ length: n }, () => Array(n).fill(0));
+      projectIds.forEach((proj, i) => {
+        agentTypes.forEach((at, j) => {
+          const v = counts[proj][at] ?? 0;
+          m[i][projectIds.length + j] = v;
+          m[projectIds.length + j][i] = v;
+        });
+      });
+
+      return {
+        matrix: m,
+        projectLabels: projectIds.map(shortenLabel),
+        agentLabels: agentTypes,
+        parentTotal: subagents.summary.parents,
+        childTotal: subagents.summary.children,
+        errorTotal: errors,
+        durations: allDurations,
+      };
+    }, [subagents]);
+
+  const chordData = useMemo(() => {
+    if (matrix.length === 0) return null;
+    return d3chord().padAngle(0.04).sortSubgroups(descending)(matrix);
+  }, [matrix]);
+
+  // Cast both generators to the string-returning overload — d3-shape exposes
+  // a (Datum) → void overload as well, and TS narrows to it without an
+  // explicit cast. The runtime always returns `string | null` here because
+  // we never set a rendering context on either generator.
+  const arcGen = useMemo(
+    () =>
+      d3arc<{ startAngle: number; endAngle: number }>()
+        .innerRadius(INNER_R)
+        .outerRadius(OUTER_R) as (d: { startAngle: number; endAngle: number }) => string | null,
+    [],
+  );
+  const ribbonGen = useMemo(
+    () => d3ribbon().radius(INNER_R) as unknown as (d: unknown) => string | null,
+    [],
+  );
+
+  const allLabels = [...projectLabels, ...agentLabels];
+  const splitIdx = projectLabels.length;
+
+  const avgMs = durations.length > 0 ? durations.reduce((s, d) => s + d, 0) / durations.length : null;
+  const errRate = childTotal > 0 ? errorTotal / childTotal : 0;
+
+  const onApplied = () => {
+    if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
+    setApplyTarget(null);
+    qc.invalidateQueries({ queryKey: ['harness-charter'] });
+    qc.invalidateQueries({ queryKey: ['actions-log'] });
+  };
+  const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
   return (
     <div className="space-y-6">
-      <Header range={range} onRange={(v) => setRange({ value: v })} />
-
-      {schemaUnsupported ? (
-        <SchemaNoticeFull />
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <StatBox kicker="Parent sessions" value={formatCount(parents.length)} tone="primary"
-                     sub={`spawning subagents`} />
-            <StatBox kicker="Subagent calls" value={formatCount(totalChildren)} />
-            <StatBox kicker="Avg duration"   value={avgMs != null ? formatDuration(avgMs) : '—'}
-                     sub={maxMs != null ? `max ${formatDuration(maxMs)}` : undefined} />
-            <StatBox kicker="Error rate" value={formatPercent(errRate)}
-                     tone={errRate > 0.05 ? 'destructive' : 'positive'}
-                     sub={`${formatCount(totalErrors)} of ${formatCount(totalChildren)}`} />
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <Network className="h-5 w-5 text-muted-foreground" />
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold">Sub-agents</h2>
+            <Badge variant="outline" className="text-[10px]">Component 7 · Sub-agent coordination</Badge>
+            <Badge variant="outline" className="text-[10px]">Axiom 2 · Graduated layering</Badge>
           </div>
-
-          {supported === 'lineage_uuid_unsupported' && totalChildren > 0 && (
-            <SchemaNotice />
-          )}
-
-          {isLoading ? (
-            <Skeleton className="h-[400px] w-full rounded-lg" />
-          ) : parents.length === 0 ? (
-            <EmptySubagents />
-          ) : (
-            <LineageCard parents={parents} maxMs={maxMs ?? 1} />
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-// Standalone "schema not yet supported" panel — shown when the entire surface
-// has no measurements to display. Replaces the StatBox row that would
-// otherwise misleadingly show four zeros as if they were data.
-function SchemaNoticeFull() {
-  return (
-    <Card className="border-dashed">
-      <CardHeader className="pb-2">
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-[9px]">schema</Badge>
-          <CardTitle className="text-sm">Subagent lineage not yet captured</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Sub-agent dispatch ROI · planner / generator / evaluator triad · 7× context budget rule
+          </p>
         </div>
-        <CardDescription className="text-xs">
-          The JSONL <span className="font-mono">parentUuid</span> column hasn't landed in
-          {' '}<span className="font-mono">tool_calls</span>, so we have no observations to summarise here.
-          The other harness panels are unaffected.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="text-xs text-muted-foreground">
-        Once <span className="font-mono">parentUuid</span> ingestion ships, parent sessions and their spawned
-        subagents will appear here as a lineage tree, with duration bars and per-call metrics.
-      </CardContent>
-    </Card>
-  );
-}
-
-function Header({
-  range, onRange,
-}: {
-  range: Range; onRange: (r: Range) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between">
-      <div>
-        <div className="flex items-center">
-          <h2 className="text-base font-semibold">Subagent lineage</h2>
-          <Badge variant="outline" className="ml-2 text-[10px]">Component 7</Badge>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Parent sessions on the left · spawned subagents fan to the right
-        </p>
       </div>
-      <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
-        <TabsList className="h-8">
-          {RANGES.map((r) => (
-            <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">{r.label}</TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-    </div>
-  );
-}
 
-function SchemaNotice() {
-  return (
-    <Card className="border-dashed">
-      <CardContent className="flex items-start gap-3 py-3 text-xs">
-        <Badge variant="outline" className="text-[9px]">schema</Badge>
-        <p className="text-muted-foreground">
-          Lineage <span className="font-mono">parentUuid</span> isn't ingested yet — subagent calls are shown
-          as Task-tool fan-out from each parent session. Child session linkage will appear here once the
-          JSONL <span className="font-mono">parentUuid</span> column lands in <span className="font-mono">tool_calls</span>.
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
+      {/* Per-tab hero */}
+      {hero.length > 0 ? (
+        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
+      ) : (
+        <Card className="bg-muted/20">
+          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
+            No priority gaps for this component right now.
+          </CardContent>
+        </Card>
+      )}
 
-// ─── Lineage tree ───────────────────────────────────────────────────────────
+      {/* Primary viz — chord */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Dispatch chord · 30d</CardTitle>
+          <CardDescription className="text-xs">
+            Top {TOP_PROJECTS} projects + sub-agent types share one ring · ribbons weighted by dispatch
+            count · hover an arc or ribbon for the underlying counts.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingSubagents ? (
+            <Skeleton className="h-[480px] w-full" />
+          ) : !chordData ? (
+            <p className="py-8 text-center text-[11px] italic text-muted-foreground">
+              No sub-agent dispatches in this range.
+            </p>
+          ) : (
+            <div className="flex items-center justify-center">
+              <svg
+                viewBox={`-${VIEW / 2} -${VIEW / 2} ${VIEW} ${VIEW}`}
+                className="w-full max-w-[480px]"
+                role="img"
+                aria-label="Sub-agent dispatch chord diagram"
+              >
+                {/* Ribbons rendered first so arcs sit on top of them. */}
+                {chordData.map((c, i) => {
+                  const path = ribbonGen(c);
+                  if (!path) return null;
+                  return (
+                    <Tooltip key={`r-${i}`}>
+                      <TooltipTrigger asChild>
+                        <path
+                          d={path}
+                          className="fill-chart-1/30 stroke-chart-1/40 transition-colors hover:fill-chart-1/55"
+                          strokeWidth={0.5}
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <div className="space-y-0.5 text-[11px]">
+                          <div className="font-medium">
+                            {allLabels[c.source.index]} ↔ {allLabels[c.target.index]}
+                          </div>
+                          <div className="num text-muted-foreground">
+                            {formatCount(c.source.value)} dispatches
+                          </div>
+                        </div>
+                      </TooltipContent>
+                    </Tooltip>
+                  );
+                })}
 
-function LineageCard({ parents, maxMs }: { parents: SubagentParent[]; maxMs: number }) {
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <div>
-            <CardTitle className="text-sm">Lineage tree</CardTitle>
-            <CardDescription className="text-xs">
-              Bar length = duration · click any child to open that parent's session
-            </CardDescription>
-          </div>
+                {/* Arcs (groups) + radial labels. */}
+                {chordData.groups.map((g, i) => {
+                  const isProject = i < splitIdx;
+                  const total = matrix[i].reduce((a, b) => a + b, 0);
+                  const path = arcGen(g);
+                  if (!path) return null;
+                  const angle = (g.startAngle + g.endAngle) / 2;
+                  const labelR = OUTER_R + 12;
+                  const lx = Math.cos(angle - Math.PI / 2) * labelR;
+                  const ly = Math.sin(angle - Math.PI / 2) * labelR;
+                  return (
+                    <Tooltip key={`a-${i}`}>
+                      <TooltipTrigger asChild>
+                        <g>
+                          <path
+                            d={path}
+                            className={cn(
+                              isProject ? 'fill-chart-1/70' : 'fill-chart-2/70',
+                              'transition-opacity hover:opacity-100',
+                            )}
+                          />
+                          <text
+                            x={lx}
+                            y={ly}
+                            textAnchor={lx > 0 ? 'start' : 'end'}
+                            dy="0.35em"
+                            className="pointer-events-none fill-muted-foreground"
+                            fontSize="9"
+                          >
+                            {(allLabels[i] ?? '').slice(0, 18)}
+                          </text>
+                        </g>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <div className="space-y-0.5 text-[11px]">
+                          <div className="font-medium">{allLabels[i]}</div>
+                          <div className="num text-muted-foreground">
+                            {isProject ? 'project' : 'agent type'} · {formatCount(total)} dispatches
+                          </div>
+                        </div>
+                      </TooltipContent>
+                    </Tooltip>
+                  );
+                })}
+              </svg>
+            </div>
+          )}
           <ChartLegend
+            className="mt-3"
             items={[
-              { kind: 'mid',    label: 'ok' },
-              { kind: 'errors', label: 'error' },
-              { kind: 'target', label: 'duration' },
+              { kind: 'high', label: 'project arc' },
+              { kind: 'mid',  label: 'agent-type arc' },
+              { kind: 'low',  label: 'dispatch ribbon' },
             ]}
           />
-        </div>
-      </CardHeader>
-      <CardContent className="p-0">
-        <ScrollArea className="max-h-[640px]">
-          <div className="divide-y">
-            {parents.map((p) => <ParentRow key={p.parent_session_id} parent={p} maxMs={maxMs} />)}
-          </div>
-        </ScrollArea>
-      </CardContent>
-    </Card>
-  );
-}
+        </CardContent>
+      </Card>
 
-function ParentRow({ parent, maxMs }: { parent: SubagentParent; maxMs: number }) {
-  const navigate = useNavigate();
-  const [expanded, setExpanded] = useState(true);
+      {/* Stat strip */}
+      <div className="grid gap-3 md:grid-cols-4">
+        <StatBox
+          kicker="Parent sessions"
+          value={formatCount(parentTotal)}
+          tone="primary"
+          sub="dispatched at least one sub-agent"
+        />
+        <StatBox
+          kicker="Sub-agent runs"
+          value={formatCount(childTotal)}
+          sub={avgMs != null ? `avg ${formatDuration(avgMs)}` : 'avg —'}
+        />
+        <StatBox
+          kicker="Error rate"
+          value={childTotal > 0 ? formatPercent(errRate) : '—'}
+          tone={errRate > 0.05 ? 'destructive' : 'positive'}
+          sub={`${formatCount(errorTotal)} of ${formatCount(childTotal)}`}
+        />
+        <StatBox
+          kicker="Sub-agent primitives"
+          value={formatCount(primitives.length)}
+          tone="muted"
+          sub="mapped to Component 7"
+        />
+      </div>
 
-  return (
-    <div className="px-4 py-3">
-      <button
-        type="button"
-        onClick={() => setExpanded((x) => !x)}
-        className="flex w-full items-center gap-3 text-left transition-colors hover:text-foreground focus-visible:outline-none"
-        aria-expanded={expanded}
-      >
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-chart-1/15 text-[10px] font-semibold text-chart-1">
-          {parent.children.length}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-mono text-xs">
-              {shortCwd(parent.parent_cwd) || parent.parent_session_id.slice(0, 8)}
-            </span>
-            {parent.parent_model && (
-              <Badge variant="outline" className="font-mono text-[9px]">
-                {parent.parent_model.replace('claude-', '')}
-              </Badge>
-            )}
-            {parent.parent_project && (
-              <span className="num text-[10px] text-muted-foreground">{parent.parent_project}</span>
-            )}
-          </div>
-          <span className="text-[10px] text-muted-foreground">
-            {formatCountUnit(parent.children.length, 'subagent call')}
-          </span>
-        </div>
-        <span
-          role="link"
-          tabIndex={0}
-          onClick={(e) => {
-            e.stopPropagation();
-            navigate({ to: `/session/${parent.parent_session_id}` as never });
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault(); e.stopPropagation();
-              navigate({ to: `/session/${parent.parent_session_id}` as never });
-            }
-          }}
-          className="cursor-pointer text-[10px] font-medium text-chart-1 hover:underline"
-        >
-          open parent
-        </span>
-      </button>
+      {/* Primitives ranked */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Sub-agent primitives</CardTitle>
+          <CardDescription className="text-xs">
+            ROI detector · evaluator template · sprint contract · planner-generator-evaluator triad — sorted by leverage
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingCharter ? (
+            <Skeleton className="h-32 w-full" />
+          ) : primitives.length === 0 ? (
+            <p className="text-[11px] italic text-muted-foreground">
+              No primitives mapped to <code>component: sub-agents</code> yet.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {[...primitives]
+                .sort((a, b) => b.leverage - a.leverage)
+                .map((p) => (
+                  <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
+                ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
-      {expanded && (
-        <div className="ml-3.5 mt-3 space-y-1.5 border-l border-border/60 pl-4">
-          {parent.children.map((c) => (
-            <ChildRow key={c.tool_use_id} child={c} maxMs={maxMs}
-                      onOpen={() => navigate({ to: `/session/${parent.parent_session_id}` as never })} />
-          ))}
-        </div>
-      )}
+      {action && applyTarget ? (
+        <ActionConfirmSheet
+          open={!!applyTarget}
+          onOpenChange={(o) => !o && setApplyTarget(null)}
+          action={action}
+          kind={action.kind}
+          onApplied={onApplied}
+        />
+      ) : null}
     </div>
-  );
-}
-
-function ChildRow({
-  child, maxMs, onOpen,
-}: {
-  child: SubagentChild; maxMs: number; onOpen: () => void;
-}) {
-  const widthPct = child.duration_ms != null ? Math.min(100, (child.duration_ms / maxMs) * 100) : 0;
-  const isError = child.status === 'error';
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="group flex w-full items-center gap-3 rounded px-2 py-1 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
-        >
-          {/* Tee elbow connector */}
-          <span className="-ml-4 mr-1 h-px w-3 shrink-0 bg-border" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className={cn('text-[9px]', isError && 'border-destructive/60 text-destructive')}>
-                {child.agent_type}
-              </Badge>
-              <span className="truncate font-mono text-[11px]">
-                {child.tool_use_id.slice(-12)}
-              </span>
-              <span className="ml-auto num text-[10px] text-muted-foreground">
-                {formatRelativeTime(child.started_at)}
-              </span>
-            </div>
-            <div className="mt-1 flex items-center gap-2">
-              <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted/40">
-                <div
-                  className={cn('h-full', isError ? 'bg-destructive/80' : 'bg-chart-2/70')}
-                  style={{ width: `${widthPct}%` }}
-                />
-              </div>
-              <span className="num w-16 text-right text-[10px] text-muted-foreground">
-                {formatDuration(child.duration_ms)}
-              </span>
-            </div>
-          </div>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-sm space-y-0.5 text-[11px]">
-        <div className="font-medium">Subagent · {child.agent_type}</div>
-        <div className="num text-muted-foreground">
-          duration {formatDuration(child.duration_ms)} · started {formatRelativeTime(child.started_at)}
-        </div>
-        {isError && child.error && (
-          <div className="text-destructive">{child.error}</div>
-        )}
-        {!isError && (
-          <div className="text-muted-foreground">click to open the parent session</div>
-        )}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function EmptySubagents() {
-  return (
-    <Card>
-      <CardContent className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-        <p className="text-sm font-medium">No subagent activity in this range</p>
-        <p className="max-w-md text-xs text-muted-foreground">
-          Subagent dispatch shows up here whenever a parent session calls the
-          <span className="font-mono"> Task </span>
-          tool. The lineage tree fans out by spawn order.
-        </p>
-      </CardContent>
-    </Card>
   );
 }
