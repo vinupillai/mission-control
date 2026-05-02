@@ -114,9 +114,11 @@ export function CellSheet({
             <Separator />
 
             {/* Region 3 — Deployed (with outcome + uninstall) */}
-            {data.deployed.length > 0 && (
-              <div>
-                <p className="mb-2 text-xs font-medium">Already deployed</p>
+            <div>
+              <p className="mb-2 text-xs font-medium">Already deployed</p>
+              {data.deployed.length === 0 ? (
+                <p className="text-[11px] italic text-muted-foreground">Nothing deployed in this cell yet.</p>
+              ) : (
                 <ul className="space-y-2">
                   {data.deployed.map((d) => (
                     <li key={d.id} className="group rounded-md border p-2">
@@ -166,19 +168,23 @@ export function CellSheet({
                     </li>
                   ))}
                 </ul>
-              </div>
-            )}
+              )}
+            </div>
 
             <Separator />
 
             {/* Region 4 — Doctrine references */}
             <div>
               <p className="mb-2 text-xs font-medium">Doctrine references</p>
-              <div className="flex flex-wrap gap-1.5">
-                {data.doctrine_chips.map((chip) => (
-                  <Badge key={chip} variant="secondary" className="text-[10px]">{chip}</Badge>
-                ))}
-              </div>
+              {data.doctrine_chips.length === 0 ? (
+                <p className="text-[11px] italic text-muted-foreground">No primitives mapped to this cell yet.</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {data.doctrine_chips.map((chip) => (
+                    <Badge key={chip} variant="secondary" className="text-[10px]">{chip}</Badge>
+                  ))}
+                </div>
+              )}
             </div>
 
             <Separator />

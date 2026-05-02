@@ -242,42 +242,56 @@ function RelatedCellsCard({
         <CardDescription className="text-xs">Same row · same column</CardDescription>
       </CardHeader>
       <CardContent className="flex-1 space-y-3 text-[11px]">
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            Same row · same component
-          </p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {related.row.map((r) => (
-              <Link
-                key={r.axis_val}
-                to={`/harness/charter/${component}/${r.axis_val}` as never}
-                className="hover:bg-muted"
-              >
-                <Badge variant="outline" className="cursor-pointer text-[10px]">
-                  {r.axis_val} · {r.tier}
-                </Badge>
-              </Link>
-            ))}
-          </div>
-        </div>
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            Same column · same lens
-          </p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {related.column.map((c) => (
-              <Link
-                key={c.component}
-                to={`/harness/charter/${c.component}/${lens}` as never}
-                className="hover:bg-muted"
-              >
-                <Badge variant="outline" className="cursor-pointer text-[10px]">
-                  {c.component} · {c.tier}
-                </Badge>
-              </Link>
-            ))}
-          </div>
-        </div>
+        {related.row.length === 0 && related.column.length === 0 ? (
+          <p className="text-[11px] italic text-muted-foreground">No neighbouring cells with primitives yet.</p>
+        ) : (
+          <>
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Same row · same component
+              </p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {related.row.length === 0 ? (
+                  <span className="text-[11px] italic text-muted-foreground">No siblings on this row.</span>
+                ) : (
+                  related.row.map((r) => (
+                    <Link
+                      key={r.axis_val}
+                      to={`/harness/charter/${component}/${r.axis_val}` as never}
+                      className="hover:bg-muted"
+                    >
+                      <Badge variant="outline" className="cursor-pointer text-[10px]">
+                        {r.axis_val} · {r.tier}
+                      </Badge>
+                    </Link>
+                  ))
+                )}
+              </div>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Same column · same lens
+              </p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {related.column.length === 0 ? (
+                  <span className="text-[11px] italic text-muted-foreground">No siblings in this column.</span>
+                ) : (
+                  related.column.map((c) => (
+                    <Link
+                      key={c.component}
+                      to={`/harness/charter/${c.component}/${lens}` as never}
+                      className="hover:bg-muted"
+                    >
+                      <Badge variant="outline" className="cursor-pointer text-[10px]">
+                        {c.component} · {c.tier}
+                      </Badge>
+                    </Link>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );

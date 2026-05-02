@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Card, CardContent } from '@/components/ui/card';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DoctrineMatrix, type Lens } from '@/components/widgets/charter/DoctrineMatrix';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
@@ -68,6 +69,14 @@ export function HarnessCharterTab() {
 
   return (
     <div className="space-y-8">
+      {data?.primitives.length === 0 && (
+        <Card>
+          <CardContent className="py-6 text-center text-xs italic text-muted-foreground">
+            No primitives in <code>docs/harness engineering/harness-doctrine-map.yml</code>. Add some to populate this hub.
+          </CardContent>
+        </Card>
+      )}
+
       <HeroStrip
         hero={data?.hero ?? []}
         onApply={(p) => setApplyTarget(p)}
