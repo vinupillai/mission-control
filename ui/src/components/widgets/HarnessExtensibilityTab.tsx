@@ -10,6 +10,7 @@ import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPriorityGapInTier } from '@/components/widgets/charter/findPrimitive';
+import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessCharter, useHarnessSkills, useHarnessMcp } from '@/hooks/useApi';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -43,6 +44,7 @@ export function HarnessExtensibilityTab() {
   const { data: skills, isLoading: loadingSkills } = useHarnessSkills('30d');
   const { data: mcp, isLoading: loadingMcp } = useHarnessMcp('30d');
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [unusedMcpDrillOpen, setUnusedMcpDrillOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<ExtTier, boolean>>({
     hook: false, skill: false, plugin: false, mcp: false,
   });
@@ -155,12 +157,17 @@ export function HarnessExtensibilityTab() {
         observation: `${formatCount(unusedMcp.length)} MCP server${unusedMcp.length === 1 ? '' : 's'} haven't been called in 30 days.`,
         recommendation: 'Consider disabling unused MCP servers — they bloat tool schemas in every prompt.',
         severity: 'opportunity',
-        ctaLabel: 'Review MCP',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'extensibility' } as never }),
+        ctaLabel: 'Review unused MCP',
+        onCta: () => setUnusedMcpDrillOpen(true),
       });
     }
     return out;
   }, [tiers, totalDeployed, mcp, allPrimitives, navigate]);
+
+  const unusedMcpServers = useMemo(
+    () => (mcp?.servers ?? []).filter((s) => s.calls === 0),
+    [mcp],
+  );
 
   return (
     <div className="space-y-6">
@@ -272,7 +279,62 @@ export function HarnessExtensibilityTab() {
           onApplied={onApplied}
         />
       ) : null}
+
+      <UnusedMcpDrill
+        open={unusedMcpDrillOpen}
+        onClose={() => setUnusedMcpDrillOpen(false)}
+        servers={unusedMcpServers}
+      />
     </div>
+  );
+}
+
+// ─── Unused MCP servers drill — keeps user on Extensibility surface ──────
+
+function UnusedMcpDrill({
+  open, onClose, servers,
+}: {
+  open: boolean;
+  onClose: () => void;
+  servers: { server: string; tool_count: number }[];
+}) {
+  const sections: DrillSection[] = [
+    {
+      title: 'Servers with zero calls in 30 days',
+      body: servers.length === 0 ? (
+        <p className="text-[11px] italic text-muted-foreground">All MCP servers earned at least one call.</p>
+      ) : (
+        <ul className="divide-y rounded-md border">
+          {servers.map((s) => (
+            <li key={s.server} className="flex items-center justify-between px-3 py-2 text-xs">
+              <span className="truncate font-medium">{s.server}</span>
+              <span className="num text-[10px] text-muted-foreground">
+                {formatCount(s.tool_count)} tool{s.tool_count === 1 ? '' : 's'} · 0 calls
+              </span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      title: 'Why this matters',
+      body: (
+        <p className="text-xs text-muted-foreground">
+          Every MCP server ships its tool schemas to the model on every prompt — the schema itself is
+          the cost, not the calls. Idle servers tax every loop iteration without paying back.
+        </p>
+      ),
+    },
+  ];
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker="Unused MCP servers"
+      title={`${formatCount(servers.length)} server${servers.length === 1 ? '' : 's'} unused in 30d`}
+      description="Disable them in your MCP config to shrink the per-prompt tool schema."
+      sections={sections}
+    />
   );
 }
 

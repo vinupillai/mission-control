@@ -12,13 +12,14 @@ import { primitiveToActionRequest } from '@/components/widgets/charter/primitive
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
-import { useHarnessCharter, useSessions } from '@/hooks/useApi';
+import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
+import { useByTool, useHarnessCharter, useSessions } from '@/hooks/useApi';
 import { formatCount, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import type { CharterPrimitive, SessionRow } from '@/lib/api';
+import type { CharterPrimitive, SessionRow, ToolRow } from '@/lib/api';
 
 // Iteration buckets — chosen so a healthy session lands in one of the middle
 // bands; 0 calls flags premature wrap, 100+ flags context-anxiety / runaway.
@@ -47,7 +48,9 @@ export function HarnessLoopTab() {
   const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: sessionsData, isLoading: loadingSessions } = useSessions('30d', 200);
+  const { data: byTool } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [longLoopDrillOpen, setLongLoopDrillOpen] = useState(false);
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'agent-loop'),
@@ -130,10 +133,10 @@ export function HarnessLoopTab() {
       const pctRise = Math.round(((dailyTrend.lateP95Avg - dailyTrend.earlyP95Avg) / dailyTrend.earlyP95Avg) * 100);
       out.push({
         observation: `p95 iterations climbed from ${formatCount(start)} to ${formatCount(end)} (+${pctRise}%) — long loops are getting longer.`,
-        recommendation: 'Drill into the Tools tab to see which tools are taking the most iterations.',
+        recommendation: 'Inspect the most-active tools during your long loops in place — no need to leave the Loop surface.',
         severity: 'warn',
-        ctaLabel: 'Investigate tools',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'tools' } as never }),
+        ctaLabel: 'Investigate long loops',
+        onCta: () => setLongLoopDrillOpen(true),
       });
     }
 
@@ -300,7 +303,89 @@ export function HarnessLoopTab() {
           onApplied={onApplied}
         />
       ) : null}
+
+      <LongLoopDrill
+        open={longLoopDrillOpen}
+        onClose={() => setLongLoopDrillOpen(false)}
+        dailyTrend={dailyTrend}
+        loopStats={loopStats}
+        tools={byTool?.items ?? []}
+      />
     </div>
+  );
+}
+
+// ─── Long-loop drill — keeps the user on the Loop surface ─────────────────
+
+function LongLoopDrill({
+  open, onClose, dailyTrend, loopStats, tools,
+}: {
+  open: boolean;
+  onClose: () => void;
+  dailyTrend: DailyTrend;
+  loopStats: { medianIters: number; p95Iters: number; prematureRate: number; sampledSessions: number };
+  tools: ToolRow[];
+}) {
+  // Tools ranked by call-count × avg latency — proxy for "tools that drag a
+  // loop". Real correlation requires per-loop-iteration tool data the API
+  // doesn't expose; this is the honest first cut.
+  const toolPressure = useMemo(() => {
+    return [...tools]
+      .map((t) => ({ ...t, pressure: t.calls * (t.avg_ms ?? 0) }))
+      .sort((a, b) => b.pressure - a.pressure)
+      .slice(0, 5);
+  }, [tools]);
+
+  const sections: DrillSection[] = [
+    {
+      title: 'Trend',
+      body: (
+        <div className="grid grid-cols-2 gap-3">
+          <StatBox kicker="Early p95" value={formatCount(Math.round(dailyTrend.earlyP95Avg))} sub="first half avg" tone="muted" />
+          <StatBox kicker="Late p95"  value={formatCount(Math.round(dailyTrend.lateP95Avg))}  sub="last half avg"  tone="peak"  />
+          <StatBox kicker="Median"    value={formatCount(loopStats.medianIters)}              sub="iterations / session" />
+          <StatBox kicker="Sampled"   value={formatCount(loopStats.sampledSessions)}          sub="sessions · 30d" tone="muted" />
+        </div>
+      ),
+    },
+    {
+      title: 'Most-active tools (call-count × latency)',
+      body: toolPressure.length === 0 ? (
+        <p className="text-[11px] italic text-muted-foreground">No tool-call data in this window.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {toolPressure.map((t) => (
+            <li key={t.tool_name} className="flex items-center justify-between gap-3 rounded-md border bg-muted/10 px-2 py-1.5">
+              <span className="truncate text-xs font-medium">{t.tool_name}</span>
+              <span className="num text-[10px] text-muted-foreground">
+                {formatCount(t.calls)} calls · {(t.avg_ms ?? 0).toFixed(0)} ms
+              </span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      title: 'Why this matters',
+      body: (
+        <p className="text-xs text-muted-foreground">
+          Long loops compound — every extra iteration carries the full context from the previous one.
+          Tools at the top of this list dominate iteration cost and are the cheapest place to intervene.
+        </p>
+      ),
+    },
+  ];
+
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker="Long-loop investigation"
+      title="P95 iteration trend"
+      description="What's driving long loops in your last 28 days"
+      sections={sections}
+      drillTo={{ label: 'Open Tools tab', to: '/harness?tab=tools' }}
+    />
   );
 }
 

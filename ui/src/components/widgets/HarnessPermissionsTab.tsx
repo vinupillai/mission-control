@@ -10,6 +10,7 @@ import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
+import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessCharter, useHarnessPermissions } from '@/hooks/useApi';
 import { formatCount, formatPercent, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -41,6 +42,8 @@ export function HarnessPermissionsTab() {
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: perms, isLoading: loadingPerms } = useHarnessPermissions();
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [topToolDrillOpen, setTopToolDrillOpen] = useState(false);
+  const [denyRateDrillOpen, setDenyRateDrillOpen] = useState(false);
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'permissions'),
@@ -128,10 +131,10 @@ export function HarnessPermissionsTab() {
           severity: 'opportunity',
           ctaLabel: prim && !prim.deployed
             ? truncateLabel(`Install ${prim.title}`)
-            : 'Review rings',
+            : 'Inspect top tool',
           onCta: prim && !prim.deployed
             ? () => setApplyTarget(prim)
-            : () => navigate({ to: '/harness', search: { tab: 'permissions' } as never }),
+            : () => setTopToolDrillOpen(true),
         });
       }
     }
@@ -142,8 +145,8 @@ export function HarnessPermissionsTab() {
         observation: `Deny rate is ${formatPercent(denyRate)} — your harness is rejecting many actions.`,
         recommendation: 'This is healthy if your work is exploratory; if it\'s repetitive, consider expanding rules.',
         severity: 'warn',
-        ctaLabel: 'Review rules',
-        onCta: () => navigate({ to: '/harness', search: { tab: 'permissions' } as never }),
+        ctaLabel: 'Review denies',
+        onCta: () => setDenyRateDrillOpen(true),
       });
     }
     return out;
@@ -295,7 +298,137 @@ export function HarnessPermissionsTab() {
           onApplied={onApplied}
         />
       ) : null}
+
+      <TopToolDrill
+        open={topToolDrillOpen}
+        onClose={() => setTopToolDrillOpen(false)}
+        rows={perTool}
+      />
+      <DenyRateDrill
+        open={denyRateDrillOpen}
+        onClose={() => setDenyRateDrillOpen(false)}
+        rows={perTool}
+        denyRate={denyRate}
+        denies={denies}
+        grants={grants}
+      />
     </div>
+  );
+}
+
+// ─── Top-tool drill — show ring breakdown for the dominant tool ───────────
+
+function TopToolDrill({
+  open, onClose, rows,
+}: {
+  open: boolean;
+  onClose: () => void;
+  rows: PerToolRow[];
+}) {
+  const top = rows[0];
+  const totalDecisions = rows.reduce((s, r) => s + r.total, 0);
+  const sections: DrillSection[] = top ? [
+    {
+      title: 'Top tool',
+      body: (
+        <div className="grid grid-cols-2 gap-3">
+          <StatBox kicker="Tool"        value={top.tool} />
+          <StatBox kicker="Ring"        value={top.ring} tone="muted" />
+          <StatBox kicker="Grants"      value={formatCount(top.grants)} tone="positive" />
+          <StatBox kicker="Denies"      value={formatCount(top.denies)} tone={top.denies > 0 ? 'destructive' : 'muted'} />
+          <StatBox
+            kicker="Deny rate"
+            value={formatPercentRaw(top.denyRate * 100)}
+            tone={top.denyRate > 0.2 ? 'destructive' : 'default'}
+          />
+          <StatBox
+            kicker="Share of decisions"
+            value={formatPercentRaw((top.total / Math.max(totalDecisions, 1)) * 100)}
+            tone="primary"
+            sub={`${formatCount(top.total)} of ${formatCount(totalDecisions)}`}
+          />
+        </div>
+      ),
+    },
+    {
+      title: 'Why this matters',
+      body: (
+        <p className="text-xs text-muted-foreground">
+          A single tool concentrating decisions usually means your auto-approve baseline is too coarse.
+          Tighten the matching pattern in your rules so the tool's safe paths grant silently and only
+          edge cases ask.
+        </p>
+      ),
+    },
+  ] : [];
+
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker="Top tool by decision volume"
+      title={top ? top.tool : 'No data'}
+      description={top ? `${formatPercentRaw((top.total / Math.max(totalDecisions, 1)) * 100)} of all permission decisions in 30d` : undefined}
+      sections={sections}
+    />
+  );
+}
+
+// ─── Deny-rate drill — show top-denies breakdown without leaving page ─────
+
+function DenyRateDrill({
+  open, onClose, rows, denyRate, denies, grants,
+}: {
+  open: boolean;
+  onClose: () => void;
+  rows: PerToolRow[];
+  denyRate: number;
+  denies: number;
+  grants: number;
+}) {
+  const denied = useMemo(
+    () => rows.filter((r) => r.denies > 0).sort((a, b) => b.denies - a.denies).slice(0, 8),
+    [rows],
+  );
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker="Deny-rate review"
+      title={`Deny rate ${formatPercent(denyRate)}`}
+      description={`${formatCount(denies)} denies vs ${formatCount(grants)} grants in 30d`}
+      sections={[
+        {
+          title: 'Top denied tools',
+          body: denied.length === 0 ? (
+            <p className="text-[11px] italic text-muted-foreground">
+              No denies recorded in this window.
+            </p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {denied.map((r) => (
+                <li key={`${r.tool}-${r.ring}`} className="flex items-center justify-between px-3 py-2 text-xs">
+                  <span className="truncate font-medium">{r.tool}<span className="ml-2 text-[10px] text-muted-foreground">{r.ring}</span></span>
+                  <span className="num text-[10px] text-destructive">
+                    {formatCount(r.denies)} denies · {formatPercentRaw(r.denyRate * 100)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ),
+        },
+        {
+          title: 'Why this matters',
+          body: (
+            <p className="text-xs text-muted-foreground">
+              High deny-rate is healthy when work is exploratory — the harness is doing its job.
+              When the same tool keeps getting denied for the same reason, that's a rule waiting
+              to be widened.
+            </p>
+          ),
+        },
+      ]}
+    />
   );
 }
 
