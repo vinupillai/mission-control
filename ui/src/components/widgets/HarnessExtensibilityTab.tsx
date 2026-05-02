@@ -8,10 +8,13 @@ import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPriorityGapInTier } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useHarnessSkills, useHarnessMcp } from '@/hooks/useApi';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive } from '@/lib/api';
 
@@ -35,6 +38,7 @@ type TierBucket = {
 
 export function HarnessExtensibilityTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: skills, isLoading: loadingSkills } = useHarnessSkills('30d');
   const { data: mcp, isLoading: loadingMcp } = useHarnessMcp('30d');
@@ -47,6 +51,7 @@ export function HarnessExtensibilityTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'extensibility'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
 
   // Build the 4 tier buckets — deployed = real operational items (skills,
   // mcp servers) plus deployed primitives; gap = primitives still un-installed.
@@ -106,6 +111,57 @@ export function HarnessExtensibilityTab() {
 
   const loadingTiers = loadingSkills || loadingMcp || loadingCharter;
 
+  const extensibilityInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+
+    // A — lowest-coverage tier with available gaps
+    const tierCounts = TIER_ORDER.map((t) => ({ tier: t, count: tiers[t].deployed.length }));
+    const lowest = [...tierCounts].sort((a, b) => a.count - b.count)[0];
+    if (lowest && lowest.count <= 1) {
+      const prim = findPriorityGapInTier(allPrimitives, lowest.tier);
+      out.push({
+        observation: `You have ${formatCount(lowest.count)} ${TIER_META[lowest.tier].label.toLowerCase()} tier item${lowest.count === 1 ? '' : 's'} deployed — ${lowest.tier === 'hook' ? 'the cheapest extension tier in your harness' : 'the lightest tier coverage'}.`,
+        recommendation: lowest.tier === 'hook'
+          ? 'Hooks are the cheapest context-tier; install one to compound.'
+          : `Add a ${TIER_META[lowest.tier].label.toLowerCase()} tier primitive to round out your extension surface.`,
+        severity: 'opportunity',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // B — tier dominance
+    if (totalDeployed > 0) {
+      const ranked = [...tierCounts].sort((a, b) => b.count - a.count);
+      const top = ranked[0];
+      const share = top.count / totalDeployed;
+      if (share > 0.6) {
+        out.push({
+          observation: `${TIER_META[top.tier].label} dominates your extension surface (${Math.round(share * 100)}%) — your harness investment is concentrated.`,
+          recommendation: 'Diversify across tiers — different tiers have different context-cost profiles.',
+          severity: 'info',
+          ctaLabel: 'Browse charter',
+          onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        });
+      }
+    }
+
+    // C — unused MCP servers (calls === 0 in 30d)
+    const unusedMcp = (mcp?.servers ?? []).filter((s) => s.calls === 0);
+    if (unusedMcp.length > 0) {
+      out.push({
+        observation: `${formatCount(unusedMcp.length)} MCP server${unusedMcp.length === 1 ? '' : 's'} haven't been called in 30 days.`,
+        recommendation: 'Consider disabling unused MCP servers — they bloat tool schemas in every prompt.',
+        severity: 'opportunity',
+        ctaLabel: 'Review MCP',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'extensibility' } as never }),
+      });
+    }
+    return out;
+  }, [tiers, totalDeployed, mcp, allPrimitives, navigate]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -122,6 +178,9 @@ export function HarnessExtensibilityTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={extensibilityInsights} loading={loadingTiers} />
 
       {/* Primary viz — 4-column tier matrix with deployed / gap counts */}
       <Card>
@@ -297,3 +356,7 @@ function TierCard({
 }
 
 const lc = (s: string) => s.toLowerCase();
+
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
+}
