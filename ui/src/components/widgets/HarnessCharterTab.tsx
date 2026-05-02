@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Card, CardContent } from '@/components/ui/card';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DoctrineMatrix, type Lens } from '@/components/widgets/charter/DoctrineMatrix';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { CellSheet } from '@/components/widgets/charter/CellSheet';
+import { PracticeLayer } from '@/components/widgets/charter/PracticeLayer';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { useHarnessCharter } from '@/hooks/useApi';
@@ -99,12 +99,7 @@ export function HarnessCharterTab() {
         </div>
       ) : null}
 
-      {/* Practice placeholder — Phase 4 */}
-      <Card>
-        <CardContent className="py-3 text-center text-xs text-muted-foreground">
-          Practice · last 90d (Phase 4)
-        </CardContent>
-      </Card>
+      <PracticeLayer />
 
       <CellSheet
         open={!!drill}
