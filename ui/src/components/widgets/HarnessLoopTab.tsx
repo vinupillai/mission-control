@@ -111,7 +111,9 @@ export function HarnessLoopTab() {
     const out: Insight[] = [];
     if (sessions.length === 0) return out;
 
-    // A — premature-wrap rate above 10% threshold
+    // A — premature-wrap rate above 10% threshold. Primary: open the long-loop
+    // drill (lists the offending sessions). Secondary: install the matching
+    // context-anxiety / premature-wrap primitive when one exists.
     if (loopStats.prematureRate > PREMATURE_WRAP_THRESHOLD) {
       const prim =
         findPrimitiveByPattern(allPrimitives, 'premature-wrap')
@@ -121,14 +123,15 @@ export function HarnessLoopTab() {
         observation: `${pct} of sessions ended with 0 tool calls — premature-wrap rate above the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold.`,
         recommendation: 'Install a context-anxiety detector hook to flag patterns that wrap loops early.',
         severity: 'critical',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+        ctaLabel: 'Investigate sessions',
+        onCta: () => setLongLoopDrillOpen(true),
+        secondaryCtaLabel: prim ? truncateLabel(`Install ${prim.title}`) : undefined,
+        onSecondaryCta: prim ? () => setApplyTarget(prim) : undefined,
       });
     }
 
-    // B — p95 trend rising (late half > 1.2× early half)
+    // B — p95 trend rising (late half > 1.2× early half). Primary: open the
+    // long-loop drill which surfaces the most-active tools during long loops.
     if (
       dailyTrend.points.length >= 4
       && dailyTrend.earlyP95Avg > 0
@@ -146,17 +149,21 @@ export function HarnessLoopTab() {
       });
     }
 
-    // C — long loops opportunity (p95 > 30 iterations)
+    // C — long loops opportunity (p95 > 30 iterations). Primary: install the
+    // sprint-contract skill if charter has it; otherwise drill into long-loop
+    // investigation. Never fall back to the catch-all charter page.
     if (loopStats.p95Iters > 30) {
       const prim = findPrimitiveById(allPrimitives, 'sprint-contract-skill');
       out.push({
         observation: `P95 loop length is ${formatCount(loopStats.p95Iters)} — top of fleet's distribution.`,
         recommendation: 'Sessions this long benefit from sprint contracts that break work into smaller chunks.',
         severity: 'opportunity',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Investigate long loops',
         onCta: prim
           ? () => setApplyTarget(prim)
-          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+          : () => setLongLoopDrillOpen(true),
+        secondaryCtaLabel: prim ? 'Investigate long loops' : undefined,
+        onSecondaryCta: prim ? () => setLongLoopDrillOpen(true) : undefined,
       });
     }
     return out;
