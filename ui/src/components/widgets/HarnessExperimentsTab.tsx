@@ -1,136 +1,308 @@
-import { CheckCircle2, Pause, Activity } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { FlaskConical, Activity, Pause, CheckCircle2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Badge } from '@/components/ui/badge';
+import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
-import { useHarnessExperiments } from '@/hooks/useApi';
+import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
+import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
+import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { useHarnessCharter, useHarnessExperiments } from '@/hooks/useApi';
 import { formatCount, formatCost, formatPercent, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { HarnessExperiment } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import type { CharterPrimitive, HarnessExperiment } from '@/lib/api';
 
-/**
- * Experiments tab — each card pairs a horizontal funnel-style variant chart
- * (variant performance, with the winner pulled to the right) with a traffic
- * split donut. Status badge + hypothesis up top.
- *
- * Visual paradigm: funnel-style bars + donut. Distinct from other harness tabs.
- */
+// ─── Bullet chart geometry ──────────────────────────────────────────────────
+//
+// Range band (gray) = expected outcome window — ±RANGE_PCT around the target.
+// Target line       = baseline variant's metric value (the experiment's null
+//                     hypothesis — "no change vs control").
+// Actual bar        = each variant's observed metric, anchored at zero.
+// Colour            = chart-2 if winning relative to direction, chart-5 if
+//                     regressing, chart-1 if neutral / inside range band.
+//
+// TODO: real CI bands when /api/harness/experiments emits per-variant
+// confidence intervals — until then, the band is a synthetic ±20% guard.
+const RANGE_PCT = 0.2;
+
 export function HarnessExperimentsTab() {
-  const { data, isLoading } = useHarnessExperiments();
-  if (isLoading || !data) return <Loading />;
+  const qc = useQueryClient();
+  const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
+  const { data: experimentsData, isLoading: loadingExperiments } = useHarnessExperiments();
+  const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
-  const running = data.experiments.filter((e) => e.status === 'running').length;
-  const paused = data.experiments.filter((e) => e.status === 'paused').length;
-  const done = data.experiments.filter((e) => e.status === 'completed').length;
-  const totalSamples = data.experiments.reduce(
+  // Charter linkage — Experiments is cross-cutting, so we filter primitives
+  // by the presence of a charter Improvement number rather than a single
+  // component slug. These are the primitives backing each Improvement test.
+  const primitives = useMemo(
+    () => (charter?.primitives ?? []).filter((p) => p.charter.improvement != null),
+    [charter],
+  );
+  const hero = primitives.filter((p) => p.tier === 'priority').slice(0, 1);
+
+  const experiments = experimentsData?.experiments ?? [];
+  const running = experiments.filter((e) => e.status === 'running').length;
+  const paused = experiments.filter((e) => e.status === 'paused').length;
+  const done = experiments.filter((e) => e.status === 'completed').length;
+  const totalSamples = experiments.reduce(
     (s, e) => s + e.variants.reduce((vs, v) => vs + v.samples, 0), 0,
   );
 
+  const onApplied = () => {
+    if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
+    setApplyTarget(null);
+    qc.invalidateQueries({ queryKey: ['harness-charter'] });
+    qc.invalidateQueries({ queryKey: ['actions-log'] });
+  };
+  const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between">
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <FlaskConical className="h-5 w-5 text-muted-foreground" />
         <div>
-          <div className="flex items-center">
-            <h2 className="text-base font-semibold">A/B harness</h2>
-            <Badge variant="outline" className="ml-2 text-[10px]">Analytics</Badge>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold">Experiments</h2>
+            <Badge variant="outline" className="text-[10px]">Cross-cutting · Charter improvements</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Active experiments · funnel chart picks the winning variant by metric direction
+            A/B harness experiments · charter Improvement coverage · range / target / actual per variant
           </p>
-        </div>
-        <div className="grid grid-cols-4 gap-3">
-          <StatBox kicker="Running"   value={formatCount(running)} tone="positive" />
-          <StatBox kicker="Paused"    value={formatCount(paused)}  tone="warn" />
-          <StatBox kicker="Completed" value={formatCount(done)}    tone="default" />
-          <StatBox kicker="Samples"   value={formatCount(totalSamples)} tone="default" />
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {data.experiments.map((ex) => (
-          <ExperimentCard key={ex.id} ex={ex} />
-        ))}
+      {/* Per-tab hero — top-1 priority charter Improvement */}
+      {hero.length > 0 ? (
+        <HeroStrip hero={hero} onApply={(p) => setApplyTarget(p)} />
+      ) : (
+        <Card className="bg-muted/20">
+          <CardContent className="px-4 py-6 text-center text-xs italic text-muted-foreground">
+            No priority Improvement gaps right now — every charter Improvement is either deployed or under measurement.
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Primary viz — bullet chart per experiment */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Variant outcomes · bullet view</CardTitle>
+          <CardDescription className="text-xs">
+            Range band = ±20% of baseline · target line = baseline value · bar = observed metric · colour =
+            winning / regressing / inside range
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingExperiments ? (
+            <Skeleton className="h-64 w-full" />
+          ) : experiments.length === 0 ? (
+            <p className="py-8 text-center text-[11px] italic text-muted-foreground">
+              No experiments registered. Define one in <code>experiments.yml</code> to start tracking.
+            </p>
+          ) : (
+            <div className="space-y-5">
+              {experiments.map((ex) => (
+                <ExperimentBullet key={ex.id} ex={ex} />
+              ))}
+            </div>
+          )}
+          <ChartLegend
+            className="mt-4"
+            items={[
+              { kind: 'low',    label: 'expected range (±20% of baseline)' },
+              { kind: 'target', label: 'baseline / target line' },
+              { kind: 'mid',    label: 'winning' },
+              { kind: 'high',   label: 'inside band' },
+              { kind: 'peak',   label: 'regressing' },
+            ]}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Stat strip */}
+      <div className="grid gap-3 md:grid-cols-4">
+        <StatBox kicker="Running"   value={formatCount(running)} tone="positive" sub="active experiments" />
+        <StatBox kicker="Paused"    value={formatCount(paused)}  tone="warn"     sub="awaiting review" />
+        <StatBox kicker="Completed" value={formatCount(done)}    sub="historical archive" />
+        <StatBox kicker="Total samples" value={formatCount(totalSamples)} tone="muted" sub="across all variants" />
+      </div>
+
+      {/* Improvement primitives ranked */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Improvement primitives</CardTitle>
+          <CardDescription className="text-xs">
+            Primitives backing charter Improvements being tested · sorted by leverage
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingCharter ? (
+            <Skeleton className="h-32 w-full" />
+          ) : primitives.length === 0 ? (
+            <p className="text-[11px] italic text-muted-foreground">
+              No primitives carry a charter <code>improvement</code> mapping yet.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {[...primitives]
+                .sort((a, b) => b.leverage - a.leverage)
+                .map((p) => (
+                  <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
+                ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {action && applyTarget ? (
+        <ActionConfirmSheet
+          open={!!applyTarget}
+          onOpenChange={(o) => !o && setApplyTarget(null)}
+          action={action}
+          kind={action.kind}
+          onApplied={onApplied}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ─── Per-experiment bullet block ───────────────────────────────────────────
+
+function ExperimentBullet({ ex }: { ex: HarnessExperiment }) {
+  // Baseline = first variant. The remaining variants are the treatments,
+  // each rendered as a bullet bar relative to baseline.
+  const baseline = ex.variants[0];
+  if (!baseline) return null;
+
+  const target = baseline.metric_value;
+  // Domain spans 0..max(actual, target) padded by RANGE_PCT.
+  const maxActual = Math.max(...ex.variants.map((v) => v.metric_value), target);
+  const domainMax = Math.max(target * (1 + RANGE_PCT * 1.5), maxActual * 1.05, 1e-9);
+  const x = (v: number) => (v / domainMax) * 100;
+
+  const totalSamples = ex.variants.reduce((s, v) => s + v.samples, 0);
+
+  return (
+    <div className="space-y-2 rounded-md border bg-muted/10 p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-sm font-medium">{ex.name}</span>
+            <StatusBadge status={ex.status} />
+          </div>
+          <p className="line-clamp-1 text-[11px] italic text-muted-foreground">{ex.hypothesis}</p>
+        </div>
+        <div className="num shrink-0 text-[10px] text-muted-foreground">
+          started {formatRelativeTime(ex.started_at)} · {formatCount(totalSamples)} samples ·{' '}
+          {ex.metric_label} ({ex.direction === 'min' ? 'lower wins' : 'higher wins'})
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        {ex.variants.map((v, i) => {
+          const isBaseline = i === 0;
+          const delta = v.metric_value - target;
+          const insideBand = Math.abs(delta) <= target * RANGE_PCT;
+          const wins = ex.direction === 'min' ? delta < 0 : delta > 0;
+          const tone =
+            isBaseline   ? 'baseline' :
+            insideBand   ? 'inside'   :
+            wins         ? 'winning'  :
+                           'regressing';
+          return (
+            <BulletRow
+              key={v.name}
+              variantName={v.name}
+              actual={v.metric_value}
+              target={target}
+              rangeLo={target * (1 - RANGE_PCT)}
+              rangeHi={target * (1 + RANGE_PCT)}
+              actualPct={x(v.metric_value)}
+              targetPct={x(target)}
+              rangeLoPct={x(target * (1 - RANGE_PCT))}
+              rangeHiPct={x(target * (1 + RANGE_PCT))}
+              tone={tone}
+              metricLabel={ex.metric_label}
+              metricUnit={ex.metric_unit}
+              traffic={v.traffic}
+              samples={v.samples}
+            />
+          );
+        })}
       </div>
     </div>
   );
 }
 
-// ─── Card ───────────────────────────────────────────────────────────────────
+type BulletTone = 'baseline' | 'inside' | 'winning' | 'regressing';
 
-function ExperimentCard({ ex }: { ex: HarnessExperiment }) {
-  const winner = pickWinner(ex);
-  const total = ex.variants.reduce((s, v) => s + v.samples, 0) || 1;
-
+function BulletRow({
+  variantName, actual, target, rangeLo, rangeHi,
+  actualPct, targetPct, rangeLoPct, rangeHiPct,
+  tone, metricLabel, metricUnit, traffic, samples,
+}: {
+  variantName: string;
+  actual: number; target: number; rangeLo: number; rangeHi: number;
+  actualPct: number; targetPct: number; rangeLoPct: number; rangeHiPct: number;
+  tone: BulletTone;
+  metricLabel: string; metricUnit: HarnessExperiment['metric_unit'];
+  traffic: number; samples: number;
+}) {
+  const barColour =
+    tone === 'baseline'   ? 'bg-muted-foreground/60' :
+    tone === 'winning'    ? 'bg-chart-2'             :
+    tone === 'inside'     ? 'bg-chart-1'             :
+                            'bg-chart-5';
   return (
-    <Card className={cn('overflow-hidden', statusBorder(ex.status))}>
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <CardTitle className="truncate text-sm">{ex.name}</CardTitle>
-              <StatusBadge status={ex.status} />
-            </div>
-            <CardDescription className="text-xs italic">
-              {ex.hypothesis}
-            </CardDescription>
-            <p className="mt-1 text-[10px] text-muted-foreground">
-              started {formatRelativeTime(ex.started_at)} · {formatCount(total)} samples ·{' '}
-              metric: {ex.metric_label} · {ex.direction === 'min' ? 'lower is better' : 'higher is better'}
-            </p>
+    <div className="grid grid-cols-[120px_1fr_120px] items-center gap-2">
+      <span className="truncate font-mono text-[11px]">{variantName}</span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="relative h-5 w-full overflow-hidden rounded-sm bg-muted/20 ring-1 ring-border/60">
+            {/* Range band */}
+            <span
+              aria-hidden
+              className="absolute inset-y-0 bg-chart-2/10"
+              style={{
+                left: `${rangeLoPct}%`,
+                width: `${Math.max(0, rangeHiPct - rangeLoPct)}%`,
+              }}
+            />
+            {/* Actual bar */}
+            <span
+              aria-hidden
+              className={cn('absolute inset-y-1 rounded-sm transition-[width]', barColour)}
+              style={{ left: 0, width: `${actualPct}%` }}
+            />
+            {/* Target tick */}
+            <span
+              aria-hidden
+              className="absolute inset-y-0 w-0.5 bg-chart-1"
+              style={{ left: `${targetPct}%` }}
+            />
           </div>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <FunnelChart ex={ex} winnerName={winner?.name} />
-        <TrafficBar ex={ex} total={total} />
-      </CardContent>
-    </Card>
-  );
-}
-
-// ─── Traffic split — 2-segment horizontal bar ───────────────────────────────
-//
-// At 50/50 a donut is illegible at this size. A stacked bar reads cleanly
-// at any split and gives the eye a width that maps to share directly.
-
-function TrafficBar({ ex, total }: { ex: HarnessExperiment; total: number }) {
-  return (
-    <div className="space-y-1">
-      <div className="flex items-baseline justify-between text-[10px] uppercase tracking-wider text-muted-foreground">
-        <span>traffic split</span>
-        <span className="num normal-case">{formatCount(total)} samples</span>
-      </div>
-      <div className="flex h-3 w-full overflow-hidden rounded-md ring-1 ring-border/60">
-        {ex.variants.map((v, i) => {
-          const colour = VARIANT_COLOURS[i % VARIANT_COLOURS.length];
-          return (
-            <Tooltip key={v.name}>
-              <TooltipTrigger asChild>
-                <span
-                  className={cn('h-full transition-opacity hover:opacity-80', colour.bg)}
-                  style={{ width: `${v.traffic * 100}%` }}
-                  aria-label={`${v.name} ${formatPercent(v.traffic)} traffic`}
-                />
-              </TooltipTrigger>
-              <TooltipContent side="top" className="space-y-0.5 text-[11px]">
-                <div className="font-medium">{v.name}</div>
-                <div className="num text-muted-foreground">
-                  {formatPercent(v.traffic)} traffic · {formatCount(v.samples)} samples
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
-      <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
-        {ex.variants.map((v, i) => (
-          <span key={v.name} className="inline-flex items-center gap-1.5">
-            <span aria-hidden className={cn('h-2 w-3 rounded-sm', VARIANT_COLOURS[i % VARIANT_COLOURS.length].bg)} />
-            <span className="num">{v.name} · {formatPercent(v.traffic)}</span>
-          </span>
-        ))}
-      </div>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="space-y-0.5 text-[11px]">
+          <div className="font-medium">{variantName}</div>
+          <div className="num text-muted-foreground">
+            {metricLabel}: {formatMetric(actual, metricUnit)} ·{' '}
+            target {formatMetric(target, metricUnit)} ·{' '}
+            band [{formatMetric(rangeLo, metricUnit)}, {formatMetric(rangeHi, metricUnit)}]
+          </div>
+          <div className="num text-muted-foreground">
+            {formatPercent(traffic)} traffic · {formatCount(samples)} samples
+          </div>
+        </TooltipContent>
+      </Tooltip>
+      <span className="num text-right text-[11px] tabular-nums">
+        {formatMetric(actual, metricUnit)}
+      </span>
     </div>
   );
 }
@@ -157,129 +329,8 @@ function StatusBadge({ status }: { status: HarnessExperiment['status'] }) {
   );
 }
 
-function statusBorder(s: HarnessExperiment['status']): string {
-  if (s === 'running')  return 'border-chart-2/40';
-  if (s === 'paused')   return 'border-chart-1/40';
-  return 'border-border';
-}
-
-// ─── Funnel chart ───────────────────────────────────────────────────────────
-//
-// Variants are stacked rows with a horizontal funnel: each row narrows from
-// the maximum metric value down to its own value, anchored to the right
-// (the "winning" edge). The winning variant is filled solid; losers are
-// rendered as a tapered hollow gradient. Mouse-over shows the precise metric.
-
-const VARIANT_COLOURS = [
-  { text: 'text-chart-1', bg: 'bg-chart-1', soft: 'bg-chart-1/20' },
-  { text: 'text-chart-2', bg: 'bg-chart-2', soft: 'bg-chart-2/20' },
-  { text: 'text-chart-4', bg: 'bg-chart-4', soft: 'bg-chart-4/20' },
-] as const;
-
-function FunnelChart({
-  ex, winnerName,
-}: {
-  ex: HarnessExperiment;
-  winnerName: string | undefined;
-}) {
-  const values = ex.variants.map((v) => v.metric_value);
-  const max = Math.max(...values, 1e-9);
-  const min = Math.min(...values, 0);
-  // Funnel scaling — keep the worst variant from collapsing to a sliver.
-  // Floor each row at 22% of the max so labels stay legible.
-  const FLOOR = 0.22;
-  const scale = (v: number) => {
-    if (max === min) return 1;
-    return FLOOR + (1 - FLOOR) * ((v - min) / (max - min));
-  };
-
-  return (
-    <div className="space-y-2">
-      {ex.variants.map((v, i) => {
-        const isWinner = v.name === winnerName;
-        const widthPct = scale(v.metric_value) * 100;
-        const colour = VARIANT_COLOURS[i % VARIANT_COLOURS.length];
-
-        return (
-          <Tooltip key={v.name}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className="group relative block w-full cursor-default rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/40"
-                aria-label={`${v.name} ${formatMetric(v.metric_value, ex.metric_unit)}`}
-              >
-                <div className="flex items-center justify-end overflow-hidden rounded-md bg-muted/15 ring-1 ring-border/60">
-                  <div
-                    className={cn(
-                      'flex h-9 items-center gap-2 px-3 transition-[width]',
-                      isWinner ? colour.bg : colour.soft,
-                    )}
-                    style={{
-                      width: `${widthPct}%`,
-                      // Funnel taper — clip the left edge so the row narrows like a funnel
-                      clipPath: 'polygon(8% 0, 100% 0, 100% 100%, 0 100%)',
-                    }}
-                  >
-                    <span className={cn(
-                      'shrink-0 text-[11px] font-mono',
-                      isWinner ? 'text-primary-foreground' : 'text-foreground',
-                    )}>
-                      {v.name}
-                    </span>
-                    <span className="ml-auto num text-[11px] font-semibold tabular-nums">
-                      {formatMetric(v.metric_value, ex.metric_unit)}
-                    </span>
-                  </div>
-                </div>
-                {isWinner && (
-                  <span className="absolute -right-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-full border border-chart-2/50 bg-background px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-chart-2 shadow-sm">
-                    winner
-                  </span>
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="left" className="space-y-0.5 text-[11px]">
-              <div className="font-medium">{v.name}{isWinner ? ' · winner' : ''}</div>
-              <div className="num text-muted-foreground">
-                {formatPercent(v.traffic)} traffic · {formatCount(v.samples)} samples
-              </div>
-              <div className="num">{ex.metric_label}: {formatMetric(v.metric_value, ex.metric_unit)}</div>
-            </TooltipContent>
-          </Tooltip>
-        );
-      })}
-    </div>
-  );
-}
-
-// Metric direction — read from the API's explicit `direction` field. The UI
-// never infers winner direction from labels; the backend is the source of
-// truth for whether lower or higher metric values win.
-function pickWinner(ex: HarnessExperiment) {
-  if (ex.variants.length === 0) return null;
-  const minimise = ex.direction === 'min';
-  const sorted = [...ex.variants].sort((a, b) =>
-    minimise ? a.metric_value - b.metric_value : b.metric_value - a.metric_value,
-  );
-  return sorted[0];
-}
-
 function formatMetric(v: number, unit: HarnessExperiment['metric_unit']): string {
   if (unit === 'pct') return formatPercent(v);
   if (unit === 'usd') return formatCost(v);
-  // count / scalar — 2 decimals if non-integer, raw locale otherwise
-  return Number.isInteger(v) ? formatCount(v) : v.toFixed(2);
-}
-
-function Loading() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-12 w-full" />
-      <div className="grid gap-4 lg:grid-cols-2">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-64 rounded-lg" />
-        ))}
-      </div>
-    </div>
-  );
+  return formatCount(Math.round(v));
 }
