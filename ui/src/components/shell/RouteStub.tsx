@@ -49,6 +49,7 @@ const HarnessExperimentsTab  = lazy(() => import('@/components/widgets/HarnessEx
 // HarnessCohortsTab is now mounted under /library?tab=cohorts (Dispatch 5).
 const HarnessCohortsTab      = lazy(() => import('@/components/widgets/HarnessCohortsTab').then((m) => ({ default: m.HarnessCohortsTab })));
 const HarnessPermissionsTab  = lazy(() => import('@/components/widgets/HarnessPermissionsTab').then((m) => ({ default: m.HarnessPermissionsTab })));
+const HarnessOverviewTab     = lazy(() => import('@/components/widgets/HarnessOverviewTab').then((m) => ({ default: m.HarnessOverviewTab })));
 const HarnessCharterTab      = lazy(() => import('@/components/widgets/HarnessCharterTab').then((m) => ({ default: m.HarnessCharterTab })));
 const HarnessLoopTab          = lazy(() => import('@/components/widgets/HarnessLoopTab').then((m) => ({ default: m.HarnessLoopTab })));
 const HarnessToolsTab         = lazy(() => import('@/components/widgets/HarnessToolsTab').then((m) => ({ default: m.HarnessToolsTab })));
@@ -466,6 +467,7 @@ function renderTabBody(
     hubKey === 'live'    && tabValue === 'now'          ? <LiveNowTab /> :
     hubKey === 'live'    && tabValue === 'signals'      ? <LiveSignalsTab /> :
     hubKey === 'live'    && tabValue === 'decisions'    ? <LiveDecisionsTab /> :
+    hubKey === 'harness' && tabValue === 'overview'      ? <HarnessOverviewTab /> :
     hubKey === 'harness' && tabValue === 'charter'       ? <HarnessCharterTab /> :
     hubKey === 'harness' && tabValue === 'loop'          ? <HarnessLoopTab /> :
     hubKey === 'harness' && tabValue === 'tools'         ? <HarnessToolsTab /> :

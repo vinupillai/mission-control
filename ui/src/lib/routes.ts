@@ -76,6 +76,7 @@ export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, { va
     { value: 'patterns',     label: 'Learned',      blurb: 'Auto-extracted candidates with sparklines' },
   ],
   harness: [
+    { value: 'overview',      label: 'Overview',      blurb: 'Mission Control · vitals + anomalies + narrative + cost + reliability' },
     { value: 'charter',       label: 'Charter',       blurb: 'Doctrine matrix — 7 components × control / extension lens' },
     { value: 'loop',          label: 'Loop',          blurb: 'Component 1 · agent loop iteration health' },
     { value: 'tools',         label: 'Tools',         blurb: 'Component 2 · tool execution surface + invariants' },
