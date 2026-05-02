@@ -1,7 +1,6 @@
 import { Sparkles, Flame, Trophy, Zap } from 'lucide-react';
 import { useCacheInsights } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Sparkline } from '@/components/charts/Sparkline';
@@ -10,6 +9,7 @@ import { Gauge } from '@/components/charts/Gauge';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { StatBox } from './StatBox';
 import { RankList, type RankItem } from './RankList';
+import { LoadingState } from './charter/loading-states';
 import {
   formatCost, formatTokens, formatPercent, formatPercentRaw,
 } from '@/lib/format';
@@ -51,13 +51,24 @@ export function ContextCacheTab() {
   const [{ value: range }, setRange] = usePreference('range.context');
   const { data, isLoading } = useCacheInsights(range);
 
-  if (isLoading || !data) return <Loading />;
-  const s = withDefaults(data.summary);
-
+  // Header renders before data so the range selector and the surface title
+  // never blink off-screen during a refetch.
   return (
     <div className="space-y-6">
       <Header range={range} onRange={(v) => setRange({ value: v })} />
+      {isLoading || !data ? (
+        <LoadingState label="Computing cache counterfactual…" height="h-44" />
+      ) : (
+        <CacheBody data={data} />
+      )}
+    </div>
+  );
+}
 
+function CacheBody({ data }: { data: CacheInsights }) {
+  const s = withDefaults(data.summary);
+  return (
+    <>
       <Hero summary={s} />
 
       <CalloutRow summary={s} />
@@ -73,7 +84,7 @@ export function ContextCacheTab() {
       </div>
 
       <Recommendations summary={s} byProject={data.by_project} byModel={data.by_model} />
-    </div>
+    </>
   );
 }
 
@@ -490,21 +501,3 @@ function badgeClass(t: 'good' | 'warn' | 'note'): string {
   return 'border-border text-muted-foreground';
 }
 
-function Loading() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-9 w-1/2" />
-      <Skeleton className="h-32" />
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20" />)}
-      </div>
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Skeleton className="h-64" />
-        <Skeleton className="h-64 lg:col-span-2" />
-      </div>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Skeleton className="h-72" /><Skeleton className="h-72" />
-      </div>
-    </div>
-  );
-}

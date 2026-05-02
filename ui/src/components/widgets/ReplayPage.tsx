@@ -15,6 +15,7 @@ import {
   formatDuration, formatRelativeTime, shortCwd,
 } from '@/lib/format';
 import type { ReplayEvent, ReplayEventKind, SessionReplay } from '@/lib/api';
+import { ReturnBanner } from './charter/ReturnBanner';
 
 // Per-kind colour + icon. Colours come from chart-N tokens to keep theming consistent.
 const KIND_META: Record<ReplayEventKind, { label: string; colorClass: string; bg: string; icon: typeof User }> = {
@@ -74,12 +75,13 @@ export function ReplayPage({ id }: { id: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [data]);
 
-  if (isLoading || !data) return <Loading />;
+  if (isLoading || !data) return <Loading onBack={() => navigate({ to: `/session/${id}` })} />;
 
   const evt = data.events[selectedIdx];
 
   return (
     <div className="w-full min-w-0 space-y-6">
+      <ReturnBanner />
       <Header
         data={data}
         onBack={() => navigate({ to: `/session/${id}` })}
@@ -559,10 +561,21 @@ function EventDetail({ evt, index, total }: { evt: ReplayEvent; index: number; t
 
 // ─── Loading ───────────────────────────────────────────────────────────────
 
-function Loading() {
+function Loading({ onBack }: { onBack: () => void }) {
+  // Replay is reached via Session detail — render the back affordance and
+  // return banner up-front so the surface chrome is never blank.
   return (
     <div className="space-y-6">
-      <Skeleton className="h-12 w-1/2" />
+      <ReturnBanner />
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        back to session detail
+      </button>
+      <Skeleton className="h-9 w-64" />
       <Skeleton className="h-44" />
       <Skeleton className="h-32" />
       <Skeleton className="h-48" />

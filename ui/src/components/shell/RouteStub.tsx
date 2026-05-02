@@ -560,6 +560,7 @@ function DrillInShape({
   };
   return (
     <div className="space-y-6">
+      <ReturnBanner />
       <Button
         variant="ghost"
         size="sm"

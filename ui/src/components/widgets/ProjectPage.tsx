@@ -13,6 +13,7 @@ import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { Gauge } from '@/components/charts/Gauge';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from './StatBox';
+import { ReturnBanner } from './charter/ReturnBanner';
 import { cn } from '@/lib/utils';
 import {
   formatCost, formatTokens, formatPercent, formatPercentRaw,
@@ -39,6 +40,7 @@ export function ProjectPage({ slug }: { slug: string }) {
     if (error) {
       return (
         <div className="space-y-4">
+          <ReturnBanner />
           <button
             type="button"
             onClick={() => navigate({ to: '/' })}
@@ -55,11 +57,12 @@ export function ProjectPage({ slug }: { slug: string }) {
         </div>
       );
     }
-    return <Loading />;
+    return <Loading onBack={() => navigate({ to: '/' })} slug={slug} />;
   }
 
   return (
     <div className="space-y-6">
+      <ReturnBanner />
       <Header data={data} onBack={() => navigate({ to: '/' })} />
       <RangeStrip data={data} range={range} onRange={(v) => setRange({ value: v })} />
 
@@ -606,10 +609,25 @@ function SessionsCard({
   );
 }
 
-function Loading() {
+function Loading({ onBack, slug }: { onBack: () => void; slug: string }) {
+  // Render the chrome (return banner + back button + slug header) immediately
+  // so the page reads as filling in, not stalled. Only the data-bound widgets
+  // sit behind a placeholder.
   return (
     <div className="space-y-6">
-      <Skeleton className="h-12 w-1/2" />
+      <ReturnBanner />
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        back to Today
+      </button>
+      <div className="space-y-1">
+        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Project</p>
+        <h1 className="font-mono text-2xl font-semibold tracking-tight">{slug}</h1>
+      </div>
       <Skeleton className="h-28" />
       <Skeleton className="h-44" />
       <div className="grid gap-6 lg:grid-cols-2">

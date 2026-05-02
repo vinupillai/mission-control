@@ -177,6 +177,7 @@ function buildSignals(a: BuildArgs): Signal[] {
         icon: TrendingUp,
         text: `Today's spend is ${formatPercentRaw(pct)} of your weekday average — heavier than usual`,
         detail: `${formatCost(a.today.cost_usd)} so far · weekday avg ${formatCost(a.baseline.weekday_avg_cost)}`,
+        cta: { label: 'Open cost detail', to: '/cost-detail' },
       });
     } else if (pct <= 50 && a.today.sessions > 0) {
       out.push({
@@ -225,6 +226,11 @@ function buildSignals(a: BuildArgs): Signal[] {
         ? `All ${a.today.errors} tool errors today are from ${errorTool.tool_name}`
         : `${a.today.errors} tool errors today across ${a.tools.filter((t) => t.errors > 0).length} tool${a.tools.filter((t) => t.errors > 0).length === 1 ? '' : 's'}`,
       detail: errorTool ? `Investigate this tool's failure mode first` : undefined,
+      // Drill to the specific tool when one carries every error today;
+      // otherwise route to the multi-tool view.
+      cta: errorTool
+        ? { label: 'Open tool detail', to: `/tool-detail/${encodeURIComponent(errorTool.tool_name)}` }
+        : { label: 'View tool errors', to: '/harness?tab=tools' },
     });
   }
 

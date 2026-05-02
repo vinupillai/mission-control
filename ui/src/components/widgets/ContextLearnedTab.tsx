@@ -3,12 +3,12 @@ import { useNavigate } from '@tanstack/react-router';
 import { ArrowRight, Lightbulb, Clock, AlertTriangle, ChevronRight, Workflow } from 'lucide-react';
 import { useContextPatterns } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sparkline } from '@/components/charts/Sparkline';
+import { LoadingState } from './charter/loading-states';
 import { cn } from '@/lib/utils';
 import {
   formatCount, formatPercent, formatPercentRaw, formatRelativeTime, formatCountUnit,
@@ -44,27 +44,37 @@ export function ContextLearnedTab() {
   const [filter, setFilter] = useState<LearnedPatternKind | 'all'>('all');
   const { data, isLoading } = useContextPatterns(range);
 
-  if (isLoading || !data) return <Loading />;
-
-  const filtered = filter === 'all' ? data.patterns : data.patterns.filter((p) => p.kind === filter);
+  // Header + range tabs render immediately even before data resolves; the
+  // filter / hero / cards swap to a LoadingState placeholder so the page
+  // chrome doesn't blink. Top-level early-return removed so the user can
+  // change range while a request is in flight.
+  const filtered = !data
+    ? []
+    : (filter === 'all' ? data.patterns : data.patterns.filter((p) => p.kind === filter));
   const counts: Record<LearnedPatternKind | 'all', number> = {
-    'all':        data.patterns.length,
-    'sequence':   data.patterns.filter((p) => p.kind === 'sequence').length,
-    'timeofday':  data.patterns.filter((p) => p.kind === 'timeofday').length,
-    'error-corr': data.patterns.filter((p) => p.kind === 'error-corr').length,
+    'all':        data?.patterns.length ?? 0,
+    'sequence':   data?.patterns.filter((p) => p.kind === 'sequence').length ?? 0,
+    'timeofday':  data?.patterns.filter((p) => p.kind === 'timeofday').length ?? 0,
+    'error-corr': data?.patterns.filter((p) => p.kind === 'error-corr').length ?? 0,
   };
 
   return (
     <div className="space-y-6">
       <Header range={range} onRange={(v) => setRange({ value: v })} />
-      <Hero data={data} />
-      <FilterBar filter={filter} onFilter={setFilter} counts={counts} />
-      {filtered.length === 0 ? (
-        <EmptyState filter={filter} />
+      {isLoading || !data ? (
+        <LoadingState label="Extracting learned patterns…" height="h-44" />
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((p) => <PatternCard key={p.id} pattern={p} />)}
-        </div>
+        <>
+          <Hero data={data} />
+          <FilterBar filter={filter} onFilter={setFilter} counts={counts} />
+          {filtered.length === 0 ? (
+            <EmptyState filter={filter} />
+          ) : (
+            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+              {filtered.map((p) => <PatternCard key={p.id} pattern={p} />)}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -477,20 +487,6 @@ function EmptyState({ filter }: { filter: LearnedPatternKind | 'all' }) {
         <p>No {label} detected in this range yet.</p>
       </CardContent>
     </Card>
-  );
-}
-
-function Loading() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-32 w-full" />
-      <Skeleton className="h-8 w-72" />
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-56 w-full" />
-        ))}
-      </div>
-    </div>
   );
 }
 

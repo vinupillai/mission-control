@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { TrendingDown, TrendingUp, AlertTriangle, Sparkles } from 'lucide-react';
 import { useContextDegradation } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend, type LegendItem } from '@/components/charts/ChartLegend';
 import { StatBox } from './StatBox';
+import { LoadingState } from './charter/loading-states';
 import { cn } from '@/lib/utils';
 import {
   formatPercent, formatPercentRaw, formatDuration, formatCount,
@@ -32,17 +32,23 @@ export function ContextDegradationTab() {
   const [{ value: range }, setRange] = usePreference('range.context');
   const { data, isLoading } = useContextDegradation(range);
 
-  if (isLoading || !data) return <Loading />;
-
+  // Progressive render — header + range selector are visible while the heavy
+  // bin-aggregate query resolves so the user can change scope mid-flight.
   return (
     <div className="space-y-6">
       <Header range={range} onRange={(v) => setRange({ value: v })} />
-      <Hero data={data} />
-      <CurveCard data={data} />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <BinTable data={data} />
-        <Recommendations data={data} />
-      </div>
+      {isLoading || !data ? (
+        <LoadingState label="Binning input fills · computing degradation curve…" height="h-44" />
+      ) : (
+        <>
+          <Hero data={data} />
+          <CurveCard data={data} />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <BinTable data={data} />
+            <Recommendations data={data} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -478,15 +484,3 @@ function pathFor(points: { x: number; y: number }[]): string {
   return path;
 }
 
-function Loading() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-32 w-full" />
-      <Skeleton className="h-72 w-full" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Skeleton className="h-48 w-full" />
-        <Skeleton className="h-48 w-full" />
-      </div>
-    </div>
-  );
-}

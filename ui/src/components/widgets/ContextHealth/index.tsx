@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useContextHealth } from '@/hooks/useApi';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Range } from '@/lib/api';
 import { LeakHero } from './LeakHero';
@@ -10,6 +9,7 @@ import { ProjectGradesCard } from './ProjectGradesCard';
 import { SessionBubblePlot } from './SessionBubblePlot';
 import { ResetEventTimeline } from './ResetEventTimeline';
 import { Recommendations } from './Recommendations';
+import { LoadingState } from '../charter/loading-states';
 
 const RANGES: { value: Range; label: string }[] = [
   { value: '7d',  label: '7 days' },
@@ -20,20 +20,26 @@ export function ContextHealthTab() {
   const [range, setRange] = useState<Range>('7d');
   const { data, isLoading } = useContextHealth(range);
 
-  if (isLoading || !data) return <Loading />;
-
+  // Render the header strip immediately so the range tabs stay clickable
+  // through reload — only the data-bound widgets swap to a placeholder.
   return (
     <div className="space-y-6">
       <Header range={range} onRange={setRange} />
-      <LeakHero data={data} />
-      <CompositionStream data={data} />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <AmortizationCard data={data} />
-        <ProjectGradesCard data={data} />
-      </div>
-      <SessionBubblePlot data={data} />
-      <ResetEventTimeline data={data} />
-      <Recommendations data={data} />
+      {isLoading || !data ? (
+        <LoadingState label="Aggregating context-health windows…" height="h-44" />
+      ) : (
+        <>
+          <LeakHero data={data} />
+          <CompositionStream data={data} />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <AmortizationCard data={data} />
+            <ProjectGradesCard data={data} />
+          </div>
+          <SessionBubblePlot data={data} />
+          <ResetEventTimeline data={data} />
+          <Recommendations data={data} />
+        </>
+      )}
     </div>
   );
 }
@@ -60,14 +66,3 @@ function Header({ range, onRange }: { range: Range; onRange: (r: Range) => void 
   );
 }
 
-function Loading() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-9 w-1/2" />
-      <Skeleton className="h-44" />
-      <Skeleton className="h-64" />
-      <Skeleton className="h-80" />
-      <Skeleton className="h-44" />
-    </div>
-  );
-}
