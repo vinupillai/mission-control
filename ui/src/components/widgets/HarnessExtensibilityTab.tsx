@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Puzzle } from 'lucide-react';
+import { ChevronDown, ChevronRight, Puzzle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -14,112 +13,88 @@ import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import {
-  hierarchy as d3hierarchy,
-  cluster as d3cluster,
-  type HierarchyPointNode,
-} from 'd3-hierarchy';
 import type { CharterPrimitive } from '@/lib/api';
 
-const VIEW = 520;
-const RADIUS = VIEW / 2 - 80;
-
 type ExtTier = 'hook' | 'skill' | 'plugin' | 'mcp';
-type ExtNode = {
-  name: string;
-  kind: 'root' | 'tier' | 'leaf';
-  tier?: ExtTier;
-  deployed?: boolean;
-  children?: ExtNode[];
-};
 
+// Each tier's extension cost — context-budget DNA. Hooks live in settings, no
+// runtime cost; MCP servers run their own process and pay it on every call.
+const TIER_META: Record<ExtTier, { label: string; cost: string }> = {
+  hook:   { label: 'Hook',   cost: 'cost-tier 1' },
+  skill:  { label: 'Skill',  cost: 'cost-tier 2' },
+  plugin: { label: 'Plugin', cost: 'cost-tier 3' },
+  mcp:    { label: 'MCP',    cost: 'cost-tier 4' },
+};
 const TIER_ORDER: ExtTier[] = ['hook', 'skill', 'plugin', 'mcp'];
-const TIER_LABEL: Record<ExtTier, string> = {
-  hook:   'Hook',
-  skill:  'Skill',
-  plugin: 'Plugin',
-  mcp:    'MCP',
+
+type TierBucket = {
+  tier: ExtTier;
+  deployed: string[];
+  gap: string[];
 };
 
 export function HarnessExtensibilityTab() {
   const qc = useQueryClient();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
-  const { data: skills } = useHarnessSkills('30d');
-  const { data: mcp } = useHarnessMcp('30d');
+  const { data: skills, isLoading: loadingSkills } = useHarnessSkills('30d');
+  const { data: mcp, isLoading: loadingMcp } = useHarnessMcp('30d');
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
+  const [expanded, setExpanded] = useState<Record<ExtTier, boolean>>({
+    hook: false, skill: false, plugin: false, mcp: false,
+  });
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'extensibility'),
     [charter],
   );
 
-  // Hand-build the hierarchy. Tier branches always render even when empty so
-  // the visual surface communicates absence at a glance — an empty branch
-  // gets a single muted leaf labelled "— empty —".
-  const treeRoot = useMemo<ExtNode>(() => {
-    const tiers: Record<ExtTier, ExtNode> = {
-      hook:   { name: TIER_LABEL.hook,   kind: 'tier', tier: 'hook',   children: [] },
-      skill:  { name: TIER_LABEL.skill,  kind: 'tier', tier: 'skill',  children: [] },
-      plugin: { name: TIER_LABEL.plugin, kind: 'tier', tier: 'plugin', children: [] },
-      mcp:    { name: TIER_LABEL.mcp,    kind: 'tier', tier: 'mcp',    children: [] },
+  // Build the 4 tier buckets — deployed = real operational items (skills,
+  // mcp servers) plus deployed primitives; gap = primitives still un-installed.
+  const tiers: Record<ExtTier, TierBucket> = useMemo(() => {
+    const buckets: Record<ExtTier, TierBucket> = {
+      hook:   { tier: 'hook',   deployed: [], gap: [] },
+      skill:  { tier: 'skill',  deployed: [], gap: [] },
+      plugin: { tier: 'plugin', deployed: [], gap: [] },
+      mcp:    { tier: 'mcp',    deployed: [], gap: [] },
     };
-
-    // Charter primitives → tier leaves keyed by extension_tier. Drop tiers
-    // we don't render here (agent / claude-md / command live in other tabs).
     for (const p of primitives) {
       const t = p.extension_tier;
-      if (t === 'hook' || t === 'skill' || t === 'plugin' || t === 'mcp') {
-        tiers[t].children!.push({
-          name: p.title,
-          kind: 'leaf',
-          tier: t,
-          deployed: p.deployed,
-        });
+      if (t !== 'hook' && t !== 'skill' && t !== 'plugin' && t !== 'mcp') continue;
+      if (p.deployed) buckets[t].deployed.push(p.title);
+      else            buckets[t].gap.push(p.title);
+    }
+    // Operational data — deployed skills come from /api/harness/skills and
+    // MCP servers from /api/harness/mcp. Deduplicate against primitive titles.
+    const skillSet = new Set(buckets.skill.deployed.map(lc));
+    for (const s of skills?.items ?? []) {
+      if (!skillSet.has(lc(s.label))) {
+        buckets.skill.deployed.push(s.label);
+        skillSet.add(lc(s.label));
       }
     }
-
-    // Skills surface — operational data from /api/harness/skills.
-    for (const s of (skills?.items ?? []).slice(0, 12)) {
-      tiers.skill.children!.push({
-        name: s.label,
-        kind: 'leaf',
-        tier: 'skill',
-        deployed: true,
-      });
+    const mcpSet = new Set(buckets.mcp.deployed.map(lc));
+    for (const m of mcp?.servers ?? []) {
+      if (!mcpSet.has(lc(m.server))) {
+        buckets.mcp.deployed.push(m.server);
+        mcpSet.add(lc(m.server));
+      }
     }
-    // MCP servers — operational data from /api/harness/mcp.
-    for (const server of (mcp?.servers ?? []).slice(0, 8)) {
-      tiers.mcp.children!.push({
-        name: server.server,
-        kind: 'leaf',
-        tier: 'mcp',
-        deployed: true,
-      });
-    }
-
-    return {
-      name: 'Extensibility',
-      kind: 'root',
-      children: TIER_ORDER.map((t) => {
-        const branch = tiers[t];
-        if (branch.children!.length === 0) {
-          return {
-            ...branch,
-            children: [{ name: '— empty —', kind: 'leaf' as const, tier: t, deployed: false }],
-          };
-        }
-        return branch;
-      }),
-    };
+    return buckets;
   }, [primitives, skills, mcp]);
 
-  // d3 cluster() lays nodes out on equal-radius rings — perfect for a
-  // dendrogram. We compute angles + radii here and render with React.
-  const radialNodes = useMemo(() => {
-    const root = d3hierarchy<ExtNode>(treeRoot);
-    d3cluster<ExtNode>().size([2 * Math.PI, RADIUS])(root);
-    return root.descendants() as HierarchyPointNode<ExtNode>[];
-  }, [treeRoot]);
+  const totalDeployed = TIER_ORDER.reduce((s, t) => s + tiers[t].deployed.length, 0);
+  const totalGap = TIER_ORDER.reduce((s, t) => s + tiers[t].gap.length, 0);
+
+  // Takeaway picks the dominant tier by deployed count. Quantified.
+  const takeawayLine = useMemo(() => {
+    if (totalDeployed === 0) {
+      return 'No extensions deployed yet — every tier is a greenfield investment.';
+    }
+    const ranked = [...TIER_ORDER].sort((a, b) => tiers[b].deployed.length - tiers[a].deployed.length);
+    const top = ranked[0];
+    const topCount = tiers[top].deployed.length;
+    return `${TIER_META[top].label} dominates your extension surface with ${formatCount(topCount)} deployed item${topCount === 1 ? '' : 's'} — your harness investment is concentrated there.`;
+  }, [tiers, totalDeployed]);
 
   const onApplied = () => {
     if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
@@ -129,10 +104,7 @@ export function HarnessExtensibilityTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
-  // Stats
-  const skillCount = skills?.items?.length ?? 0;
-  const mcpCount = mcp?.servers?.length ?? 0;
-  const totalLeaves = radialNodes.filter((n) => !n.children).length;
+  const loadingTiers = loadingSkills || loadingMcp || loadingCharter;
 
   return (
     <div className="space-y-6">
@@ -151,149 +123,57 @@ export function HarnessExtensibilityTab() {
         </div>
       </div>
 
-      {/* Primary viz — radial dendrogram */}
+      {/* Primary viz — 4-column tier matrix with deployed / gap counts */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Extension surface · radial</CardTitle>
+          <CardTitle className="text-sm">Extension-tier breakdown</CardTitle>
           <CardDescription className="text-xs">
-            Root = Extensibility · ring 1 = tiers (hook → mcp, ascending context cost) · ring 2 = deployed items
-            and gap primitives.
+            Hook / skill / plugin / MCP — deployed items vs. mapped gaps. Click a card to reveal full lists.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex items-center justify-center">
-            <svg
-              viewBox={`-${VIEW / 2} -${VIEW / 2} ${VIEW} ${VIEW}`}
-              className="w-full max-w-[520px]"
-              role="img"
-              aria-label="Extensibility radial dendrogram"
-            >
-              {/* Edges first so nodes render on top. */}
-              {radialNodes
-                .filter((n) => n.parent)
-                .map((n, i) => {
-                  const parent = n.parent!;
-                  const x1 = Math.cos(parent.x - Math.PI / 2) * parent.y;
-                  const y1 = Math.sin(parent.x - Math.PI / 2) * parent.y;
-                  const x2 = Math.cos(n.x - Math.PI / 2) * n.y;
-                  const y2 = Math.sin(n.x - Math.PI / 2) * n.y;
-                  return (
-                    <line
-                      key={`e-${i}`}
-                      x1={x1}
-                      y1={y1}
-                      x2={x2}
-                      y2={y2}
-                      className="stroke-border"
-                      strokeWidth={1}
-                    />
-                  );
-                })}
-
-              {/* Nodes + labels. */}
-              {radialNodes.map((n, i) => {
-                const x = Math.cos(n.x - Math.PI / 2) * n.y;
-                const y = Math.sin(n.x - Math.PI / 2) * n.y;
-                const isLeaf = !n.children;
-                const isRoot = n.depth === 0;
-                const r = isRoot ? 8 : isLeaf ? 4 : 6;
-                const colorClass = isRoot
-                  ? 'fill-foreground'
-                  : !isLeaf
-                  ? 'fill-chart-1/70'
-                  : n.data.deployed
-                  ? 'fill-chart-2'
-                  : 'fill-muted-foreground/40';
-
-                // Radial label — tier branches sit inside the ring; leaves
-                // hang off the outer edge with rotation so long names fit.
-                const labelOffset = isLeaf ? 10 : 6;
-                const lx = Math.cos(n.x - Math.PI / 2) * (n.y + labelOffset);
-                const ly = Math.sin(n.x - Math.PI / 2) * (n.y + labelOffset);
-                const rotateDeg = (n.x * 180) / Math.PI - 90;
-                const flipped = rotateDeg > 90;
-                const labelAngle = flipped ? rotateDeg + 180 : rotateDeg;
-                const textAnchor = flipped ? 'end' : 'start';
-
-                return (
-                  <Tooltip key={`n-${i}`}>
-                    <TooltipTrigger asChild>
-                      <g>
-                        <circle
-                          cx={x}
-                          cy={y}
-                          r={r}
-                          className={cn(colorClass, 'transition-opacity')}
-                        />
-                        {!isRoot && (
-                          <text
-                            x={lx}
-                            y={ly}
-                            textAnchor={textAnchor}
-                            transform={isLeaf ? `rotate(${labelAngle}, ${lx}, ${ly})` : undefined}
-                            dy="0.35em"
-                            fontSize={isLeaf ? 8 : 10}
-                            className={cn(
-                              'pointer-events-none',
-                              isLeaf ? 'fill-muted-foreground' : 'fill-foreground',
-                            )}
-                          >
-                            {n.data.name.slice(0, 22)}
-                          </text>
-                        )}
-                      </g>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <div className="space-y-0.5 text-[11px]">
-                        <div className="font-medium">{n.data.name}</div>
-                        <div className="text-muted-foreground">
-                          {isRoot
-                            ? 'Component 5 root'
-                            : isLeaf
-                            ? `${n.data.deployed ? 'deployed' : 'gap'} · ${n.data.tier ?? '—'}`
-                            : `tier · ${n.data.tier ?? '—'}`}
-                        </div>
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </svg>
-          </div>
-          <ChartLegend
-            className="mt-3"
-            items={[
-              { kind: 'high', label: 'tier branch' },
-              { kind: 'mid',  label: 'deployed leaf' },
-              { kind: 'low',  label: 'gap leaf' },
-            ]}
-          />
+          {loadingTiers ? (
+            <Skeleton className="h-48 w-full" />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+              {TIER_ORDER.map((t) => (
+                <TierCard
+                  key={t}
+                  bucket={tiers[t]}
+                  expanded={expanded[t]}
+                  onToggle={() => setExpanded((s) => ({ ...s, [t]: !s[t] }))}
+                />
+              ))}
+            </div>
+          )}
+          <Takeaway>{takeawayLine}</Takeaway>
         </CardContent>
       </Card>
 
       {/* Stat strip */}
       <div className="grid gap-3 md:grid-cols-4">
         <StatBox
+          kicker="Deployed"
+          value={formatCount(totalDeployed)}
+          tone="positive"
+          sub="across all tiers"
+        />
+        <StatBox
+          kicker="Gap"
+          value={formatCount(totalGap)}
+          tone="muted"
+          sub="primitives un-installed"
+        />
+        <StatBox
           kicker="Skills tracked"
-          value={formatCount(skillCount)}
+          value={formatCount(skills?.items?.length ?? 0)}
           tone="primary"
           sub="from /api/harness/skills"
         />
         <StatBox
           kicker="MCP servers"
-          value={formatCount(mcpCount)}
+          value={formatCount(mcp?.servers?.length ?? 0)}
           sub="active in 30d"
-        />
-        <StatBox
-          kicker="Surface leaves"
-          value={formatCount(totalLeaves)}
-          sub="deployed + gap items"
-        />
-        <StatBox
-          kicker="Extensibility primitives"
-          value={formatCount(primitives.length)}
-          tone="muted"
-          sub="mapped to Component 5"
         />
       </div>
 
@@ -336,3 +216,84 @@ export function HarnessExtensibilityTab() {
     </div>
   );
 }
+
+// ─── Tier card ─────────────────────────────────────────────────────────────
+
+function TierCard({
+  bucket, expanded, onToggle,
+}: {
+  bucket: TierBucket;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const meta = TIER_META[bucket.tier];
+  const previewCount = 3;
+  const deployedPreview = bucket.deployed.slice(0, previewCount);
+  const gapPreview = bucket.gap.slice(0, previewCount);
+  const Caret = expanded ? ChevronDown : ChevronRight;
+
+  return (
+    <div className="flex h-full flex-col rounded-md border bg-muted/10 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold">{meta.label}</span>
+        <span className="rounded border bg-background px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-muted-foreground">
+          {meta.cost}
+        </span>
+      </div>
+
+      <div className="mt-2 flex items-baseline gap-3">
+        <span className="num text-lg font-semibold text-chart-2">{formatCount(bucket.deployed.length)}</span>
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">deployed</span>
+        <span className="ml-auto num text-sm text-muted-foreground">{formatCount(bucket.gap.length)}</span>
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">gap</span>
+      </div>
+
+      {/* Deployed preview */}
+      {bucket.deployed.length > 0 ? (
+        <div className="mt-3">
+          <div className="text-[10px] uppercase tracking-wider text-chart-2">Deployed</div>
+          <ul className="mt-1 space-y-0.5">
+            {(expanded ? bucket.deployed : deployedPreview).map((name) => (
+              <li key={`d-${name}`} className="truncate text-[11px]">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="mt-3 text-[11px] italic text-muted-foreground">No items deployed.</div>
+      )}
+
+      {/* Gap preview */}
+      {bucket.gap.length > 0 ? (
+        <div className="mt-3">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Gap</div>
+          <ul className="mt-1 space-y-0.5">
+            {(expanded ? bucket.gap : gapPreview).map((name) => (
+              <li key={`g-${name}`} className="truncate text-[11px] text-muted-foreground">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {/* Toggle — only meaningful when there's something past the preview */}
+      {(bucket.deployed.length > previewCount || bucket.gap.length > previewCount) ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          className={cn(
+            'mt-3 inline-flex items-center gap-1 self-start text-[10px] uppercase tracking-wider',
+            'text-muted-foreground transition-colors hover:text-foreground',
+          )}
+        >
+          <Caret className="h-3 w-3" aria-hidden />
+          {expanded ? 'collapse' : `show all ${formatCount(bucket.deployed.length + bucket.gap.length)}`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+const lc = (s: string) => s.toLowerCase();
