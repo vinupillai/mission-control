@@ -3,9 +3,8 @@ import { Network } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -14,18 +13,20 @@ import { formatCount, formatDuration, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { chord as d3chord, ribbon as d3ribbon } from 'd3-chord';
-import { arc as d3arc } from 'd3-shape';
-import { descending } from 'd3-array';
 import type { CharterPrimitive } from '@/lib/api';
 
-const VIEW = 480;
-const INNER_R = (VIEW / 2) - 90;
-const OUTER_R = (VIEW / 2) - 70;
-const TOP_PROJECTS = 6;
+const TOP_PAIRS = 12;
 
 // Strip the user's home-dir prefix on cwd-style paths so labels read short.
-const shortenLabel = (s: string) => s.replace(/^\/Users\/[^/]+\//, '~/');
+const shortenLabel = (s: string | null) => (s ?? '(unknown project)').replace(/^\/Users\/[^/]+\//, '~/');
+
+type DispatchPair = {
+  project: string;
+  agentType: string;
+  count: number;
+  errors: number;
+  durationsMs: number[];
+};
 
 export function HarnessSubagentsTab() {
   const qc = useQueryClient();
@@ -38,92 +39,51 @@ export function HarnessSubagentsTab() {
     [charter],
   );
 
-  // Aggregate parents → children into a project × agent-type matrix. d3-chord
-  // wants a square symmetric matrix indexed by a flat id list, so we
-  // concatenate [projects..., agentTypes...] and mirror counts across the
-  // diagonal. Top-N projects keeps the diagram readable at 480px.
-  const { matrix, projectLabels, agentLabels, parentTotal, childTotal, errorTotal, durations } =
-    useMemo(() => {
-      const empty = {
-        matrix: [] as number[][],
-        projectLabels: [] as string[],
-        agentLabels: [] as string[],
-        parentTotal: 0,
-        childTotal: 0,
-        errorTotal: 0,
-        durations: [] as number[],
-      };
-      if (!subagents || subagents.parents.length === 0) return empty;
-
-      const counts: Record<string, Record<string, number>> = {};
-      const allDurations: number[] = [];
-      let errors = 0;
-      for (const p of subagents.parents) {
-        const proj = p.parent_project ?? '(unknown project)';
-        counts[proj] ??= {};
-        for (const c of p.children) {
-          counts[proj][c.agent_type] = (counts[proj][c.agent_type] ?? 0) + 1;
-          if (c.duration_ms != null) allDurations.push(c.duration_ms);
-          if (c.status === 'error') errors += 1;
-        }
+  // Aggregate parents → children into project × agent-type pairs. This is the
+  // same data the chord visualised, but as a ranked list — every row reads
+  // top-to-bottom in one sweep.
+  const { pairs, parentTotal, childTotal, errorTotal, avgMs } = useMemo(() => {
+    if (!subagents || subagents.parents.length === 0) {
+      return { pairs: [] as DispatchPair[], parentTotal: 0, childTotal: 0, errorTotal: 0, avgMs: null as number | null };
+    }
+    const map = new Map<string, DispatchPair>();
+    let errors = 0;
+    const allDurations: number[] = [];
+    for (const p of subagents.parents) {
+      const proj = shortenLabel(p.parent_project);
+      for (const c of p.children) {
+        const key = `${proj}::${c.agent_type}`;
+        const row = map.get(key) ?? { project: proj, agentType: c.agent_type, count: 0, errors: 0, durationsMs: [] };
+        row.count += 1;
+        if (c.status === 'error') row.errors += 1;
+        if (c.duration_ms != null) row.durationsMs.push(c.duration_ms);
+        map.set(key, row);
+        if (c.duration_ms != null) allDurations.push(c.duration_ms);
+        if (c.status === 'error') errors += 1;
       }
-      const projects = Object.keys(counts)
-        .map((proj) => ({ proj, total: Object.values(counts[proj]).reduce((s, v) => s + v, 0) }))
-        .sort((a, b) => descending(a.total, b.total))
-        .slice(0, TOP_PROJECTS);
-      const projectIds = projects.map((p) => p.proj);
+    }
+    const sorted = Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, TOP_PAIRS);
+    return {
+      pairs: sorted,
+      parentTotal: subagents.summary.parents,
+      childTotal: subagents.summary.children,
+      errorTotal: errors,
+      avgMs: allDurations.length > 0 ? allDurations.reduce((s, d) => s + d, 0) / allDurations.length : null,
+    };
+  }, [subagents]);
 
-      const agentTypeSet = new Set<string>();
-      for (const proj of projectIds) for (const at of Object.keys(counts[proj])) agentTypeSet.add(at);
-      const agentTypes = Array.from(agentTypeSet).sort();
-
-      const n = projectIds.length + agentTypes.length;
-      const m: number[][] = Array.from({ length: n }, () => Array(n).fill(0));
-      projectIds.forEach((proj, i) => {
-        agentTypes.forEach((at, j) => {
-          const v = counts[proj][at] ?? 0;
-          m[i][projectIds.length + j] = v;
-          m[projectIds.length + j][i] = v;
-        });
-      });
-
-      return {
-        matrix: m,
-        projectLabels: projectIds.map(shortenLabel),
-        agentLabels: agentTypes,
-        parentTotal: subagents.summary.parents,
-        childTotal: subagents.summary.children,
-        errorTotal: errors,
-        durations: allDurations,
-      };
-    }, [subagents]);
-
-  const chordData = useMemo(() => {
-    if (matrix.length === 0) return null;
-    return d3chord().padAngle(0.04).sortSubgroups(descending)(matrix);
-  }, [matrix]);
-
-  // Cast both generators to the string-returning overload — d3-shape exposes
-  // a (Datum) → void overload as well, and TS narrows to it without an
-  // explicit cast. The runtime always returns `string | null` here because
-  // we never set a rendering context on either generator.
-  const arcGen = useMemo(
-    () =>
-      d3arc<{ startAngle: number; endAngle: number }>()
-        .innerRadius(INNER_R)
-        .outerRadius(OUTER_R) as (d: { startAngle: number; endAngle: number }) => string | null,
-    [],
-  );
-  const ribbonGen = useMemo(
-    () => d3ribbon().radius(INNER_R) as unknown as (d: unknown) => string | null,
-    [],
-  );
-
-  const allLabels = [...projectLabels, ...agentLabels];
-  const splitIdx = projectLabels.length;
-
-  const avgMs = durations.length > 0 ? durations.reduce((s, d) => s + d, 0) / durations.length : null;
   const errRate = childTotal > 0 ? errorTotal / childTotal : 0;
+  const maxCount = Math.max(1, ...pairs.map((p) => p.count));
+
+  // Takeaway — top pair with hard numbers.
+  const takeawayLine = useMemo(() => {
+    if (pairs.length === 0) return 'No sub-agent dispatches in the current window.';
+    const top = pairs[0];
+    const share = childTotal > 0 ? top.count / childTotal : 0;
+    return `${top.project} dispatches ${top.agentType} ${formatCount(top.count)}× — ${formatPercent(share)} of all sub-agent runs concentrated on one pair.`;
+  }, [pairs, childTotal]);
 
   const onApplied = () => {
     if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
@@ -150,112 +110,25 @@ export function HarnessSubagentsTab() {
         </div>
       </div>
 
-      {/* Primary viz — chord */}
+      {/* Primary viz — ranked project ↔ agent-type pairs */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Dispatch chord · 30d</CardTitle>
+          <CardTitle className="text-sm">Top project ↔ agent-type pairs · 30d</CardTitle>
           <CardDescription className="text-xs">
-            Top {TOP_PROJECTS} projects + sub-agent types share one ring · ribbons weighted by dispatch
-            count · hover an arc or ribbon for the underlying counts.
+            Real dispatch counts from <code>/api/harness/subagents</code> · top {TOP_PAIRS} pairs by frequency.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {loadingSubagents ? (
-            <Skeleton className="h-[480px] w-full" />
-          ) : !chordData ? (
+            <Skeleton className="h-72 w-full" />
+          ) : pairs.length === 0 ? (
             <p className="py-8 text-center text-[11px] italic text-muted-foreground">
               No sub-agent dispatches in this range.
             </p>
           ) : (
-            <div className="flex items-center justify-center">
-              <svg
-                viewBox={`-${VIEW / 2} -${VIEW / 2} ${VIEW} ${VIEW}`}
-                className="w-full max-w-[480px]"
-                role="img"
-                aria-label="Sub-agent dispatch chord diagram"
-              >
-                {/* Ribbons rendered first so arcs sit on top of them. */}
-                {chordData.map((c, i) => {
-                  const path = ribbonGen(c);
-                  if (!path) return null;
-                  return (
-                    <Tooltip key={`r-${i}`}>
-                      <TooltipTrigger asChild>
-                        <path
-                          d={path}
-                          className="fill-chart-1/30 stroke-chart-1/40 transition-colors hover:fill-chart-1/55"
-                          strokeWidth={0.5}
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <div className="space-y-0.5 text-[11px]">
-                          <div className="font-medium">
-                            {allLabels[c.source.index]} ↔ {allLabels[c.target.index]}
-                          </div>
-                          <div className="num text-muted-foreground">
-                            {formatCount(c.source.value)} dispatches
-                          </div>
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-
-                {/* Arcs (groups) + radial labels. */}
-                {chordData.groups.map((g, i) => {
-                  const isProject = i < splitIdx;
-                  const total = matrix[i].reduce((a, b) => a + b, 0);
-                  const path = arcGen(g);
-                  if (!path) return null;
-                  const angle = (g.startAngle + g.endAngle) / 2;
-                  const labelR = OUTER_R + 12;
-                  const lx = Math.cos(angle - Math.PI / 2) * labelR;
-                  const ly = Math.sin(angle - Math.PI / 2) * labelR;
-                  return (
-                    <Tooltip key={`a-${i}`}>
-                      <TooltipTrigger asChild>
-                        <g>
-                          <path
-                            d={path}
-                            className={cn(
-                              isProject ? 'fill-chart-1/70' : 'fill-chart-2/70',
-                              'transition-opacity hover:opacity-100',
-                            )}
-                          />
-                          <text
-                            x={lx}
-                            y={ly}
-                            textAnchor={lx > 0 ? 'start' : 'end'}
-                            dy="0.35em"
-                            className="pointer-events-none fill-muted-foreground"
-                            fontSize="9"
-                          >
-                            {(allLabels[i] ?? '').slice(0, 18)}
-                          </text>
-                        </g>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <div className="space-y-0.5 text-[11px]">
-                          <div className="font-medium">{allLabels[i]}</div>
-                          <div className="num text-muted-foreground">
-                            {isProject ? 'project' : 'agent type'} · {formatCount(total)} dispatches
-                          </div>
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-              </svg>
-            </div>
+            <DispatchRankedList pairs={pairs} maxCount={maxCount} />
           )}
-          <ChartLegend
-            className="mt-3"
-            items={[
-              { kind: 'high', label: 'project arc' },
-              { kind: 'mid',  label: 'agent-type arc' },
-              { kind: 'low',  label: 'dispatch ribbon' },
-            ]}
-          />
+          <Takeaway>{takeawayLine}</Takeaway>
         </CardContent>
       </Card>
 
@@ -322,6 +195,57 @@ export function HarnessSubagentsTab() {
           onApplied={onApplied}
         />
       ) : null}
+    </div>
+  );
+}
+
+// ─── Ranked dispatch list ──────────────────────────────────────────────────
+
+function DispatchRankedList({ pairs, maxCount }: { pairs: DispatchPair[]; maxCount: number }) {
+  return (
+    <div className="overflow-hidden rounded-md border">
+      <div
+        className="grid gap-3 border-b bg-muted/30 px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground"
+        style={{ gridTemplateColumns: '2fr 1fr 2fr 1fr' }}
+      >
+        <div>Project</div>
+        <div>Agent type</div>
+        <div>Volume</div>
+        <div className="text-right">Dispatches</div>
+      </div>
+      <ul className="divide-y">
+        {pairs.map((p, i) => {
+          const widthPct = Math.min(100, Math.max(2, (p.count / maxCount) * 100));
+          const errRate = p.count > 0 ? p.errors / p.count : 0;
+          return (
+            <li
+              key={`${p.project}-${p.agentType}-${i}`}
+              className="grid items-center gap-3 px-3 py-2"
+              style={{ gridTemplateColumns: '2fr 1fr 2fr 1fr' }}
+            >
+              <div className="truncate text-xs font-medium" title={p.project}>{p.project}</div>
+              <div className="truncate text-xs text-muted-foreground" title={p.agentType}>{p.agentType}</div>
+              <div className="flex items-center">
+                <div className="h-2 w-full rounded bg-chart-1/15">
+                  <div
+                    className="h-2 rounded bg-chart-1/60"
+                    style={{ width: `${widthPct}%` }}
+                    aria-label={`${p.project} ↔ ${p.agentType} ${formatCount(p.count)} dispatches`}
+                  />
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="num text-xs">{formatCount(p.count)}</span>
+                {p.errors > 0 ? (
+                  <span className={cn('ml-2 text-[10px]', errRate > 0.05 ? 'text-destructive' : 'text-chart-1')}>
+                    {formatCount(p.errors)} err
+                  </span>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
