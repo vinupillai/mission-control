@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { StatBox } from '@/components/widgets/StatBox';
 import { useHarnessCohort, useSessionFacets } from '@/hooks/useApi';
-import { formatCount, formatCost, formatTokens, formatPercent, formatDuration } from '@/lib/format';
+import { formatCount, formatCost, formatTokens, formatPercent, formatPercentRaw, formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { usePreference, type CohortSpec } from '@/lib/preferences';
 import type { HarnessCohortPreview } from '@/lib/api';
@@ -279,7 +279,7 @@ function DivergingRow({
     ? null
     : aValue === 0 ? '+∞'
     : bValue === 0 ? '−100%'
-    : `${(((aValue - bValue) / bValue) * 100).toFixed(1)}%`;
+    : formatPercentRaw(((aValue - bValue) / bValue) * 100);
 
   return (
     <div className="grid grid-cols-[170px_1fr_1fr] items-center gap-2">
