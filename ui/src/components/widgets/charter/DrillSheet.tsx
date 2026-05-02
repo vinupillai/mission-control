@@ -11,6 +11,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { pushReturnContext } from '@/lib/return-context';
 
 /**
  * Canonical right-slide drill primitive. Every "look at this row / cell"
@@ -56,6 +57,9 @@ export function DrillSheet({
   primaryCta,
   secondaryCta,
   drillTo,
+  returnLabel,
+  returnTo,
+  returnDrill,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -67,6 +71,12 @@ export function DrillSheet({
   primaryCta?: DrillCta;
   secondaryCta?: DrillCta;
   drillTo?: DrillTo;
+  /** Required when using drillTo — what the back banner shows. */
+  returnLabel?: string;
+  /** Required when using drillTo — the URL to come back to. */
+  returnTo?: string;
+  /** Optional drill state to restore on return. */
+  returnDrill?: { kind: string; id: string; [k: string]: unknown };
 }) {
   const navigate = useNavigate();
   return (
@@ -130,8 +140,18 @@ export function DrillSheet({
               <button
                 type="button"
                 onClick={() => {
+                  let key: string | null = null;
+                  if (returnLabel && returnTo) {
+                    key = pushReturnContext({
+                      label: returnLabel,
+                      to: returnTo,
+                      drill: returnDrill,
+                    });
+                  }
                   onOpenChange(false);
-                  navigate({ to: drillTo.to as never });
+                  const sep = drillTo.to.includes('?') ? '&' : '?';
+                  const target = key ? `${drillTo.to}${sep}return=${key}` : drillTo.to;
+                  navigate({ to: target as never });
                 }}
                 className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
               >
