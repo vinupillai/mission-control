@@ -9,10 +9,13 @@ import { StatBox } from '@/components/widgets/StatBox';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useUsage } from '@/hooks/useApi';
 import { formatCount, formatPercentRaw, formatTokens } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { max as d3max, extent } from 'd3-array';
 import { scaleLinear, scaleTime } from 'd3-scale';
@@ -52,6 +55,7 @@ const PRESSURE_THRESHOLD = 500_000;
 
 export function HarnessContextTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: usage, isLoading: loadingUsage } = useUsage('30d');
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
@@ -60,6 +64,7 @@ export function HarnessContextTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'context'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
 
   const days = useMemo<DayDatum[]>(
     () =>
@@ -133,6 +138,54 @@ export function HarnessContextTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  const contextInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+    if (days.length === 0) return out;
+
+    // A — high-pressure days
+    if (resetMarkers.length > 5) {
+      const prim =
+        findPrimitiveById(allPrimitives, 'context-anxiety-detector')
+        ?? findPriorityGapInComponent(allPrimitives, 'context');
+      out.push({
+        observation: `${formatCount(resetMarkers.length)} days exceeded ${formatTokens(PRESSURE_THRESHOLD)} tokens over 30d — sessions hit context pressure repeatedly.`,
+        recommendation: 'Install a context-anxiety detector hook to catch premature wraps before context fills.',
+        severity: 'critical',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // B — cache opportunity (cache_read share < 50%)
+    if (grandTotal > 0 && cacheReadShare < 0.5) {
+      out.push({
+        observation: `Cache reads are only ${formatPercentRaw(cacheReadShare * 100)} of total tokens — you're paying full price more than necessary.`,
+        recommendation: 'Review whether long-lived context (CLAUDE.md, system prompts) is being cached effectively.',
+        severity: 'opportunity',
+        ctaLabel: 'View context ops',
+        onCta: () => navigate({ to: '/context' as never }),
+      });
+    }
+
+    // C — output dominance (output > 40%)
+    const outputShare = grandTotal > 0 ? totals.output / grandTotal : 0;
+    if (outputShare > 0.4) {
+      const prim = findPrimitiveById(allPrimitives, 'token-budget-alarm');
+      out.push({
+        observation: `Output tokens are ${formatPercentRaw(outputShare * 100)} of spend — your sessions skew heavy on generation.`,
+        recommendation: 'Consider a token-budget alarm hook to cap per-turn output.',
+        severity: 'warn',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+    return out;
+  }, [days, resetMarkers, grandTotal, cacheReadShare, totals, allPrimitives, navigate]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -150,6 +203,9 @@ export function HarnessContextTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={contextInsights} loading={loadingUsage || loadingCharter} />
 
       {/* Primary viz — stacked-area token composition */}
       <Card>
@@ -314,4 +370,8 @@ export function HarnessContextTab() {
       ) : null}
     </div>
   );
+}
+
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
