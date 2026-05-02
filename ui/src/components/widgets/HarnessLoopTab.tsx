@@ -10,10 +10,13 @@ import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useSessions } from '@/hooks/useApi';
 import { formatCount, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive, SessionRow } from '@/lib/api';
 
@@ -41,6 +44,7 @@ const PREMATURE_WRAP_THRESHOLD = 0.10;
 
 export function HarnessLoopTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: sessionsData, isLoading: loadingSessions } = useSessions('30d', 200);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
@@ -49,6 +53,7 @@ export function HarnessLoopTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'agent-loop'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
   const sessions = sessionsData?.items ?? [];
 
   // Headline iteration stats (drive both stat strip + p95 trend takeaway).
@@ -93,6 +98,61 @@ export function HarnessLoopTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  const loopInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+    if (sessions.length === 0) return out;
+
+    // A — premature-wrap rate above 10% threshold
+    if (loopStats.prematureRate > PREMATURE_WRAP_THRESHOLD) {
+      const prim =
+        findPrimitiveByPattern(allPrimitives, 'premature-wrap')
+        ?? findPrimitiveByPattern(allPrimitives, 'context-anxiety-detected');
+      const pct = formatPercentRaw(loopStats.prematureRate * 100);
+      out.push({
+        observation: `${pct} of sessions ended with 0 tool calls — premature-wrap rate above the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold.`,
+        recommendation: 'Install a context-anxiety detector hook to flag patterns that wrap loops early.',
+        severity: 'critical',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // B — p95 trend rising (late half > 1.2× early half)
+    if (
+      dailyTrend.points.length >= 4
+      && dailyTrend.earlyP95Avg > 0
+      && dailyTrend.lateP95Avg > dailyTrend.earlyP95Avg * 1.2
+    ) {
+      const start = Math.round(dailyTrend.earlyP95Avg);
+      const end = Math.round(dailyTrend.lateP95Avg);
+      const pctRise = Math.round(((dailyTrend.lateP95Avg - dailyTrend.earlyP95Avg) / dailyTrend.earlyP95Avg) * 100);
+      out.push({
+        observation: `p95 iterations climbed from ${formatCount(start)} to ${formatCount(end)} (+${pctRise}%) — long loops are getting longer.`,
+        recommendation: 'Drill into the Tools tab to see which tools are taking the most iterations.',
+        severity: 'warn',
+        ctaLabel: 'Investigate tools',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'tools' } as never }),
+      });
+    }
+
+    // C — long loops opportunity (p95 > 30 iterations)
+    if (loopStats.p95Iters > 30) {
+      const prim = findPrimitiveById(allPrimitives, 'sprint-contract-skill');
+      out.push({
+        observation: `P95 loop length is ${formatCount(loopStats.p95Iters)} — top of fleet's distribution.`,
+        recommendation: 'Sessions this long benefit from sprint contracts that break work into smaller chunks.',
+        severity: 'opportunity',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+    return out;
+  }, [sessions, loopStats, dailyTrend, allPrimitives, navigate]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -109,6 +169,9 @@ export function HarnessLoopTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={loopInsights} loading={loadingSessions || loadingCharter} />
 
       {/* Primary viz — 2 real charts side by side */}
       <div className="grid gap-6 md:grid-cols-2 [&>*]:h-full" >
@@ -459,6 +522,11 @@ function prematureWrapTakeaway(rate: number, n: number): string {
     return `${pct} of sessions ended with 0 tool calls — above the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold suggests a context-anxiety hook is wrapping the loop early.`;
   }
   return `${pct} of sessions ended with 0 tool calls — premature-wrap rate is healthy below the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold.`;
+}
+
+/** Trim a CTA label so it fits the 6-line button without wrapping. */
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 function trendTakeaway(t: DailyTrend): string {
