@@ -1,14 +1,23 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent } from '@/components/ui/card';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DoctrineMatrix, type Lens } from '@/components/widgets/charter/DoctrineMatrix';
+import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
+import { CellSheet } from '@/components/widgets/charter/CellSheet';
+import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
+import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { useHarnessCharter } from '@/hooks/useApi';
-import { formatCount } from '@/lib/format';
+import { formatCount, formatCountUnit } from '@/lib/format';
+import type { CharterPrimitive } from '@/lib/api';
 
 export function HarnessCharterTab() {
+  const qc = useQueryClient();
   const { data, isLoading } = useHarnessCharter();
-  const [_drill, setDrill] = useState<{ component: string; axisVal: string; lens: Lens } | null>(null);
+  const [drill, setDrill] = useState<{ component: string; axisVal: string; lens: Lens } | null>(null);
+  const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
   if (isLoading) {
     return (
@@ -23,16 +32,25 @@ export function HarnessCharterTab() {
   const matrix = data?.matrix;
   const summary = data?.summary;
 
+  const onApplied = () => {
+    if (applyTarget) {
+      toast.success(`Installed ${applyTarget.title}`);
+    }
+    setApplyTarget(null);
+    qc.invalidateQueries({ queryKey: ['harness-charter'] });
+    qc.invalidateQueries({ queryKey: ['charter-cell'] });
+    qc.invalidateQueries({ queryKey: ['actions-log'] });
+  };
+
+  const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
+
   return (
     <div className="space-y-8">
-      {/* Hero placeholder — Phase 2 */}
-      <Card>
-        <CardContent className="py-6 text-center text-sm text-muted-foreground">
-          Hero strip — top-3 priority investments (Phase 2)
-        </CardContent>
-      </Card>
+      <HeroStrip
+        hero={data?.hero ?? []}
+        onApply={(p) => setApplyTarget(p)}
+      />
 
-      {/* Matrix */}
       {matrix ? (
         <DoctrineMatrix
           matrix={matrix}
@@ -40,7 +58,6 @@ export function HarnessCharterTab() {
         />
       ) : null}
 
-      {/* Aggregate footer */}
       {summary ? (
         <div className="grid gap-3 md:grid-cols-4">
           <StatBox kicker="Covered"
@@ -49,7 +66,7 @@ export function HarnessCharterTab() {
           <StatBox kicker="Active pain"
                    value={formatCount(summary.active_pain_cells)}
                    tone="destructive"
-                   sub={`${summary.active_pain_cells === 1 ? 'cell' : 'cells'} firing`} />
+                   sub={formatCountUnit(summary.active_pain_cells, 'cell') + ' firing'} />
           <StatBox kicker="Priority"
                    value={formatCount(summary.priority_count)}
                    tone="primary"
@@ -66,6 +83,25 @@ export function HarnessCharterTab() {
           Practice · last 90d (Phase 4)
         </CardContent>
       </Card>
+
+      <CellSheet
+        open={!!drill}
+        onOpenChange={(o) => !o && setDrill(null)}
+        component={drill?.component ?? null}
+        lens={drill?.lens ?? null}
+        axisVal={drill?.axisVal ?? null}
+        onApply={(p) => { setDrill(null); setApplyTarget(p); }}
+      />
+
+      {action && applyTarget ? (
+        <ActionConfirmSheet
+          open={!!applyTarget}
+          onOpenChange={(o) => !o && setApplyTarget(null)}
+          action={action}
+          kind={action.kind}
+          onApplied={onApplied}
+        />
+      ) : null}
     </div>
   );
 }
