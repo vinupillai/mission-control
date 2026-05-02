@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,14 +23,37 @@ export function HeroStrip({
   hero: CharterPrimitive[];
   onApply: (primitive: CharterPrimitive) => void;
 }) {
-  // Always render 3 slots — fill empty with wallpaper cards
-  const slots: (CharterPrimitive | null)[] = [...hero, null, null, null].slice(0, 3);
+  // No priority gaps → render a single compact "all-quiet" card. This avoids
+  // the prior triple-wallpaper anti-pattern (3 identical quote cards).
+  if (hero.length === 0) {
+    return (
+      <Card className="border-dashed bg-muted/10">
+        <CardContent className="flex items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2 text-[11px]">
+            <Sparkles className="h-3 w-3 text-chart-2" />
+            <span className="font-medium text-foreground">Charter healthy</span>
+            <span className="text-muted-foreground">
+              no priority gaps right now — your harness reads quiet at the doctrine level.
+            </span>
+          </div>
+          <span className="text-[10px] italic text-muted-foreground/60">
+            "Find the simplest solution; only increase complexity when needed." — Anthropic
+          </span>
+        </CardContent>
+      </Card>
+    );
+  }
 
+  // N priority gaps → render exactly N cards in an N-column grid. Cards always
+  // span the available width so spacing rhythm survives any count.
+  const cols = hero.length === 1 ? 'md:grid-cols-1'
+             : hero.length === 2 ? 'md:grid-cols-2'
+             :                     'md:grid-cols-3';
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-      {slots.map((p, i) =>
-        p ? <PriorityCard key={p.id} primitive={p} onApply={onApply} /> : <WallpaperCard key={`empty-${i}`} />,
-      )}
+    <div className={cn('grid grid-cols-1 gap-3', cols)}>
+      {hero.map((p) => (
+        <PriorityCard key={p.id} primitive={p} onApply={onApply} />
+      ))}
     </div>
   );
 }
@@ -96,19 +120,6 @@ function PriorityCard({ primitive, onApply }: { primitive: CharterPrimitive; onA
             Install →
           </Button>
         </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function WallpaperCard() {
-  return (
-    <Card className="flex h-full flex-col bg-muted/20">
-      <CardContent className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">harness · healthy</p>
-        <p className="text-xs italic text-muted-foreground">
-          "Find the simplest solution; only increase complexity when needed."
-        </p>
       </CardContent>
     </Card>
   );
