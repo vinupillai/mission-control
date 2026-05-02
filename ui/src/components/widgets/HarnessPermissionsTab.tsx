@@ -8,10 +8,13 @@ import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useHarnessPermissions } from '@/hooks/useApi';
 import { formatCount, formatPercent, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive, HarnessAuditEntry, HarnessPermissionRing } from '@/lib/api';
 
@@ -34,6 +37,7 @@ const RING_TONE: Record<HarnessAuditEntry['ring'], { swatch: string; text: strin
 
 export function HarnessPermissionsTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: perms, isLoading: loadingPerms } = useHarnessPermissions();
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
@@ -42,6 +46,7 @@ export function HarnessPermissionsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'permissions'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
 
   // Per-tool decision aggregation from the real audit log. The audit ships
   // grant/deny rows tagged with ring + tool — no defensive `as any` needed.
@@ -88,6 +93,61 @@ export function HarnessPermissionsTab() {
   const denies = perms?.summary.denies_30d ?? 0;
   const denyRate = perms?.summary.deny_rate ?? 0;
   const ringCount = perms?.rings.length ?? 0;
+  const auditLen = perms?.audit.length ?? 0;
+
+  const permissionsInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+
+    // Empty audit log — install a logger
+    if (auditLen === 0) {
+      const prim =
+        findPrimitiveById(allPrimitives, 'permission-trace-logger')
+        ?? findPriorityGapInComponent(allPrimitives, 'permissions');
+      out.push({
+        observation: 'No permission decisions logged yet.',
+        recommendation: 'Install a permission-trace-logger hook to start capturing your decision pattern.',
+        severity: 'info',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+      return out;
+    }
+
+    // A — most-asked tool drives X% of decisions on its ring
+    if (perTool.length > 0) {
+      const top = perTool[0];
+      const totalDecisions = perTool.reduce((s, r) => s + r.total, 0);
+      const share = totalDecisions > 0 ? top.total / totalDecisions : 0;
+      if (share > 0.2) {
+        const prim = findPrimitiveById(allPrimitives, 'permission-trace-logger');
+        out.push({
+          observation: `${top.tool} drives ${formatPercentRaw(share * 100)} of recent decisions on the ${top.ring} ring.`,
+          recommendation: 'Review whether a tighter pattern would auto-approve this tool\'s safe paths.',
+          severity: 'opportunity',
+          ctaLabel: prim && !prim.deployed
+            ? truncateLabel(`Install ${prim.title}`)
+            : 'Review rings',
+          onCta: prim && !prim.deployed
+            ? () => setApplyTarget(prim)
+            : () => navigate({ to: '/harness', search: { tab: 'permissions' } as never }),
+        });
+      }
+    }
+
+    // B — high deny rate
+    if (denyRate > 0.2) {
+      out.push({
+        observation: `Deny rate is ${formatPercent(denyRate)} — your harness is rejecting many actions.`,
+        recommendation: 'This is healthy if your work is exploratory; if it\'s repetitive, consider expanding rules.',
+        severity: 'warn',
+        ctaLabel: 'Review rules',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'permissions' } as never }),
+      });
+    }
+    return out;
+  }, [auditLen, perTool, denyRate, allPrimitives, navigate]);
 
   // Takeaways — both rooted in real per-tool aggregates.
   const takeawayLine = useMemo(() => {
@@ -118,6 +178,9 @@ export function HarnessPermissionsTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={permissionsInsights} loading={loadingPerms || loadingCharter} />
 
       {/* Primary viz — per-tool decision table + ring strip */}
       <Card>
@@ -234,6 +297,10 @@ export function HarnessPermissionsTab() {
       ) : null}
     </div>
   );
+}
+
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 // ─── Ring strip — segmented bar of grants/denies per ring ──────────────────
