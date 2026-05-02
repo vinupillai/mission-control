@@ -307,6 +307,15 @@ export const useCharterCell = (
     staleTime: 15_000,
   });
 
+export const useHarnessPractice = (enabled = true) =>
+  useQuery({
+    queryKey: ['harness-practice'],
+    queryFn: api.harnessPractice,
+    refetchInterval: 5 * 60_000,
+    staleTime: 60_000,
+    enabled,
+  });
+
 // ─── Library — slow-changing knowledge surfaces ─────────────────────────────
 
 export const useLibraryCatalogue = (enabled = true) =>
