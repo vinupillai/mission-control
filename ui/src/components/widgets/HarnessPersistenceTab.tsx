@@ -9,10 +9,13 @@ import { StatBox } from '@/components/widgets/StatBox';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useSessions } from '@/hooks/useApi';
 import { formatCount, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive, SessionRow } from '@/lib/api';
 
@@ -84,6 +87,7 @@ function buildStrip(sessions: SessionRow[], days: number): DayBucket[] {
 
 export function HarnessPersistenceTab() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   // Pull plenty of sessions so 30 days of buckets fill — sessions API is local
   // SQLite, 500 rows is cheap and covers all but the busiest months.
@@ -94,6 +98,7 @@ export function HarnessPersistenceTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'persistence'),
     [charter],
   );
+  const allPrimitives = charter?.primitives ?? [];
   const sessions = sessionsData?.items ?? [];
 
   const strip = useMemo(() => buildStrip(sessions, STRIP_DAYS), [sessions]);
@@ -115,6 +120,41 @@ export function HarnessPersistenceTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
+  const persistenceInsights = useMemo<Insight[]>(() => {
+    const out: Insight[] = [];
+    if (stats.totalSessions === 0) return out;
+
+    // A — audit gap (< 95% completeness)
+    if (stats.avgCompleteness < 0.95) {
+      const gapPct = (1 - stats.avgCompleteness) * 100;
+      const prim =
+        findPrimitiveById(allPrimitives, 'session-jsonl-validator')
+        ?? findPriorityGapInComponent(allPrimitives, 'persistence');
+      out.push({
+        observation: `${formatPercentRaw(stats.avgCompleteness * 100)} of sessions are fully audited — ${formatPercentRaw(gapPct)} have incomplete JSONL.`,
+        recommendation: 'Install a session-jsonl-validator skill to catch schema drift before it\'s lost.',
+        severity: 'warn',
+        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Browse charter',
+        onCta: prim
+          ? () => setApplyTarget(prim)
+          : () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+
+    // B — high-volume + imperfect audit = resume coverage opportunity
+    const sessionsPerDay = stats.activeDays > 0 ? stats.totalSessions / stats.activeDays : 0;
+    if (sessionsPerDay > 5 && stats.avgCompleteness < 1) {
+      out.push({
+        observation: `You'd benefit from a resume-aware persistence model — ${formatCount(Math.round(sessionsPerDay))} sessions per day deserve guaranteed reconstructability.`,
+        recommendation: 'Build resume hooks atop a verified JSONL substrate so /continue is always trustworthy.',
+        severity: 'opportunity',
+        ctaLabel: 'Browse charter',
+        onCta: () => navigate({ to: '/harness', search: { tab: 'charter' } as never }),
+      });
+    }
+    return out;
+  }, [stats, allPrimitives, navigate]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -131,6 +171,9 @@ export function HarnessPersistenceTab() {
           </p>
         </div>
       </div>
+
+      {/* Insight strip — observations + one-click actions */}
+      <InsightStrip insights={persistenceInsights} loading={loadingSessions || loadingCharter} />
 
       {/* Primary viz — 30d audit horizon strip */}
       <Card>
@@ -233,6 +276,10 @@ export function HarnessPersistenceTab() {
       ) : null}
     </div>
   );
+}
+
+function truncateLabel(label: string, max = 28): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 // ─── 30-day audit horizon strip ────────────────────────────────────────────
