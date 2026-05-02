@@ -57,6 +57,7 @@ const HarnessContextTab       = lazy(() => import('@/components/widgets/HarnessC
 const HarnessExtensibilityTab = lazy(() => import('@/components/widgets/HarnessExtensibilityTab').then((m) => ({ default: m.HarnessExtensibilityTab })));
 const HarnessPersistenceTab   = lazy(() => import('@/components/widgets/HarnessPersistenceTab').then((m) => ({ default: m.HarnessPersistenceTab })));
 import { HarnessNarrativeBanner } from '@/components/widgets/charter/HarnessNarrativeBanner';
+import { ReturnBanner } from '@/components/widgets/charter/ReturnBanner';
 import { KpiTile } from '@/components/widgets/KpiTile';
 import { AttentionBanner } from '@/components/widgets/AttentionBanner';
 import { DailyBriefingCard } from '@/components/widgets/DailyBriefingCard';
@@ -416,6 +417,7 @@ function TabbedHubShape({
     <div className="space-y-6">
       <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
 
+      {hubKey === 'harness' && <ReturnBanner />}
       {hubKey === 'harness' && <HarnessNarrativeBanner />}
 
       <Tabs
