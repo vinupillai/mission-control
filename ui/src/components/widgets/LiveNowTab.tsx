@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { useActivity, useLiveSessions } from '@/hooks/useApi';
+import { LiveCockpitChart } from '@/components/widgets/LiveCockpitChart';
 import { cn } from '@/lib/utils';
 import {
   formatCount, formatCountUnit, formatDuration, formatPercentRaw,
@@ -34,6 +35,7 @@ export function LiveNowTab() {
   return (
     <div className="space-y-6">
       <SecondStrip />
+      <LiveCockpitChart />
       <LiveSessionPulse />
     </div>
   );

@@ -71,106 +71,49 @@ function CalmEmpty({ liveSessions }: { liveSessions: LiveSession[] }) {
 
   return (
     <Card className="overflow-hidden border-chart-2/40 bg-gradient-to-br from-chart-2/[0.04] via-card to-card">
-      <CardContent className="grid gap-8 px-8 py-12 lg:grid-cols-[1fr_auto] lg:items-center">
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-chart-2/30 bg-chart-2/10">
-              <CheckCheck className="h-5 w-5 text-chart-2" />
-            </span>
-            <div>
-              <p className="text-base font-semibold">No pending decisions</p>
-              <p className="text-xs text-muted-foreground">
-                Parser is watching <span className="num">{formatCountUnit(liveSessions.length, 'live session')}</span> for
-                {' '}<code className="rounded bg-muted px-1 font-mono text-[10px]">DECISION:</code> markers.
-              </p>
-            </div>
-          </div>
-
-          <p className="max-w-md text-sm text-muted-foreground">
-            Stream-mode tasks pause when the model emits a {' '}
-            <code className="rounded bg-muted px-1 font-mono text-[11px]">DECISION:</code>
-            {' '}line. Each pause becomes a card here with the prompt, the session, and a
-            reply box. While the queue is quiet, the dispatcher is idle.
-          </p>
-
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: '/compose' })}
-              className="gap-1.5"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Queue a task
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => navigate({ to: '/live', search: { tab: 'now' } as never })}
-              className="gap-1.5 text-muted-foreground"
-            >
-              See what's running now
-              <ArrowUpRight className="h-3 w-3" />
-            </Button>
+      <CardContent className="space-y-4 px-8 py-12">
+        <div className="flex items-center gap-3">
+          <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-chart-2/30 bg-chart-2/10">
+            <CheckCheck className="h-5 w-5 text-chart-2" />
+          </span>
+          <div>
+            <p className="text-base font-semibold">No pending decisions</p>
+            <p className="text-xs text-muted-foreground">
+              Parser is watching <span className="num">{formatCountUnit(liveSessions.length, 'live session')}</span> for
+              {' '}<code className="rounded bg-muted px-1 font-mono text-[10px]">DECISION:</code> markers.
+            </p>
           </div>
         </div>
 
-        <SessionsAtRisk sessions={liveSessions} />
+        <p className="max-w-md text-sm text-muted-foreground">
+          Stream-mode tasks pause when the model emits a {' '}
+          <code className="rounded bg-muted px-1 font-mono text-[11px]">DECISION:</code>
+          {' '}line. Each pause becomes a card here with the prompt, the session, and a
+          reply box. While the queue is quiet, the dispatcher is idle.
+        </p>
+
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => navigate({ to: '/compose' })}
+            className="gap-1.5"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Queue a task
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => navigate({ to: '/live', search: { tab: 'now' } as never })}
+            className="gap-1.5 text-muted-foreground"
+          >
+            See what's running now
+            <ArrowUpRight className="h-3 w-3" />
+          </Button>
+        </div>
       </CardContent>
     </Card>
-  );
-}
-
-// Sister panel inside the empty state — three live sessions whose next pause
-// could land here. Uses a different visual grammar from PulseTile (compact
-// rows) to avoid copying the Now tab.
-function SessionsAtRisk({ sessions }: { sessions: LiveSession[] }) {
-  const drillNav = useDrillNav();
-  if (sessions.length === 0) {
-    return (
-      <div className="hidden w-72 lg:block">
-        <div className="rounded-md border border-dashed border-border/60 bg-muted/10 px-4 py-6 text-center">
-          <Terminal className="mx-auto h-4 w-4 text-muted-foreground/50" />
-          <p className="num mt-2 text-[11px] text-muted-foreground">
-            No live sessions
-          </p>
-        </div>
-      </div>
-    );
-  }
-  const top = sessions.slice(0, 3);
-  return (
-    <div className="w-full lg:w-72">
-      <p className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
-        Watching
-      </p>
-      <div className="space-y-1.5">
-        {top.map((s) => (
-          <button
-            key={s.session_id}
-            type="button"
-            onClick={() =>
-              drillNav(
-                `/session/${s.session_id}`,
-                `Session · ${s.project ?? s.session_id.slice(0, 6)}`,
-              )
-            }
-            className="flex w-full items-center gap-2 rounded-md border bg-card px-3 py-2 text-left transition-colors hover:border-foreground/20 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="relative inline-flex h-1.5 w-1.5 shrink-0">
-              <span className="absolute inset-0 animate-ping rounded-full bg-chart-2/60" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-chart-2" />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
-              {s.project ?? s.session_id.slice(0, 8)}
-            </span>
-            <span className="num text-[10px] text-muted-foreground">
-              {formatRelativeTime(s.last_activity)}
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 

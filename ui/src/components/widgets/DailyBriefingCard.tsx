@@ -306,21 +306,18 @@ function buildSignals(a: BuildArgs): Signal[] {
     });
   }
 
-  // Live session callout — what's running right now
+  // Live session callout — count + drill only. The roster (project, model,
+  // duration, tool tape, etc.) lives canonically on /live?tab=now. Showing
+  // the top session's metadata here duplicated the Live-tab pulse and
+  // pulled the briefing into "is anything running?" territory that's
+  // better served by a one-click drill.
   if (a.liveCount > 0) {
-    const top = [...a.liveSessions].sort(
-      (x, y) => new Date(y.last_activity).getTime() - new Date(x.last_activity).getTime(),
-    )[0];
-    if (top) {
-      const startedMs = top.started_at ? Date.now() - new Date(top.started_at).getTime() : 0;
-      const totalRecent = a.liveSessions.reduce((s, x) => s + x.tools_recent, 0);
-      out.push({
-        tone: 'info',
-        icon: Zap,
-        text: `${a.liveCount} session${a.liveCount === 1 ? '' : 's'} running on ${top.project ?? top.session_id.slice(0, 8)}`,
-        detail: `${formatCountUnit(totalRecent, 'call')}/min · running ${formatDuration(startedMs)}`,
-      });
-    }
+    out.push({
+      tone: 'info',
+      icon: Zap,
+      text: `${a.liveCount} session${a.liveCount === 1 ? '' : 's'} running right now`,
+      cta: { label: 'Open Live', to: '/live?tab=now' },
+    });
   }
 
   // Single-project dominance

@@ -33,7 +33,10 @@ export type StatBoxProps = {
  */
 export function StatBox({ kicker, value, sub, tone = 'default', className }: StatBoxProps) {
   return (
-    <div className={cn('flex flex-col gap-0.5 rounded-md border bg-muted/20 px-3 py-2', className)}>
+    // h-full so every box stretches to fill its grid row — otherwise each
+    // card sizes to its own content and a sibling with a wrapped sub-line
+    // (2 lines vs 1) renders taller, breaking row alignment.
+    <div className={cn('flex h-full flex-col gap-0.5 rounded-md border bg-muted/20 px-3 py-2', className)}>
       <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{kicker}</span>
       <span className={cn('num text-sm font-semibold', toneClass(tone))}>{value}</span>
       {sub && <span className="text-[10px] text-muted-foreground">{sub}</span>}

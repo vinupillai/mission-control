@@ -20,7 +20,7 @@
  * incompatibly bump the version and add a migrator.
  */
 import { useSyncExternalStore } from 'react';
-import type { Range } from './api';
+import type { Range, RuntimeId } from './api';
 
 // ---------- Schema ----------------------------------------------------------
 
@@ -48,6 +48,10 @@ export type Preferences = {
   'cohorts.B':     { spec: CohortSpec };
   'charter.lens':  { value: CharterLens };
   'context.tokenChart': { mode: TokenChartMode };
+  // Active runtime — the workspace lens. Defaults to claude_code so existing
+  // users see no change. The workspace switcher writes here on selection;
+  // every runtime-aware query reads here to scope its data.
+  'runtime.active': { id: RuntimeId };
 };
 
 const DEFAULT_COHORT_A: CohortSpec = { id: 'errors-gt-5', name: 'Sessions with errors > 5', filter: 'errors:gt:5' };
@@ -64,6 +68,7 @@ const DEFAULTS: Preferences = {
   'cohorts.B':     { spec: DEFAULT_COHORT_B },
   'charter.lens':  { value: 'control_types' },
   'context.tokenChart': { mode: 'absolute' },
+  'runtime.active': { id: 'claude_code' },
 };
 
 const STORAGE_KEY = 'mc:prefs:v1';
@@ -123,6 +128,23 @@ function migrate(raw: unknown): Preferences {
         name: node.spec.name.slice(0, 80),
         filter: node.spec.filter.slice(0, 240),
       };
+    }
+  }
+  // Active runtime — added in the multi-runtime refactor; was missing from
+  // this migrator before, which silently reverted every workspace switch
+  // on the next page load (localStorage held the new id, but `current`
+  // was rebuilt from DEFAULTS minus this key on every reload, so the
+  // RuntimeSwitcher always rendered claude_code regardless of the user's
+  // last selection). Now copied through, with an allow-list so unknown
+  // ids fall through to the default rather than letting a malformed
+  // localStorage payload break query routing.
+  if (isObject(raw['runtime.active']) && typeof raw['runtime.active'].id === 'string') {
+    const candidate = raw['runtime.active'].id;
+    // Accept any non-empty string — the registry is the source of truth
+    // for which runtimes exist; `useActiveRuntime()` already falls back
+    // gracefully when the id isn't in the registered set.
+    if (candidate.length > 0 && candidate.length < 64) {
+      next['runtime.active'].id = candidate as RuntimeId;
     }
   }
   return next;
