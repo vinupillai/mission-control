@@ -14,9 +14,6 @@ A subclass of `RuntimeAdapter` (`scripts/runtimes/base.py`) that knows how to de
 ### Action
 A closing-loop mutation against the active runtime's substrate: `create-skill`, `add-hook`, `create-agent`, `create-command`, `enrich-memory`, `append-claude-md`. Surfaced via the `<ActionConfirmSheet>` with a unified diff; logged append-only to `actions_log` with status `preview` / `applied` / `failed` / `reverted`. → `40-closing-loop.md`.
 
-### ACC
-The Architecture Command Centre — a separate enterprise-banking architecture toolkit. NOT part of Mission Control. Mention only as a reference point for documentation style.
-
 ### Axiom
 One of seven non-negotiable principles defined in `~/dna/harness-dna.md`: model-reasons-harness-enforces, graduated layering, append-only auditability, context-as-scarce-resource, fail-closed, coordination simplicity, harness-first. Applied to every architecture decision in this codebase.
 
