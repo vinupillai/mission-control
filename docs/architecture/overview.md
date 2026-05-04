@@ -193,7 +193,7 @@ mission-control/
 ├── scripts/
 │   ├── server.py          # FastAPI + lifespan loops
 │   ├── db.py              # schema + transaction helper
-│   ├── sync_sessions.py   # legacy Claude Code ingest path; runtime-tagged
+│   ├── sync_sessions.py   # Claude Code JSONL ingest helper
 │   ├── runtimes/
 │   │   ├── base.py        # RuntimeAdapter contract
 │   │   ├── manifest.py    # the seam
