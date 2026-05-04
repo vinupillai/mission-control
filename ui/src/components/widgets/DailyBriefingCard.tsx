@@ -182,7 +182,26 @@ type BuildArgs = {
 function buildSignals(a: BuildArgs): Signal[] {
   const out: Signal[] = [];
 
-  // Spend signal vs weekday baseline
+  // Spend signal — emits a neutral-or-warn signal whenever there's enough
+  // activity to make a cost drill meaningful. The CTA is universal: ANY
+  // runtime with sessions today gets a path to /cost-detail from the
+  // briefing, even when cost is $0 (the cost-detail page can still show
+  // historical context, baseline calibration progress, and per-session
+  // breakdowns with cost=0). Tiers:
+  //   1. Heavy day  (≥130% of weekday baseline)   → warn + drill CTA
+  //   2. Quiet day  (≤50% of weekday baseline)    → info + drill CTA
+  //   3. Within-band day with cost recorded        → info + drill CTA
+  //   4. Within-band day with sessions but no cost → info + drill CTA, copy
+  //                                                  flags the data gap
+  //   5. Baseline n/a + cost recorded             → info + drill CTA
+  //   6. Baseline n/a + sessions but no cost      → info + drill CTA, same gap copy
+  // The "sessions > 0 but cost === 0" case occurs when the runtime's
+  // ingest hasn't yet attributed token usage for today's activity (e.g.
+  // a long-running session that started yesterday — its tool_calls land
+  // in today's bucket, but session_token_deltas may still be keyed off
+  // yesterday's date). Without this tier, those runtimes had no path
+  // from the briefing into the cost surface.
+  const hasActivityToday = a.today.sessions > 0 || a.today.tool_calls > 0;
   if (a.baseline?.pct_of_weekday_avg != null) {
     const pct = a.baseline.pct_of_weekday_avg;
     if (pct >= 130 && a.today.cost_usd > 0) {
@@ -199,8 +218,47 @@ function buildSignals(a: BuildArgs): Signal[] {
         icon: TrendingDown,
         text: `Today is ${formatPercentRaw(pct)} of your weekday average — quieter than usual`,
         detail: `${formatCost(a.today.cost_usd)} so far · weekday avg ${formatCost(a.baseline.weekday_avg_cost)}`,
+        cta: { label: 'Open cost detail', to: '/cost-detail' },
+      });
+    } else if (a.today.cost_usd > 0) {
+      out.push({
+        tone: 'info',
+        icon: TrendingUp,
+        text: `Today's spend ${formatCost(a.today.cost_usd)} · ${formatPercentRaw(pct)} of weekday avg`,
+        detail: `weekday avg ${formatCost(a.baseline.weekday_avg_cost)}`,
+        cta: { label: 'Open cost detail', to: '/cost-detail' },
+      });
+    } else if (hasActivityToday) {
+      out.push({
+        tone: 'info',
+        icon: TrendingUp,
+        text: `Today's activity recorded · spend not yet attributed`,
+        detail: `${a.today.sessions} session${a.today.sessions === 1 ? '' : 's'} · ${a.today.tool_calls} tool call${a.today.tool_calls === 1 ? '' : 's'} · cost will appear once token deltas land for today`,
+        cta: { label: 'Open cost detail', to: '/cost-detail' },
       });
     }
+  } else if (a.today.cost_usd > 0) {
+    // Baseline isn't established yet — typical for a fresh install or a
+    // newly-detected runtime. Surface the spend with a neutral signal so
+    // the cost-detail drill is still reachable from the briefing.
+    out.push({
+      tone: 'info',
+      icon: TrendingUp,
+      text: `Today's spend ${formatCost(a.today.cost_usd)}`,
+      detail: 'No weekday baseline yet — comparison will appear once a prior same-weekday session has been ingested',
+      cta: { label: 'Open cost detail', to: '/cost-detail' },
+    });
+  } else if (hasActivityToday) {
+    // No baseline AND no cost yet, but sessions exist. This is the Codex-
+    // on-day-1 case the comment above anticipated. Emit a neutral signal
+    // so the user can still drill into cost detail (and see why it's zero).
+    out.push({
+      tone: 'info',
+      icon: TrendingUp,
+      text: `Today's activity recorded · ${a.today.sessions} session${a.today.sessions === 1 ? '' : 's'} · ${a.today.tool_calls} tool call${a.today.tool_calls === 1 ? '' : 's'}`,
+      detail: 'No spend attributed yet for today, and no weekday baseline. Both will populate as ingest catches up.',
+      cta: { label: 'Open cost detail', to: '/cost-detail' },
+    });
   }
 
   // Cache health

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { ArrowRight, ArrowUpRight, TrendingUp, Coins, Zap, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { tabsByHub, type Hub } from '@/lib/routes';
 import { useDrillNav } from '@/lib/use-drill-nav';
-import { useSummary, useUsage, useSessions, useBaseline } from '@/hooks/useApi';
+import { useSummary, useUsage, useSessions, useBaseline, useRuntimes } from '@/hooks/useApi';
+import { useManifest, useActiveRuntime } from '@/lib/runtime';
 import { TimelineStrip } from '@/components/charts/TimelineStrip';
 import { HistoryTab } from '@/components/widgets/HistoryTab';
 const LibraryPatternsBriefing = lazy(() =>
@@ -115,6 +116,50 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
   const usage = useUsage('30d');
   const baseline = useBaseline();
   const recent = useSessions('7d', 5);
+  const { manifest } = useManifest();
+  const ratesAttribution = manifest?.vocab.rates_attribution ?? 'published rates';
+  const agentPronoun = manifest?.vocab.agent_pronoun ?? 'agent';
+  // No-active-runtime gate. When zero opted-in runtimes are tracking,
+  // every KPI tile / chart / list below would show 0s — the user has no
+  // signal to act on. Render a focused empty state that routes to
+  // Discovery, where they can Add or Resume a runtime.
+  const { data: runtimesData } = useRuntimes();
+  const runtimeItems = runtimesData?.items ?? [];
+  // Legacy server with no lifecycle_status fields — treat any returned
+  // runtime as effectively active so the empty state doesn't fire on a
+  // pre-deploy backend. The user-facing message below is only shown when
+  // the lifecycle layer is actually in play.
+  const hasLifecycleData = runtimeItems.some((r) => r.lifecycle_status != null);
+  const noActive = hasLifecycleData
+    && runtimeItems.length > 0
+    && runtimeItems.every((r) => r.lifecycle_status !== 'active');
+  if (noActive) {
+    const hasInactive = runtimeItems.some((r) => r.lifecycle_status === 'inactive');
+    return (
+      <div className="space-y-8">
+        <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
+        <Card className="border-amber-500/30 bg-amber-500/[0.04]">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              No active runtimes
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {hasInactive
+                ? 'Every runtime is paused, so Mission Control isn\'t ingesting any new data right now. Resume a runtime from Discovery to start collecting again.'
+                : 'You haven\'t added a runtime yet. Mission Control discovers AI coding runtimes installed on this machine — open Discovery to add one.'}
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Button onClick={() => navigate({ to: '/onboarding' })} className="gap-1.5">
+              Open Discovery
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
 
   const last14: number[] = (usage.data?.days ?? []).slice(-14).map((d) =>
     d.input_tokens + d.output_tokens + d.cache_read_tokens + d.cache_create_tokens,
@@ -156,6 +201,16 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           spark={last14}
           drillTo="/cost-detail"
           drillLabel="Cost & token detail"
+          tooltip={
+            <>
+              <div className="font-medium">Total tokens billed today</div>
+              <div className="text-muted-foreground">
+                Sum of input + output + cache-read + cache-create tokens across every session you've
+                run today (local-time bucketed). The delta compares against yesterday; the sparkline
+                is the 14-day trend. Click to drill into the cost-detail breakdown.
+              </div>
+            </>
+          }
         />
         <KpiTile
           icon={<Coins className="h-3.5 w-3.5" />}
@@ -171,6 +226,17 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           }
           drillTo="/cost-detail"
           drillLabel="Cost detail"
+          tooltip={
+            <>
+              <div className="font-medium">Today's spend</div>
+              <div className="text-muted-foreground">
+                Cost in USD computed from token mix at {ratesAttribution} per model. The
+                delta is signed against yesterday and inverted (down = good); the subtitle shows
+                today's spend as a percentage of your same-weekday rolling average — so Wednesday
+                compares against your typical Wednesday, not against Monday.
+              </div>
+            </>
+          }
         />
         <KpiTile
           icon={<TrendingUp className="h-3.5 w-3.5" />}
@@ -185,6 +251,18 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           }
           spark={last14Cache.map((v) => v * 100)}
           sparkLegend="14-day hit %"
+          tooltip={
+            <>
+              <div className="font-medium">Prompt-cache hit rate</div>
+              <div className="text-muted-foreground">
+                Cache-read tokens divided by total input-side tokens (input + cache-read +
+                cache-create). Higher = more of today's prompt was reused from cache rather than
+                re-read fresh, which is the cheapest input class. Below ~70% suggests the cache is
+                being invalidated more than necessary; above ~90% means the harness is reusing
+                context efficiently.
+              </div>
+            </>
+          }
         />
         <KpiTile
           icon={<AlertTriangle className="h-3.5 w-3.5" />}
@@ -196,6 +274,16 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           spark={last14Sessions}
           drillTo="/library?tab=history"
           drillLabel="Library · History"
+          tooltip={
+            <>
+              <div className="font-medium">Distinct {agentPronoun} sessions today</div>
+              <div className="text-muted-foreground">
+                Each row is one session_id from your JSONL projects directory. The subtitle counts
+                total tool calls and errors across those sessions. Click to drill into Library ·
+                History for the per-session timeline.
+              </div>
+            </>
+          }
         />
       </div>
 
@@ -437,10 +525,25 @@ function TabbedHubShape({
   label: string;
   blurb?: string;
 }) {
-  const tabs = tabsByHub[hubKey];
+  const allTabs = tabsByHub[hubKey];
+  const { metadata } = useActiveRuntime();
+  // Filter tabs by capability requirements declared in routes.ts. A tab whose
+  // `requires` set isn't satisfied by the active runtime's capability list is
+  // never rendered — no empty states, no greyed-out triggers, just absent.
+  // The Subagents tab gating on `subagents_anthropic_style` is the canonical
+  // example: hidden on Codex (which uses goals, a different concept).
+  const tabs = useMemo(() => {
+    const caps = new Set(metadata?.capabilities ?? []);
+    // While the registry hasn't loaded yet, don't filter — show every tab so
+    // the user doesn't see content disappear after first paint. The
+    // capabilities are stable across reloads, so this only matters for the
+    // very first render.
+    if (!metadata) return allTabs;
+    return allTabs.filter((t) => !t.requires || t.requires.every((c) => caps.has(c)));
+  }, [allTabs, metadata]);
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { tab?: string };
-  const active = (search?.tab as string) || tabs[0].value;
+  const active = (search?.tab as string) || tabs[0]?.value || allTabs[0].value;
 
   return (
     <div className="space-y-6">

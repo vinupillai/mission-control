@@ -3,7 +3,6 @@ node_modules/
 *.log
 .env
 .env.local
-build-your-own-dashboard-prompt.md
 
 # SQLite databases (local only)
 *.db
@@ -34,8 +33,13 @@ ui/node_modules/
 
 # Local-only design + planning + journals (kept on disk, never committed)
 specs/
-docs/
 dna/
+
+# Documentation directory — track only the public-documentation set.
+# The local planning files (designs/, claude designs/, harness engineering/,
+# build-your-own-dashboard-prompt.md, etc.) stay ignored.
+docs/*
+!docs/[0-9][0-9]-*.md
 
 # Git worktrees for isolated implementation work
 .worktrees/

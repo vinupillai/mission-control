@@ -1,0 +1,128 @@
+---
+purpose: the Playwright parity harness — three specs, what they assert, how to extend
+canonical_for: end-to-end testing
+loads_with: 15-multi-runtime-seam.md (invariants the harness enforces) · 90-coding-rules.md
+---
+
+# Playwright harness
+
+Three spec files under `ui/tests/`. Together they enforce the multi-runtime invariants on every change.
+
+```bash
+cd ui && npx playwright test
+```
+
+Uses the user's installed Chrome (`channel: 'chrome'` in `playwright.config.ts`) — the bundled chromium-headless-shell needs macOS 12+; this codebase is macOS-11 compatible.
+
+## `runtime-parity.spec.ts` — top-level surface walk
+
+Iterates `SURFACES × RUNTIMES`. Each visit:
+- Seeds localStorage with the target runtime.
+- Navigates to the surface URL.
+- Screenshots to `test-results/<runtime>/<surface>.png`.
+- Asserts:
+  - localStorage `runtime.active.id` flipped (the seed actually took).
+  - **No React error boundary fallback** ("Something went wrong" / "reload" / "error boundary").
+  - **No console errors** (excluding HMR, DevTools, favicon, expected 404 noise).
+  - **No `undefined` / `NaN` / `[object Object]`** in rendered DOM text.
+  - **No cross-runtime vendor leaks** (Claude/Anthropic copy on Codex surfaces and vice versa, except System + Onboarding which intentionally name both).
+- Aggregates findings to `test-results/parity-findings.md`.
+
+To add a surface:
+
+```typescript
+// ui/tests/runtime-parity.spec.ts
+const SURFACES = [
+  // ...
+  { name: 'my-new-screen', path: '/my/path?tab=foo' },
+];
+```
+
+## `runtime-drill-ins.spec.ts` — drill pages + adapter contract
+
+Top-level routes don't exercise per-session pages because their paths are runtime-specific. This spec:
+
+- Resolves a real session id per runtime in `beforeAll` (queries `/api/sessions?runtime=...&limit=1`).
+- For each runtime, asserts:
+  - `/api/sessions/{id}` returns non-empty `tools` and `tool_count > 0`.
+  - `/api/activity/timeline` for that session returns non-zero cells.
+  - `/api/sessions/{id}/replay` returns non-empty `events` AND `context_fill` AND `counts.tool_use > 0` — the structural check that catches concept-shaped-in-endpoint regressions.
+  - `/session/<id>` and `/replay/<id>` pages render without error boundaries.
+  - The role bars on `/replay/<id>` actually carry visible labels.
+  - **Adapter manifest contract** — every registered runtime publishes a non-empty `vocab.runtime_brand`, `vocab.agent_pronoun`, `substrate.home`, and at least one capability.
+  - **Per-runtime cache by-model** doesn't leak gpt-* into Claude's view or claude-* into Codex's.
+- Aggregates findings to `test-results/drill-in-findings.md`.
+
+## `runtime-persistence.spec.ts` — workspace switch round-trip
+
+Catches the migrate-drop bug where workspace switches silently revert on next reload because `preferences.migrate()` didn't copy a new field.
+
+The earlier specs seed localStorage via `addInitScript` BEFORE the page module loads — they wouldn't catch the bug. This spec does it the user way:
+
+- Lands on `/today` with no localStorage seeding.
+- Reads the visible runtime brand from the sidebar.
+- Clicks the workspace switcher → picks the OPPOSITE runtime → asserts brand + localStorage flipped.
+- **`page.reload()`** — the round-trip the migrate-drop bug failed.
+- Asserts the brand AND localStorage still match the chosen runtime.
+
+If `preferences.ts` ever gets a new key without a corresponding `migrate()` clause, this test catches it on the next switcher-driven reload.
+
+## Bug classes the harness catches
+
+| Bug class | Caught by |
+|---|---|
+| Stale React Query cache after workspace switch | parity (no cross-runtime DOM bleed) |
+| Endpoint that 422s/500s on one runtime's data shape | parity (console errors) + drill-ins (status assertions) |
+| Component throws on Codex's sparse data | parity (no `undefined`/`NaN`) |
+| Vendor copy leaks onto wrong runtime | parity (substring scan) |
+| Capability-gated tab whose URL deep-link bypasses gate | parity (URL navigation respects capabilities) |
+| Hooks-rule violations behind early returns | parity (re-renders after seeded state) |
+| localStorage migration silently drops field | persistence (the canonical bug class) |
+
+## Extending the harness
+
+When you add a new screen:
+
+1. Append to `SURFACES` in `runtime-parity.spec.ts`.
+2. If the screen has a deep-link param, add a drill-in case in `runtime-drill-ins.spec.ts`.
+3. Run `npx playwright test`. Both runtimes must pass before the screen ships.
+
+When you add a new runtime:
+
+1. Append the new runtime id to `RUNTIMES` in `runtime-parity.spec.ts`.
+2. Add it to `RuntimeId` in `lib/api.ts`.
+3. Run the harness. The third spec (persistence) doesn't need updating — it picks the OPPOSITE runtime dynamically.
+
+## Local development workflow
+
+Run the harness while developing. Three terminals:
+
+```bash
+# Terminal 1
+python3 scripts/server.py
+# Terminal 2
+cd ui && npm run dev
+# Terminal 3
+cd ui && npx playwright test --reporter=line --workers=1
+```
+
+Run a single spec:
+
+```bash
+npx playwright test runtime-parity.spec.ts -g "renders today"
+```
+
+## Why this matters
+
+The harness has caught real bugs in production before the user did, including:
+
+- A `_sync_once` filter that quietly skipped one runtime's ingest.
+- A vendor string that survived a refactor and started showing on the other runtime.
+- A capability-gated route whose URL deep-link bypassed the gate.
+- A migrate-drop bug that survived months because every other test seeded localStorage in a way that hid it.
+
+It's not a passive safety net — it's the structural defence that makes "every screen renders correctly under any runtime" a true invariant rather than an aspirational goal.
+
+## Pre-existing failure
+
+The `runtime-drill-ins.spec.ts` test "replay page renders without error" for `claude_code` is currently failing on `main` (not introduced by recent changes — verified by git stash). Investigation pending — see the open issue. Doesn't affect the other 68 tests.

@@ -1,0 +1,106 @@
+{
+  "schemaVersion": "1",
+  "lastUpdated": "2026-05-03",
+  "source": "Adopted from sift/packages/core/src/providers/pricing.json (last verified 2026-04-26). OpenAI rows seeded from public published rates; verify against vendor pricing page or LiteLLM's model_prices_and_context_window.json before relying on absolute cost numbers.",
+  "models": [
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-6",
+      "inputPricePerMToken": 3.00,
+      "outputPricePerMToken": 15.00,
+      "cacheReadPricePerMToken": 0.30,
+      "cacheWritePricePerMToken": 3.75,
+      "contextWindow": 1000000
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-5",
+      "inputPricePerMToken": 3.00,
+      "outputPricePerMToken": 15.00,
+      "cacheReadPricePerMToken": 0.30,
+      "cacheWritePricePerMToken": 3.75,
+      "contextWindow": 1000000
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-7",
+      "inputPricePerMToken": 5.00,
+      "outputPricePerMToken": 25.00,
+      "cacheReadPricePerMToken": 0.50,
+      "cacheWritePricePerMToken": 6.25,
+      "contextWindow": 1000000
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-6",
+      "inputPricePerMToken": 5.00,
+      "outputPricePerMToken": 25.00,
+      "cacheReadPricePerMToken": 0.50,
+      "cacheWritePricePerMToken": 6.25,
+      "contextWindow": 1000000
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-5",
+      "inputPricePerMToken": 5.00,
+      "outputPricePerMToken": 25.00,
+      "cacheReadPricePerMToken": 0.50,
+      "cacheWritePricePerMToken": 6.25,
+      "contextWindow": 1000000
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "inputPricePerMToken": 1.00,
+      "outputPricePerMToken": 5.00,
+      "cacheReadPricePerMToken": 0.10,
+      "cacheWritePricePerMToken": 1.25,
+      "contextWindow": 200000
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.5",
+      "inputPricePerMToken": 2.50,
+      "outputPricePerMToken": 10.00,
+      "cacheReadPricePerMToken": 0.25,
+      "cacheWritePricePerMToken": null,
+      "contextWindow": 258400
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5",
+      "inputPricePerMToken": 1.25,
+      "outputPricePerMToken": 10.00,
+      "cacheReadPricePerMToken": 0.125,
+      "cacheWritePricePerMToken": null,
+      "contextWindow": 200000
+    },
+    {
+      "provider": "openai",
+      "model": "o3",
+      "inputPricePerMToken": 2.00,
+      "outputPricePerMToken": 8.00,
+      "cacheReadPricePerMToken": 0.50,
+      "cacheWritePricePerMToken": null,
+      "contextWindow": 200000
+    },
+    {
+      "provider": "openai",
+      "model": "o3-mini",
+      "inputPricePerMToken": 1.10,
+      "outputPricePerMToken": 4.40,
+      "cacheReadPricePerMToken": 0.55,
+      "cacheWritePricePerMToken": null,
+      "contextWindow": 200000
+    },
+    {
+      "provider": "openai",
+      "model": "o4-mini",
+      "inputPricePerMToken": 1.10,
+      "outputPricePerMToken": 4.40,
+      "cacheReadPricePerMToken": 0.275,
+      "cacheWritePricePerMToken": null,
+      "contextWindow": 200000
+    }
+  ]
+}

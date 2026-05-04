@@ -12,7 +12,10 @@ from pathlib import Path
 from typing import Iterator
 
 
-DB_DIR = Path(os.environ.get("MC_DATA_DIR", str(Path.home() / ".mission-control")))
+# `or` (not the .get default) so an empty `MC_DATA_DIR=` line in .env
+# doesn't override the home-dir fallback. dotenv loads empty values as
+# empty strings, which `os.environ.get("KEY", default)` won't replace.
+DB_DIR = Path(os.environ.get("MC_DATA_DIR") or str(Path.home() / ".mission-control"))
 DB_PATH = DB_DIR / "mission-control.db"
 
 
@@ -166,6 +169,82 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # 'applied' → 'reverted'. Append-only audit invariant preserved (no row
     # deletion; the reversal is a state transition, not erasure).
     _migrate_add_column(conn, "actions_log", "uninstalled_at", "TEXT")
+
+    # Phase — rich error capture. The `error` column historically only carried
+    # the literal flag 'tool_result.is_error'; the actual error text from the
+    # JSONL tool_result.content was discarded. Adding `error_text` lets the
+    # session-errors drill sheet show the user what actually went wrong.
+    # Truncated to ~4 KB at write time to keep row size sane.
+    _migrate_add_column(conn, "tool_calls", "error_text", "TEXT")
+
+    # Multi-runtime seam — every observed session and every applied action
+    # carries a `runtime` ('claude_code' | 'codex' | 'gemini_cli' | …) and
+    # the `runtime_version` captured at write time. Existing rows backfill
+    # to 'claude_code' so the dashboard's pre-seam history doesn't move.
+    # tool_calls and session_token_deltas inherit runtime via session_id —
+    # carrying it on those tables would duplicate state without buying us
+    # anything (the join is already there). actions_log gets its own copy
+    # because an Apply mutates the substrate of the runtime that was active
+    # at install time, and that's a property of the action — not the
+    # session it might have come from (some Applies have no source session).
+    _migrate_add_column(conn, "sessions",     "runtime",          "TEXT NOT NULL DEFAULT 'claude_code'")
+    _migrate_add_column(conn, "sessions",     "runtime_version",  "TEXT")
+    _migrate_add_column(conn, "actions_log",  "runtime",          "TEXT NOT NULL DEFAULT 'claude_code'")
+    _migrate_add_column(conn, "actions_log",  "runtime_version",  "TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_runtime ON sessions(runtime)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_actions_log_runtime ON actions_log(runtime)")
+
+    # Runtime lifecycle — user-controlled state machine layered on top of the
+    # detection signal. Adapters self-register at import; this table tracks
+    # which runtimes the user has opted into, paused, or removed. Status
+    # values: 'active' (ingest runs, switcher shows green), 'inactive' (data
+    # preserved, ingest skipped, switcher shows paused). Absence of a row =
+    # 'discovered' if detect()=True else 'not_detected'. Status is the only
+    # mutable field; added_at / deactivated_at are audit timestamps.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS runtime_lifecycle (
+            id              TEXT PRIMARY KEY,
+            status          TEXT NOT NULL CHECK (status IN ('active', 'inactive')),
+            added_at        TEXT NOT NULL,
+            deactivated_at  TEXT
+        )
+    """)
+    # One-time migration courtesy: any runtime that already has session rows
+    # before this column landed gets auto-activated, so existing users don't
+    # face a blank dashboard on the upgrade. Net-new runtimes (registered
+    # but no sessions yet) stay 'discovered' until the user explicitly Adds
+    # them — that's the new gate this feature introduces. INSERT OR IGNORE
+    # makes the migration idempotent across boots.
+    rows = conn.execute(
+        "SELECT runtime, MIN(started_at) AS first_seen FROM sessions GROUP BY runtime"
+    ).fetchall()
+    for r in rows:
+        rid = r["runtime"]
+        first = r["first_seen"] or _now_iso()
+        conn.execute(
+            "INSERT OR IGNORE INTO runtime_lifecycle (id, status, added_at) VALUES (?, 'active', ?)",
+            (rid, first),
+        )
+
+
+def _now_iso() -> str:
+    """Local helper to avoid importing datetime at module top — keeps the
+    db module's cold-import surface thin."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_runtime_lifecycle(conn: sqlite3.Connection) -> dict[str, dict[str, object]]:
+    """Snapshot the lifecycle table keyed by runtime id. Empty dict when no
+    rows exist — callers treat absence as 'discovered' / 'not_detected'."""
+    out: dict[str, dict[str, object]] = {}
+    for r in conn.execute("SELECT id, status, added_at, deactivated_at FROM runtime_lifecycle"):
+        out[r["id"]] = {
+            "status": r["status"],
+            "added_at": r["added_at"],
+            "deactivated_at": r["deactivated_at"],
+        }
+    return out
 
 
 def reset_db() -> None:

@@ -14,27 +14,70 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import sys
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
 # Resolve sibling modules — the script may be run from any cwd.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# Load `.env` from the repo root before anything else looks at os.environ.
+# python-dotenv is intentionally optional — if a deployment doesn't have it
+# installed we silently fall back to whatever the parent shell already set.
+# Existing values in os.environ are NOT overridden (override=False) so a
+# CI / launchd / docker env-var still wins over the dotfile.
+try:
+    from dotenv import load_dotenv  # type: ignore[import-not-found]
+    _repo_root = Path(__file__).resolve().parent.parent
+    load_dotenv(_repo_root / ".env", override=False)
+except ImportError:
+    pass
+
 from fastapi import FastAPI, HTTPException, Query  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
-from db import connect, init_schema  # noqa: E402
-from sync_sessions import sync as run_sync  # noqa: E402
+from db import connect, init_schema, transaction  # noqa: E402
 from charter import compute_state as charter_compute_state  # noqa: E402
+from runtimes import REGISTRY as RUNTIME_REGISTRY  # noqa: E402
+from runtimes.rates import (  # noqa: E402
+    cache_age_seconds as _rates_cache_age,
+    cache_source as _rates_cache_source,
+    fetch_and_cache as _rates_fetch_and_cache,
+    reset_cache as _rates_reset_cache,
+    upstream_url as _rates_upstream_url,
+)
+
+# `sync_sessions.sync` is no longer called directly from server.py — every
+# ingest now flows through `RuntimeAdapter.ingest()`. ClaudeCodeAdapter
+# lazy-imports it internally so cold-start doesn't pay the tokenizer load.
+
+# How often the lifespan loop checks the rate cache + refreshes from
+# upstream. 24 hours by default; override via env for testing. The
+# fetcher itself is cheap (a single HTTPS GET, ~250 KB JSON) but pricing
+# data doesn't change minute-to-minute, so daily is the right cadence.
+RATES_REFRESH_INTERVAL_S = int(__import__("os").environ.get("MC_RATES_REFRESH_S", "86400"))
 
 
-SYNC_INTERVAL_SECONDS = int(__import__("os").environ.get("MC_SYNC_INTERVAL", "30"))
+SYNC_INTERVAL_SECONDS = int(__import__("os").environ.get("MC_SYNC_INTERVAL", "10"))
 START_TIME = time.time()
 LAST_SYNC: dict[str, Any] = {"at": None, "counts": None, "duration_ms": None}
+
+# In-progress ingest tracker. Populated when an adapter.ingest() is mid-call;
+# cleared as soon as it returns or raises. Surfaces as `ingesting: true` on
+# `/api/runtimes` so every UI surface (workspace switcher dot, Discovery
+# badge, Today empty state) can show a "Ingesting" pulsating state instead
+# of "Active" while data is actively being written. Module-level set is
+# fine — Python's GIL makes single-element add/discard atomic, and the
+# ingest loop is sequential per runtime.
+INGESTING_RUNTIMES: set[str] = set()
+LAST_RATES_SYNC: dict[str, Any] = {
+    "at": None, "duration_ms": None, "ok": None, "error": None,
+    "skipped": None, "source": None, "upstream": None, "age_seconds": None,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -43,18 +86,33 @@ LAST_SYNC: dict[str, Any] = {"at": None, "counts": None, "duration_ms": None}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Rates refresh hook — runs before the first sync. Cheap when the
+    # cache is fresh (no network call); fetches when stale or missing.
+    # Non-fatal: if the network is down, sync still runs and the
+    # bootstrap snapshot serves until the next refresh window.
+    await asyncio.to_thread(_rates_refresh_if_stale)
+
     # Eager startup sync — block until DB has data so the first request
     # doesn't hand back zeros.
     await asyncio.to_thread(_sync_once)
 
     stop = asyncio.Event()
+    last_rates_refresh = time.monotonic()
 
     async def loop():
+        nonlocal last_rates_refresh
         while not stop.is_set():
             try:
                 await asyncio.wait_for(stop.wait(), timeout=SYNC_INTERVAL_SECONDS)
             except asyncio.TimeoutError:
                 await asyncio.to_thread(_sync_once)
+                # Rates refresh — separate cadence from session ingest.
+                # The hook decides: only fire when the cache age exceeds
+                # the configured threshold. Default 24h; environments
+                # that need fresher rates set MC_RATES_REFRESH_S lower.
+                if (time.monotonic() - last_rates_refresh) >= RATES_REFRESH_INTERVAL_S:
+                    last_rates_refresh = time.monotonic()
+                    await asyncio.to_thread(_rates_refresh_if_stale)
 
     task = asyncio.create_task(loop())
     try:
@@ -64,23 +122,114 @@ async def lifespan(app: FastAPI):
         await task
 
 
-def _sync_once() -> None:
+def _rates_refresh_if_stale() -> None:
+    """The rate-refresh hook. Fires from the lifespan loop on a 24h
+    cadence and at server boot. Skips when the cache is younger than the
+    threshold; fetches when stale or missing. All errors are swallowed
+    and recorded in `LAST_RATES_SYNC` for the Discovery screen to surface."""
+    age = _rates_cache_age()
+    threshold = float(RATES_REFRESH_INTERVAL_S)
+    if age is not None and age < threshold:
+        # Cache is fresh enough — leave it alone. The sync path is
+        # idempotent so this branch costs nothing.
+        LAST_RATES_SYNC.update({
+            "skipped": True,
+            "age_seconds": age,
+            "source": _rates_cache_source(),
+        })
+        return
     t0 = time.monotonic()
+    ok, err = _rates_fetch_and_cache()
+    if ok:
+        _rates_reset_cache()  # next load_rates() reads the fresh cache
+    LAST_RATES_SYNC.update({
+        "at": datetime.now(timezone.utc).isoformat(),
+        "duration_ms": int((time.monotonic() - t0) * 1000),
+        "ok": ok,
+        "error": err,
+        "skipped": False,
+        "source": _rates_cache_source(),
+        "upstream": _rates_upstream_url(),
+    })
+
+
+def _sync_once(only: list[str] | None = None, force: bool = False) -> None:
+    """Per-cycle ingest pass — iterates registered runtimes and runs each
+    adapter's `ingest()`. Each adapter writes runtime-tagged rows into the
+    runtime-agnostic tables; the workspace switcher then surfaces them
+    through the `runtime` query parameter we already plumbed through.
+
+    `only` filters which runtimes run — when None, every registered
+    runtime ingests (the default for the lifespan loop). When set to a
+    list of runtime ids, only those run. Used by the per-runtime
+    "Rescan this runtime" button on the Discovery screen so the user can
+    re-parse one runtime's data without paying the cost of re-walking
+    every other runtime's session history.
+
+    `force=True` propagates to each adapter; adapters with an incremental
+    cursor (Claude Code's sync_state) reset their cursor before walking.
+
+    First-run note: the lifespan loop calls this with no filter, so a
+    fresh install with multiple runtimes populates them all on first boot
+    without any user-driven setup step.
+    """
+    t0 = time.monotonic()
+    per_runtime: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    # Lifecycle gate: only runtimes the user has activated participate in
+    # the ingest pass. Inactive / discovered / not_detected runtimes are
+    # skipped silently — no row in `per_runtime` so the IngestSection only
+    # reports what's actually being tracked. The `only` filter is honored
+    # downstream (per-runtime rescan still works for active runtimes).
+    gate_conn = connect()
+    init_schema(gate_conn)
     try:
-        counts = run_sync(verbose=False)
-        LAST_SYNC.update({
-            "at": datetime.now(timezone.utc).isoformat(),
+        active_ids = set(RUNTIME_REGISTRY.active_ids(gate_conn))
+    finally:
+        gate_conn.close()
+    for adapter in [RUNTIME_REGISTRY.get(rid) for rid in RUNTIME_REGISTRY.ids()]:
+        if only is not None and adapter.id not in only:
+            continue
+        if adapter.id not in active_ids:
+            continue
+        rt0 = time.monotonic()
+        conn = connect()
+        init_schema(conn)
+        INGESTING_RUNTIMES.add(adapter.id)
+        try:
+            counts = adapter.ingest(conn, force=force)
+        except Exception as e:  # noqa: BLE001
+            errors[adapter.id] = str(e)
+            counts = None
+        finally:
+            INGESTING_RUNTIMES.discard(adapter.id)
+            conn.close()
+        per_runtime[adapter.id] = {
             "counts": counts,
-            "duration_ms": int((time.monotonic() - t0) * 1000),
-            "error": None,
-        })
-    except Exception as e:  # noqa: BLE001
-        LAST_SYNC.update({
-            "at": datetime.now(timezone.utc).isoformat(),
-            "counts": None,
-            "duration_ms": int((time.monotonic() - t0) * 1000),
-            "error": str(e),
-        })
+            "duration_ms": int((time.monotonic() - rt0) * 1000),
+        }
+
+    # Merge — never replace — so a per-runtime rescan ({runtime:codex})
+    # doesn't wipe Claude Code's previous counts from the IngestSection.
+    # `LAST_SYNC.per_runtime` represents "latest known state per runtime",
+    # which is what the dashboard wants to show; the alternative ("last
+    # pass that ran") loses information across partial passes.
+    merged_per_runtime: dict[str, Any] = dict(LAST_SYNC.get("per_runtime") or {})
+    merged_per_runtime.update(per_runtime)
+    LAST_SYNC.update({
+        "at": datetime.now(timezone.utc).isoformat(),
+        "per_runtime": merged_per_runtime,
+        "duration_ms": int((time.monotonic() - t0) * 1000),
+        "ran": list(per_runtime.keys()),
+        "error": (None if not errors
+                  else "; ".join(f"{rid}: {msg}" for rid, msg in errors.items())),
+        # Backwards-compat — the existing /api/health response still surfaces
+        # `counts` from the legacy single-runtime shape; populate it from
+        # claude_code (latest known) so downstream UI doesn't break until it
+        # migrates to the per-runtime shape.
+        "counts": (merged_per_runtime.get("claude_code", {}).get("counts")
+                   if "claude_code" in merged_per_runtime else None),
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -153,10 +302,373 @@ def health() -> dict[str, Any]:
     }
 
 
+@app.get("/api/rates")
+def rates_status() -> dict[str, Any]:
+    """Current rate-cache state. Drives the Discovery screen's
+    "rates last refreshed" indicator + the warning that fires when the
+    bootstrap fallback is in use."""
+    age = _rates_cache_age()
+    return {
+        "source": _rates_cache_source(),
+        "cache_age_seconds": age,
+        "upstream": _rates_upstream_url(),
+        "last_refresh": LAST_RATES_SYNC,
+    }
+
+
+@app.post("/api/rates/refresh")
+async def rates_refresh(force: bool = Query(False)) -> dict[str, Any]:
+    """Manually trigger a rate-card refresh from upstream. `force=true`
+    bypasses the staleness check and always fetches; without it, the
+    behaviour matches the lifespan hook (skip when cache is fresh).
+    Used by Discovery's "Refresh rates" button."""
+    if force:
+        # Pretend the cache doesn't exist for this call — go straight to fetch.
+        async def _do() -> tuple[bool, Optional[str]]:
+            t0 = time.monotonic()
+            ok, err = await asyncio.to_thread(_rates_fetch_and_cache)
+            if ok:
+                await asyncio.to_thread(_rates_reset_cache)
+            LAST_RATES_SYNC.update({
+                "at": datetime.now(timezone.utc).isoformat(),
+                "duration_ms": int((time.monotonic() - t0) * 1000),
+                "ok": ok, "error": err, "skipped": False,
+                "source": _rates_cache_source(),
+                "upstream": _rates_upstream_url(),
+            })
+            return ok, err
+        ok, err = await _do()
+        return {"ok": ok, "error": err, "forced": True, "last_refresh": LAST_RATES_SYNC}
+    # Non-force path — same logic the lifespan loop runs.
+    await asyncio.to_thread(_rates_refresh_if_stale)
+    return {"ok": True, "forced": False, "last_refresh": LAST_RATES_SYNC}
+
+
+@app.get("/api/runtimes")
+def runtimes() -> dict[str, Any]:
+    """List every registered runtime with detection state, lifecycle status,
+    and capabilities.
+
+    Drives the workspace switcher and Discovery page. Each adapter probes
+    cheaply at request time so version / activity / lifecycle changes
+    propagate within one poll cycle. The client filters its own queries by
+    the active runtime; this endpoint is the source of truth for what
+    runtimes are detectable on this machine, which the user has activated,
+    and what each can do."""
+    conn = connect()
+    init_schema(conn)
+    try:
+        snap = RUNTIME_REGISTRY.snapshot(conn)
+    finally:
+        conn.close()
+    items = [
+        {
+            "id": m.id,
+            "label": m.label,
+            "present": m.present,
+            "version": m.version,
+            "last_activity": m.last_activity,
+            "capabilities": sorted(m.capabilities),
+            "lifecycle_status": m.lifecycle_status,
+            "added_at": m.added_at,
+            "deactivated_at": m.deactivated_at,
+            # `ingesting=true` means an adapter.ingest() call is in-flight
+            # for this runtime right now (background 120s loop, scoped
+            # rescan, or post-Activate fire-and-forget). UI surfaces use
+            # this to render an "Ingesting" pulsating state — distinct
+            # from the steady-state "Active" green dot — until the ingest
+            # finishes and the data is available.
+            "ingesting": m.id in INGESTING_RUNTIMES,
+        }
+        for m in snap
+    ]
+    return {"items": items}
+
+
+@app.get("/api/runtimes/{runtime_id}/preview")
+def runtime_preview(runtime_id: str) -> dict[str, Any]:
+    """Cheap pre-ingest peek of a runtime's substrate. Powers the Discovery
+    card's "X session files found · ~Y MB · last active Z" hint shown
+    before the user clicks Add. No DB writes — pure stat() against the
+    session log glob."""
+    if not RUNTIME_REGISTRY.has(runtime_id):
+        raise HTTPException(status_code=404, detail=f"unknown runtime: {runtime_id!r}")
+    adapter = RUNTIME_REGISTRY.get(runtime_id)
+    return adapter.peek_substrate()
+
+
+@app.post("/api/runtimes/{runtime_id}/lifecycle")
+async def runtime_lifecycle(
+    runtime_id: str,
+    action: str = Query(..., description="One of: 'add', 'activate', 'deactivate'."),
+) -> dict[str, Any]:
+    """Mutate the runtime's lifecycle state. The four-state machine is:
+
+        not_detected → (install CLI) → discovered → Add → inactive
+        inactive ⇄ active                              (Activate / Deactivate)
+        any non-discovered → (DELETE /data) → discovered
+
+    Verbs:
+      - add        : discovered → inactive  (records added_at)
+      - activate   : inactive   → active    (clears deactivated_at)
+                     also accepted on discovered as a one-shot Add+Activate
+      - deactivate : active     → inactive  (records deactivated_at)
+
+    On `activate`, an immediate scoped ingest pass is fired in the
+    background so the dashboard populates without waiting for the next
+    120s lifespan tick. The endpoint returns synchronously; the ingest
+    completes a few seconds later and is reflected on the next poll."""
+    if not RUNTIME_REGISTRY.has(runtime_id):
+        raise HTTPException(status_code=404, detail=f"unknown runtime: {runtime_id!r}")
+    if action not in ("add", "activate", "deactivate"):
+        raise HTTPException(status_code=400, detail=f"unknown action: {action!r}")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = connect()
+    init_schema(conn)
+    try:
+        with transaction(conn):
+            row = conn.execute(
+                "SELECT status FROM runtime_lifecycle WHERE id = ?",
+                (runtime_id,),
+            ).fetchone()
+            current = row["status"] if row else None
+            if action == "add":
+                if current is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"runtime already added (status={current!r})",
+                    )
+                conn.execute(
+                    "INSERT INTO runtime_lifecycle (id, status, added_at) VALUES (?, 'inactive', ?)",
+                    (runtime_id, now_iso),
+                )
+                new_status = "inactive"
+            elif action == "activate":
+                if current is None:
+                    # One-shot Add+Activate convenience for first-run flow.
+                    conn.execute(
+                        "INSERT INTO runtime_lifecycle (id, status, added_at) VALUES (?, 'active', ?)",
+                        (runtime_id, now_iso),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE runtime_lifecycle SET status='active', deactivated_at=NULL WHERE id=?",
+                        (runtime_id,),
+                    )
+                new_status = "active"
+            else:  # deactivate
+                if current is None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="runtime is not added; nothing to deactivate",
+                    )
+                conn.execute(
+                    "UPDATE runtime_lifecycle SET status='inactive', deactivated_at=? WHERE id=?",
+                    (now_iso, runtime_id),
+                )
+                new_status = "inactive"
+    finally:
+        conn.close()
+
+    # Activate fires a scoped ingest immediately so Today populates without
+    # waiting for the 120s tick. Done as a fire-and-forget thread; the
+    # response returns the new status and the client invalidates its cache.
+    if action == "activate":
+        asyncio.create_task(asyncio.to_thread(_sync_once, [runtime_id], False))
+
+    return {"id": runtime_id, "status": new_status, "action": action}
+
+
+@app.delete("/api/runtimes/{runtime_id}/data")
+def runtime_remove(runtime_id: str) -> dict[str, Any]:
+    """Permanently wipe a runtime's data and lifecycle row. Returns the
+    runtime to `discovered` (if still detected on disk) or `not_detected`.
+
+    Single transaction across sessions, tool_calls, session_token_deltas,
+    actions_log, sync_state (path-prefixed to this runtime's substrate),
+    and runtime_lifecycle. The session log files on disk are NOT touched
+    — re-adding the runtime later rebuilds from JSONL.
+
+    Two-step UX confirmation lives client-side (type-to-confirm sheet);
+    server enforces only the existence check."""
+    if not RUNTIME_REGISTRY.has(runtime_id):
+        raise HTTPException(status_code=404, detail=f"unknown runtime: {runtime_id!r}")
+    adapter = RUNTIME_REGISTRY.get(runtime_id)
+    substrate_home = adapter.manifest().substrate.home
+
+    conn = connect()
+    init_schema(conn)
+    try:
+        with transaction(conn):
+            sessions_deleted = conn.execute(
+                "SELECT COUNT(*) AS n FROM sessions WHERE runtime = ?",
+                (runtime_id,),
+            ).fetchone()["n"]
+            tool_calls_deleted = conn.execute(
+                """
+                SELECT COUNT(*) AS n FROM tool_calls
+                WHERE session_id IN (SELECT session_id FROM sessions WHERE runtime = ?)
+                """,
+                (runtime_id,),
+            ).fetchone()["n"]
+            deltas_deleted = conn.execute(
+                """
+                SELECT COUNT(*) AS n FROM session_token_deltas
+                WHERE session_id IN (SELECT session_id FROM sessions WHERE runtime = ?)
+                """,
+                (runtime_id,),
+            ).fetchone()["n"]
+            actions_deleted = conn.execute(
+                "SELECT COUNT(*) AS n FROM actions_log WHERE runtime = ?",
+                (runtime_id,),
+            ).fetchone()["n"]
+
+            # Order matters: child rows first, then sessions, then audit /
+            # cursor / lifecycle. token_usage is a daily rollup that's
+            # rebuilt from session_token_deltas on the next sync — leaving
+            # its rows alone keeps the math idempotent (next ingest pass
+            # reseeds from the surviving runtime's deltas).
+            conn.execute(
+                """
+                DELETE FROM session_token_deltas
+                WHERE session_id IN (SELECT session_id FROM sessions WHERE runtime = ?)
+                """,
+                (runtime_id,),
+            )
+            conn.execute(
+                """
+                DELETE FROM tool_calls
+                WHERE session_id IN (SELECT session_id FROM sessions WHERE runtime = ?)
+                """,
+                (runtime_id,),
+            )
+            conn.execute("DELETE FROM sessions WHERE runtime = ?", (runtime_id,))
+            conn.execute("DELETE FROM actions_log WHERE runtime = ?", (runtime_id,))
+            # Cursor scoping — substrate_home is the per-runtime root
+            # (~/.claude or ~/.codex etc). Expand the leading ~ in case
+            # the manifest uses the abbreviated form.
+            home_expanded = str(Path(substrate_home).expanduser())
+            conn.execute(
+                "DELETE FROM sync_state WHERE file_path LIKE ?",
+                (home_expanded + "%",),
+            )
+            conn.execute("DELETE FROM runtime_lifecycle WHERE id = ?", (runtime_id,))
+    finally:
+        conn.close()
+
+    # Drop this runtime's per_runtime stats so the IngestSection no longer
+    # surfaces stale "142 sessions written" after the data is gone.
+    pr = LAST_SYNC.get("per_runtime")
+    if isinstance(pr, dict) and runtime_id in pr:
+        del pr[runtime_id]
+
+    return {
+        "id": runtime_id,
+        "removed": True,
+        "counts": {
+            "sessions_deleted": sessions_deleted,
+            "tool_calls_deleted": tool_calls_deleted,
+            "session_token_deltas_deleted": deltas_deleted,
+            "actions_log_deleted": actions_deleted,
+        },
+    }
+
+
+@app.get("/api/runtime/manifest")
+def runtime_manifest(id: str = Query(..., description="Runtime id, e.g. 'claude_code' or 'codex'.")) -> dict[str, Any]:
+    """Full manifest for one runtime — vocab, substrate, action paths,
+    capabilities, models, primitives. The UI's `useRuntimeManifest()` hook
+    fetches this on workspace load + every switch; every component reads
+    its labels / paths / gating off the response.
+
+    The endpoint is the only seam between the runtime adapter and the rest
+    of the system. No other endpoint or component is allowed to inspect
+    runtime ids — they consume the manifest payload instead."""
+    if not RUNTIME_REGISTRY.has(id):
+        raise HTTPException(status_code=404, detail=f"unknown runtime: {id!r}")
+    adapter = RUNTIME_REGISTRY.get(id)
+    m = adapter.manifest()
+
+    def _pack_models(models):
+        return [
+            {
+                "name": x.name,
+                "context_window": x.context_window,
+                "input_per_m": x.input_per_m,
+                "output_per_m": x.output_per_m,
+                "cache_read_per_m": x.cache_read_per_m,
+                "cache_create_per_m": x.cache_create_per_m,
+            }
+            for x in models
+        ]
+
+    return {
+        "id": m.id,
+        "label": m.label,
+        "version": m.version,
+        "last_activity": m.last_activity,
+        "capabilities": sorted(m.capabilities),
+        "vocab": {
+            "runtime_brand": m.vocab.runtime_brand,
+            "agent_pronoun": m.vocab.agent_pronoun,
+            "vendor_name": m.vocab.vendor_name,
+            "package_name": m.vocab.package_name,
+            "dispatcher_cli": m.vocab.dispatcher_cli,
+            "memory_file": m.vocab.memory_file,
+            "settings_file": m.vocab.settings_file,
+            "skill_catalogue_label": m.vocab.skill_catalogue_label,
+            "cache_vendor_label": m.vocab.cache_vendor_label,
+            "rates_attribution": m.vocab.rates_attribution,
+            "reset_command": m.vocab.reset_command,
+            "empty_session_hint": m.vocab.empty_session_hint,
+        },
+        "substrate": {
+            "home": m.substrate.home,
+            "session_log_glob": m.substrate.session_log_glob,
+            "settings_path": m.substrate.settings_path,
+            "allowed_write_roots": m.substrate.allowed_write_roots,
+        },
+        "action_paths": {
+            "create_skill": m.action_paths.create_skill,
+            "add_hook": m.action_paths.add_hook,
+            "create_agent": m.action_paths.create_agent,
+            "create_command": m.action_paths.create_command,
+            "append_memory_global": m.action_paths.append_memory_global,
+            "append_memory_project": m.action_paths.append_memory_project,
+            "enrich_memory": m.action_paths.enrich_memory,
+        },
+        "models": _pack_models(m.models),
+        "primitives": m.primitives,
+    }
+
+
 @app.post("/api/sync")
-async def sync_now() -> dict[str, Any]:
-    await asyncio.to_thread(_sync_once)
-    return {"ok": True, "last_sync": LAST_SYNC}
+async def sync_now(
+    force: bool = Query(False),
+    runtime: str | None = Query(
+        None,
+        description="When set, only this runtime's adapter runs. Used by the per-runtime 'Rescan this runtime' button on Discovery so a force-rescan of one runtime doesn't re-parse the others.",
+    ),
+) -> dict[str, Any]:
+    """Trigger an immediate ingest pass.
+
+    Without parameters: every registered runtime runs an incremental
+    ingest (same path the lifespan loop fires every 120 s).
+
+    `force=true` requests a full re-parse — adapters with an incremental
+    cursor clear it before walking. Scoped to the runtime(s) being run,
+    so a force-rescan of Claude Code never wipes Codex's cursor (and vice
+    versa).
+
+    `runtime=<id>` restricts the pass to one adapter. Combine with
+    `force=true` for "rescan only this runtime, end-to-end" — cheaper
+    than the all-runtimes rescan when the user just wants to re-ingest
+    one CLI's history (e.g. after upgrading it).
+    """
+    only = [runtime] if runtime else None
+    await asyncio.to_thread(_sync_once, only, force)
+    return {"ok": True, "force": force, "runtime": runtime, "last_sync": LAST_SYNC}
 
 
 def _date_range(rng: Range) -> tuple[str, str]:
@@ -172,51 +684,93 @@ def _date_range(rng: Range) -> tuple[str, str]:
     return "1970-01-01", today
 
 
-@app.get("/api/summary")
-def summary(range: Range = Query("today")) -> dict[str, Any]:
-    """KPI numbers for the Today hub.
+# ────────────────────────────────────────────────────────────────────────────
+# Runtime isolation — every data-reading endpoint takes a `runtime` query
+# parameter (defaults 'claude_code' so pre-multi-runtime callers still
+# work) and filters by it. The default is intentionally NOT looked up from
+# the registry; if a request comes in with an unknown runtime id, the
+# query simply returns no rows — the caller will see an empty surface
+# rather than silently inheriting another runtime's data.
+#
+# Two helpers cover the common shapes:
+#   _runtime_clause(alias='s')  → returns the WHERE fragment 'AND <alias>.runtime = ?'
+#                                 to AND into queries that already SELECT FROM sessions
+#   _runtime_clause_actions()   → 'AND runtime = ?' for actions_log queries
+#
+# Endpoints that filter via tool_calls or session_token_deltas join sessions
+# explicitly (those tables don't carry runtime — the foreign key inherits it).
+# ────────────────────────────────────────────────────────────────────────────
 
-    Tokens / cost / cache come from token_usage so cross-midnight sessions
-    are attributed to the correct local day. Tool counts come from tool_calls
-    bucketed by DATE(ts,'localtime'). Active-session count = number of
-    distinct sessions with activity on a date in the range."""
+def _runtime_clause(alias: str = "s") -> str:
+    """SQL fragment that filters `sessions` (or aliased) by runtime. The
+    caller binds the runtime string into the parameter list."""
+    return f" AND {alias}.runtime = ?"
+
+
+def _runtime_param() -> tuple[str, str, str]:
+    """FastAPI Query() spec for runtime — used as `runtime: str = Depends(_runtime_param)`
+    or inlined as `runtime: str = Query(..., description="…")`. Kept
+    as a tuple here so endpoints can write a one-liner."""
+    return ("claude_code", "Active runtime id; defaults to claude_code so pre-multi-runtime callers still work.", "runtime")
+
+
+@app.get("/api/summary")
+def summary(
+    range: Range = Query("today"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """KPI numbers for the Today hub. Runtime-scoped so the workspace
+    switcher pivots the entire dashboard's KPI strip — Codex tokens
+    don't leak into Claude Code's daily totals.
+
+    Tokens / cost / cache route through `session_token_deltas` (per-session
+    daily) joined to `sessions` for runtime — `token_usage` is a daily
+    rollup that's runtime-agnostic by construction, so we can't filter it
+    directly. Tool counts come from tool_calls JOINed to sessions for the
+    same reason. Active-session count = distinct sessions with activity
+    in range, scoped to the active runtime.
+    """
     conn = connect()
     init_schema(conn)
     start, end = _date_range(range)
 
     tk = conn.execute(
-        """SELECT
-                COALESCE(SUM(input_tokens),0)        AS input_tokens,
-                COALESCE(SUM(output_tokens),0)       AS output_tokens,
-                COALESCE(SUM(cache_read_tokens),0)   AS cache_read_tokens,
-                COALESCE(SUM(cache_create_tokens),0) AS cache_create_tokens,
-                COALESCE(SUM(cost_usd),0)            AS cost_usd
-           FROM token_usage
-           WHERE date BETWEEN ? AND ?""",
-        (start, end),
+        f"""SELECT
+                COALESCE(SUM(d.input_tokens),0)        AS input_tokens,
+                COALESCE(SUM(d.output_tokens),0)       AS output_tokens,
+                COALESCE(SUM(d.cache_read_tokens),0)   AS cache_read_tokens,
+                COALESCE(SUM(d.cache_create_tokens),0) AS cache_create_tokens,
+                COALESCE(SUM(d.cost_usd),0)            AS cost_usd
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date BETWEEN ? AND ?{_runtime_clause('s')}""",
+        (start, end, runtime),
     ).fetchone()
 
     sess = conn.execute(
-        """SELECT COUNT(DISTINCT session_id) AS sessions
-           FROM tool_calls
-           WHERE DATE(ts,'localtime') BETWEEN ? AND ?""",
-        (start, end),
+        f"""SELECT COUNT(DISTINCT tc.session_id) AS sessions
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE DATE(tc.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}""",
+        (start, end, runtime),
     ).fetchone()
 
-    # Sessions w/o tool calls (rare but possible) — fall back to started_at
+    # Sessions w/o tool calls (rare but possible) — fall back to started_at,
+    # still runtime-scoped.
     if sess["sessions"] == 0:
         where, params = _range_filter(range)
         sess = conn.execute(
-            f"SELECT COUNT(*) AS sessions FROM sessions WHERE {where}",
-            params,
+            f"SELECT COUNT(*) AS sessions FROM sessions WHERE {where} AND runtime = ?",
+            [*params, runtime],
         ).fetchone()
 
     tool = conn.execute(
-        """SELECT COUNT(*) AS tool_calls,
-                  COALESCE(SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END),0) AS errors
-           FROM tool_calls
-           WHERE DATE(ts,'localtime') BETWEEN ? AND ?""",
-        (start, end),
+        f"""SELECT COUNT(*) AS tool_calls,
+                  COALESCE(SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END),0) AS errors
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE DATE(tc.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}""",
+        (start, end, runtime),
     ).fetchone()
 
     total_tokens = (tk["input_tokens"] + tk["output_tokens"]
@@ -243,9 +797,18 @@ def summary(range: Range = Query("today")) -> dict[str, Any]:
 
 
 @app.get("/api/usage/tokens")
-def usage_tokens(range: Range = Query("30d")) -> dict[str, Any]:
-    """Daily token rollup, optionally bucketed by model. Drives sparklines
-    on the Today KPI tiles + the 30-day calendar heatmap + Library/History."""
+def usage_tokens(
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Daily token rollup. Drives sparklines on Today KPI tiles + the 30-day
+    calendar heatmap + Library/History.
+
+    Runtime-scoped via session_token_deltas → sessions join. The legacy
+    `token_usage` rollup table is per-(date, model, source) and isn't
+    keyed by runtime; we sum the per-session deltas instead and pivot
+    sessions by runtime. Slightly heavier query but a tiny price for
+    correct multi-runtime isolation."""
     conn = connect()
     init_schema(conn)
 
@@ -260,18 +823,19 @@ def usage_tokens(range: Range = Query("30d")) -> dict[str, Any]:
         start_date = "1970-01-01"
 
     rows = conn.execute(
-        """SELECT date,
-                  SUM(input_tokens)        AS input_tokens,
-                  SUM(output_tokens)       AS output_tokens,
-                  SUM(cache_read_tokens)   AS cache_read_tokens,
-                  SUM(cache_create_tokens) AS cache_create_tokens,
-                  SUM(cost_usd)            AS cost_usd,
-                  SUM(sessions)            AS sessions
-           FROM token_usage
-           WHERE date >= ?
-           GROUP BY date
-           ORDER BY date ASC""",
-        (start_date,),
+        f"""SELECT d.date,
+                  SUM(d.input_tokens)        AS input_tokens,
+                  SUM(d.output_tokens)       AS output_tokens,
+                  SUM(d.cache_read_tokens)   AS cache_read_tokens,
+                  SUM(d.cache_create_tokens) AS cache_create_tokens,
+                  SUM(d.cost_usd)            AS cost_usd,
+                  COUNT(DISTINCT d.session_id) AS sessions
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date >= ?{_runtime_clause('s')}
+           GROUP BY d.date
+           ORDER BY d.date ASC""",
+        (start_date, runtime),
     ).fetchall()
 
     days: list[dict[str, Any]] = []
@@ -315,10 +879,13 @@ def sessions(
     model: str | None = Query(None),
     q: str | None = Query(None, description="Substring match against project + cwd"),
     sort: Literal["recent", "tokens", "cost", "tools", "errors", "longest"] = Query("recent"),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     conn = connect()
     init_schema(conn)
     where, params = _range_filter(range)
+    where += " AND runtime = ?"
+    params.append(runtime)
     if project:
         where += " AND project = ?"
         params.append(project)
@@ -372,20 +939,25 @@ def sessions(
 
 
 @app.get("/api/sessions/facets")
-def sessions_facets(range: Range = Query("30d")) -> dict[str, Any]:
-    """Distinct projects + models for the filter dropdowns."""
+def sessions_facets(
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Distinct projects + models for the filter dropdowns, runtime-scoped.
+    Without the runtime filter, a Codex workspace would surface Claude's
+    project + model names in its facets dropdown."""
     where, params = _range_filter(range)
     conn = connect()
     init_schema(conn)
     projects = conn.execute(
         f"""SELECT project, COUNT(*) AS n FROM sessions
-            WHERE {where} AND project IS NOT NULL
-            GROUP BY project ORDER BY n DESC""", params,
+            WHERE {where} AND project IS NOT NULL AND runtime = ?
+            GROUP BY project ORDER BY n DESC""", (*params, runtime),
     ).fetchall()
     models = conn.execute(
         f"""SELECT model, COUNT(*) AS n FROM sessions
-            WHERE {where} AND model IS NOT NULL
-            GROUP BY model ORDER BY n DESC""", params,
+            WHERE {where} AND model IS NOT NULL AND runtime = ?
+            GROUP BY model ORDER BY n DESC""", (*params, runtime),
     ).fetchall()
     conn.close()
     return {
@@ -429,6 +1001,220 @@ def _daily_metrics(conn, start_anchor: datetime, end_excl: datetime) -> dict[str
     }
 
 
+@app.get("/api/now-pulse")
+def now_pulse(
+    window_seconds: int = Query(60, ge=10, le=600),
+    baseline_days: int = Query(30, ge=1, le=90),
+    session_id: str | None = Query(None, description="Scope every metric + risk signal to a single session. Without this, risk signals (loop, latency creep, etc.) are pooled across all live sessions in the window — a loop in session A would fire alerts on session B."),
+    model: str | None = Query(None, description="Filter the personal baseline (latency P50, error rate, calls-per-min) to past sessions on this model. Used together with session_id so a session's metrics are calibrated against past runs of the same model, not a pooled global baseline."),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Last-{window_seconds} activity metrics paired with personal {baseline_days}d
+    baselines. Answers "is what's happening right now unusual *for me*?".
+
+    When `session_id` is supplied: every current-window metric AND every risk
+    signal is scoped to that session — no cross-session bleed. When `model`
+    is supplied alongside, baselines (latency P50, error rate, calls/min
+    distribution) are calibrated against past sessions on the same model so
+    Speed-Index-style ratios stay honest across mixed-model usage.
+
+    Risk signals are conditional — a key absent means the risk isn't firing.
+    """
+    now_utc = datetime.now(timezone.utc)
+    window_start = (now_utc - timedelta(seconds=window_seconds)).isoformat()
+    baseline_start = (now_utc - timedelta(days=baseline_days)).isoformat()
+
+    conn = connect()
+    init_schema(conn)
+
+    # -- Current window: optionally scoped to one session --
+    # Runtime-scoped: tool_calls inherits runtime via session_id, so we
+    # JOIN sessions to filter. When session_id is given the join is
+    # redundant for filtering (the id is unique across runtimes) but we
+    # keep it for cheap consistency — the join uses the indexed PK.
+    sid_clause = " AND tc.session_id = ?" if session_id else ""
+    sid_params = (session_id,) if session_id else ()
+    cur_rows = conn.execute(
+        f"""SELECT tc.tool_name, tc.duration_ms, tc.error, tc.ts
+            FROM tool_calls tc
+            JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ?{sid_clause}{_runtime_clause('s')}
+            ORDER BY tc.ts""",
+        (window_start, *sid_params, runtime),
+    ).fetchall()
+
+    cur_calls = len(cur_rows)
+    cur_errors = sum(1 for r in cur_rows if r["error"] is not None)
+    cur_durs = [float(r["duration_ms"]) for r in cur_rows if r["duration_ms"] is not None]
+    def _med(vs: list[float]) -> float | None:
+        if not vs: return None
+        s = sorted(vs)
+        n = len(s)
+        return float(s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2)
+    cur_p50_ms = _med(cur_durs)
+
+    # -- Baseline: per-minute call counts, optionally restricted by model --
+    # When `model` is supplied, we join sessions to filter; when not, plain
+    # query. Per-model baselines matter because Sonnet sessions chunk through
+    # tool calls faster than Opus on average — pooling them yields a calls/min
+    # baseline that's too high for Opus and too low for Sonnet.
+    if model:
+        min_rows = conn.execute(
+            f"""SELECT strftime('%Y-%m-%dT%H:%M', tc.ts) AS minute, COUNT(*) AS n
+               FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.ts >= ? AND s.model = ?{_runtime_clause('s')}
+               GROUP BY minute
+               HAVING n > 0""",
+            (baseline_start, model, runtime),
+        ).fetchall()
+    else:
+        min_rows = conn.execute(
+            f"""SELECT strftime('%Y-%m-%dT%H:%M', tc.ts) AS minute, COUNT(*) AS n
+               FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.ts >= ?{_runtime_clause('s')}
+               GROUP BY minute
+               HAVING n > 0""",
+            (baseline_start, runtime),
+        ).fetchall()
+    per_min = sorted([int(r["n"]) for r in min_rows])
+    def _q(vs: list[int], q: float) -> float:
+        if not vs: return 0.0
+        idx = max(0, min(len(vs) - 1, int(q * (len(vs) - 1))))
+        return float(vs[idx])
+    baseline_cpm_p50 = _q(per_min, 0.50)
+    baseline_cpm_p25 = _q(per_min, 0.25)
+    baseline_cpm_p75 = _q(per_min, 0.75)
+
+    # Latency + error baselines — model-scoped when applicable, runtime-scoped
+    # always. Same join pattern as the calls/min query above.
+    if model:
+        base_durs = conn.execute(
+            f"""SELECT tc.duration_ms FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.duration_ms IS NOT NULL AND tc.ts >= ? AND s.model = ?{_runtime_clause('s')}
+               ORDER BY tc.duration_ms""",
+            (baseline_start, model, runtime),
+        ).fetchall()
+        err_row = conn.execute(
+            f"""SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errs
+               FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.ts >= ? AND s.model = ?{_runtime_clause('s')}""",
+            (baseline_start, model, runtime),
+        ).fetchone()
+    else:
+        base_durs = conn.execute(
+            f"""SELECT tc.duration_ms FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.duration_ms IS NOT NULL AND tc.ts >= ?{_runtime_clause('s')}
+               ORDER BY tc.duration_ms""",
+            (baseline_start, runtime),
+        ).fetchall()
+        err_row = conn.execute(
+            f"""SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errs
+               FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.ts >= ?{_runtime_clause('s')}""",
+            (baseline_start, runtime),
+        ).fetchone()
+    bdurs = [float(r["duration_ms"]) for r in base_durs]
+    baseline_latency_p50 = _med(bdurs) or 0.0
+    baseline_err_rate = (err_row["errs"] / err_row["total"]) if err_row and err_row["total"] else 0.0
+
+    # Calls / min in the current window — normalized to per-minute even when
+    # the window is shorter or longer than 60s. Lets the comparator stay
+    # apples-to-apples regardless of window choice.
+    cur_calls_per_min = (cur_calls / window_seconds) * 60.0
+    cur_err_rate = (cur_errors / cur_calls) if cur_calls else 0.0
+
+    # -- Risk signals --
+    risk: dict[str, Any] = {}
+
+    # Loop: ≥3 consecutive identical tool names at the head (most recent).
+    desc = list(reversed(cur_rows))  # most recent first
+    if desc:
+        run_n = 1
+        run_name = desc[0]["tool_name"]
+        for r in desc[1:]:
+            if r["tool_name"] == run_name:
+                run_n += 1
+            else:
+                break
+        if run_n >= 3:
+            risk["loop"] = {"tool": run_name, "count": run_n}
+
+    # Latency creep — split window in half by ts, compare medians.
+    if len(cur_durs) >= 8:
+        half = len(cur_durs) // 2
+        # cur_rows is sorted ASC by ts so cur_durs roughly mirrors that order
+        # since it's the same iteration; we slice on time-order, not value.
+        early = [float(r["duration_ms"]) for r in cur_rows[:half] if r["duration_ms"] is not None]
+        late = [float(r["duration_ms"]) for r in cur_rows[-half:] if r["duration_ms"] is not None]
+        e50 = _med(early) or 0.0
+        l50 = _med(late) or 0.0
+        if e50 > 0 and l50 / e50 >= 1.5:
+            risk["latency_creep"] = {
+                "early_ms": round(e50, 1),
+                "late_ms": round(l50, 1),
+                "ratio": round(l50 / e50, 2),
+            }
+
+    # Error spike — current err_rate ≥ 3× baseline (and baseline > 0.5%).
+    if cur_calls >= 5 and baseline_err_rate > 0.005 and cur_err_rate >= 3 * baseline_err_rate:
+        risk["error_spike"] = {
+            "count": cur_errors,
+            "current_rate": round(cur_err_rate, 4),
+            "baseline_rate": round(baseline_err_rate, 4),
+            "ratio": round(cur_err_rate / baseline_err_rate, 2),
+        }
+
+    # Calls-per-min runs hot — current ≥1.5× P75 of baseline. Could be a
+    # win or a problem depending on context, so it's "hot" not "alert".
+    if baseline_cpm_p75 > 0 and cur_calls_per_min >= 1.5 * baseline_cpm_p75:
+        risk["pace_hot"] = {
+            "calls_per_min": round(cur_calls_per_min, 1),
+            "baseline_p75": round(baseline_cpm_p75, 1),
+            "ratio": round(cur_calls_per_min / max(baseline_cpm_p75, 0.1), 2),
+        }
+
+    # Latency hot — current p50 ≥1.5× baseline.
+    if cur_p50_ms is not None and baseline_latency_p50 > 0 and cur_p50_ms >= 1.5 * baseline_latency_p50:
+        risk["latency_hot"] = {
+            "current_ms": round(cur_p50_ms, 1),
+            "baseline_ms": round(baseline_latency_p50, 1),
+            "ratio": round(cur_p50_ms / baseline_latency_p50, 2),
+        }
+
+    conn.close()
+
+    return {
+        "window_seconds": window_seconds,
+        "baseline_days": baseline_days,
+        "session_id": session_id,
+        "model": model,
+        "current": {
+            "calls_in_window": cur_calls,
+            "calls_per_min":   round(cur_calls_per_min, 2),
+            "p50_latency_ms":  round(cur_p50_ms, 1) if cur_p50_ms is not None else None,
+            "errors":          cur_errors,
+            "err_rate":        round(cur_err_rate, 4),
+        },
+        "baseline": {
+            "calls_per_min_p25": round(baseline_cpm_p25, 1),
+            "calls_per_min_p50": round(baseline_cpm_p50, 1),
+            "calls_per_min_p75": round(baseline_cpm_p75, 1),
+            "latency_p50_ms":    round(baseline_latency_p50, 1),
+            "err_rate":          round(baseline_err_rate, 4),
+            "active_minutes":    len(per_min),
+        },
+        "risk": risk,
+    }
+
+
 @app.get("/api/activity/timeline")
 def activity_timeline(
     granularity: Literal["second", "minute", "hour", "day"] = Query("minute"),
@@ -436,6 +1222,7 @@ def activity_timeline(
     start_iso: str | None = Query(None, description="Anchors the leftmost cell. Used by Day filter (today's midnight)."),
     bucket_seconds: int | None = Query(None, ge=1, le=86400 * 7, description="Cell width in seconds. Overrides granularity. Lets front-end keep ~60 bars regardless of window."),
     session_id: str | None = Query(None, description="Filter to a single session — used by the per-session timeline on /session/{id}."),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Time-bucketed tool-call density. One query, bucket-index aggregation —
     works for any cell width (1s … days). Optional session_id narrows to one session."""
@@ -460,28 +1247,64 @@ def activity_timeline(
     init_schema(conn)
 
     # Single aggregate; bucket index = floor((unix(ts) - start) / width).
-    sid_clause = " AND session_id = ?" if session_id else ""
+    # Runtime-scoped via JOIN sessions — tool_calls inherits runtime from
+    # its parent session, so the join is cheap (PK index lookup) and
+    # keeps Codex tool calls out of a Claude Code timeline.
+    sid_clause = " AND tc.session_id = ?" if session_id else ""
     sid_params = [session_id] if session_id else []
     rows = conn.execute(
-        f"""SELECT CAST((CAST(strftime('%s', ts) AS INTEGER) - ?) / ? AS INTEGER) AS idx,
+        f"""SELECT CAST((CAST(strftime('%s', tc.ts) AS INTEGER) - ?) / ? AS INTEGER) AS idx,
                    COUNT(*) AS calls,
-                   COUNT(DISTINCT session_id) AS sessions,
-                   SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-            FROM tool_calls
-            WHERE ts >= ? AND ts < ?{sid_clause}
+                   COUNT(DISTINCT tc.session_id) AS sessions,
+                   SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+            FROM tool_calls tc
+            JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause}{_runtime_clause('s')}
             GROUP BY idx""",
         (start_unix, width,
          start_anchor.astimezone(timezone.utc).isoformat(),
          end_excl.astimezone(timezone.utc).isoformat(),
-         *sid_params),
+         *sid_params, runtime),
     ).fetchall()
     by_idx = {r["idx"]: r for r in rows}
+
+    # Pull every tool_name + duration_ms for the window — same join.
+    detail_rows = conn.execute(
+        f"""SELECT CAST((CAST(strftime('%s', tc.ts) AS INTEGER) - ?) / ? AS INTEGER) AS idx,
+                   tc.tool_name, tc.duration_ms
+            FROM tool_calls tc
+            JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause}{_runtime_clause('s')}""",
+        (start_unix, width,
+         start_anchor.astimezone(timezone.utc).isoformat(),
+         end_excl.astimezone(timezone.utc).isoformat(),
+         *sid_params, runtime),
+    ).fetchall()
+    per_cell_durs: dict[int, list[float]] = {}
+    per_cell_tools: dict[int, dict[str, int]] = {}
+    for d in detail_rows:
+        i = int(d["idx"])
+        if d["duration_ms"] is not None:
+            per_cell_durs.setdefault(i, []).append(float(d["duration_ms"]))
+        if d["tool_name"]:
+            slot = per_cell_tools.setdefault(i, {})
+            slot[d["tool_name"]] = slot.get(d["tool_name"], 0) + 1
+
+    def _p50(vs: list[float]) -> float | None:
+        if not vs:
+            return None
+        s = sorted(vs)
+        n = len(s)
+        return float(s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2)
 
     now_idx = (int(now_anchor.timestamp()) - start_unix) // width
     cells: list[dict[str, Any]] = []
     for i in range(buckets):
         cell_start = start_anchor + timedelta(seconds=i * width)
         r = by_idx.get(i)
+        durs = per_cell_durs.get(i, [])
+        tools = per_cell_tools.get(i, {})
+        top_tool = max(tools.items(), key=lambda kv: kv[1])[0] if tools else None
         cells.append({
             "ts": cell_start.isoformat(),
             "label": cell_start.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -489,15 +1312,49 @@ def activity_timeline(
             "sessions":   int(r["sessions"]) if r else 0,
             "errors":     int(r["errors"]) if r else 0,
             "is_now": i == now_idx,
+            "p50_ms":   round(_p50(durs), 1) if durs else None,
+            "top_tool": top_tool,
         })
 
-    # One window-wide aggregate for distinct sessions + avg duration.
-    summary_row = conn.execute(
-        f"""SELECT COUNT(DISTINCT session_id) sessions, AVG(duration_ms) avg_ms
-            FROM tool_calls WHERE ts >= ? AND ts < ?{sid_clause}""",
+    # Recent tools tape — last 30 tool calls in the window. Independently
+    # scoped from the cells so even a sparse window still yields a useful
+    # tape of what just happened. Aliases tool_calls as `tc` to share the
+    # `sid_clause` (which references `tc.session_id`) and joins sessions
+    # for runtime scoping — without the join a Codex tool call could leak
+    # into a Claude Code timeline.
+    recent_rows = conn.execute(
+        f"""SELECT tc.session_id, tc.ts, tc.tool_name, tc.duration_ms, tc.error
+            FROM tool_calls tc
+            JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause}{_runtime_clause('s')}
+            ORDER BY tc.ts DESC
+            LIMIT 30""",
         (start_anchor.astimezone(timezone.utc).isoformat(),
          end_excl.astimezone(timezone.utc).isoformat(),
-         *sid_params),
+         *sid_params, runtime),
+    ).fetchall()
+    recent_tools = [
+        {
+            "session_id":   r["session_id"],
+            "ts":           r["ts"],
+            "tool_name":    r["tool_name"],
+            "duration_ms":  float(r["duration_ms"]) if r["duration_ms"] is not None else None,
+            "error":        r["error"] is not None,
+        }
+        for r in recent_rows
+    ]
+
+    # One window-wide aggregate for distinct sessions + avg duration. Same
+    # `tc` alias + sessions join as the cell + recent-tools queries above so
+    # `sid_clause` and `_runtime_clause('s')` apply uniformly.
+    summary_row = conn.execute(
+        f"""SELECT COUNT(DISTINCT tc.session_id) sessions, AVG(tc.duration_ms) avg_ms
+            FROM tool_calls tc
+            JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause}{_runtime_clause('s')}""",
+        (start_anchor.astimezone(timezone.utc).isoformat(),
+         end_excl.astimezone(timezone.utc).isoformat(),
+         *sid_params, runtime),
     ).fetchone()
 
     daily = _daily_metrics(conn, start_anchor, end_excl)
@@ -512,6 +1369,7 @@ def activity_timeline(
         "end_iso": end_excl.isoformat(),
         "max_tool_calls": max_calls,
         "cells": cells,
+        "recent_tools": recent_tools,
         "summary": {
             "tool_calls":  sum(c["tool_calls"] for c in cells),
             "sessions":    int(summary_row["sessions"]) if summary_row else 0,
@@ -531,9 +1389,15 @@ def activity_bucket(
     granularity: Literal["second", "minute", "hour", "day"] = Query("minute"),
     bucket_seconds: int | None = Query(None, ge=1, le=86400 * 7),
     session_id: str | None = Query(None, description="Narrow the drill to one session — used by the SessionTimeline."),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Drill into a single bucket: tools fired, sessions touched, errors.
-    Optional `session_id` narrows to one session (SessionTimeline drill)."""
+    Optional `session_id` narrows to one session (SessionTimeline drill).
+
+    Every subquery joins `sessions` and filters by runtime so a Codex
+    workspace drill never surfaces Claude Code sessions (and vice versa).
+    Without the join, `tool_calls` is runtime-agnostic and a bucket that
+    happens to span both runtimes' activity leaks across the seam."""
     width = _resolve_width(granularity, bucket_seconds)
     try:
         anchor = datetime.fromisoformat(ts)
@@ -543,56 +1407,59 @@ def activity_bucket(
         anchor = anchor.astimezone()
     start_utc = anchor.astimezone(timezone.utc)
     end_utc = start_utc + timedelta(seconds=width)
-    sid_clause = " AND session_id = ?" if session_id else ""
+    sid_clause = " AND tc.session_id = ?" if session_id else ""
     sid_params = [session_id] if session_id else []
 
     conn = connect()
     init_schema(conn)
 
-    base_params = (start_utc.isoformat(), end_utc.isoformat(), *sid_params)
+    # Runtime filter is the universal predicate — all five queries below
+    # consume it. Build params once with the runtime value at the end so
+    # the WHERE/AND ordering stays consistent across queries.
+    base_params = (start_utc.isoformat(), end_utc.isoformat(), *sid_params, runtime)
 
     summary_row = conn.execute(
         f"""SELECT COUNT(*) AS tool_calls,
-                   COUNT(DISTINCT session_id) AS sessions,
-                   SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                   AVG(duration_ms) AS avg_duration_ms,
-                   MAX(duration_ms) AS max_duration_ms
-            FROM tool_calls
-            WHERE ts >= ? AND ts < ?{sid_clause}""",
+                   COUNT(DISTINCT tc.session_id) AS sessions,
+                   SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                   AVG(tc.duration_ms) AS avg_duration_ms,
+                   MAX(tc.duration_ms) AS max_duration_ms
+            FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause} AND s.runtime = ?""",
         base_params,
     ).fetchone()
 
     tools = conn.execute(
-        f"""SELECT tool_name,
+        f"""SELECT tc.tool_name,
                    COUNT(*) AS calls,
-                   SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                   AVG(duration_ms) AS avg_ms
-            FROM tool_calls
-            WHERE ts >= ? AND ts < ?{sid_clause}
-            GROUP BY tool_name
+                   SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                   AVG(tc.duration_ms) AS avg_ms
+            FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause} AND s.runtime = ?
+            GROUP BY tc.tool_name
             ORDER BY calls DESC
             LIMIT 20""",
         base_params,
     ).fetchall()
 
     sessions_in_bucket = conn.execute(
-        f"""SELECT t.session_id, s.project, s.cwd, s.model,
+        f"""SELECT tc.session_id, s.project, s.cwd, s.model,
                    COUNT(*) AS calls,
-                   SUM(CASE WHEN t.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                   MIN(t.ts) AS first_ts, MAX(t.ts) AS last_ts
-            FROM tool_calls t LEFT JOIN sessions s ON s.session_id = t.session_id
-            WHERE t.ts >= ? AND t.ts < ?{sid_clause.replace('session_id', 't.session_id')}
-            GROUP BY t.session_id ORDER BY calls DESC LIMIT 20""",
+                   SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                   MIN(tc.ts) AS first_ts, MAX(tc.ts) AS last_ts
+            FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause} AND s.runtime = ?
+            GROUP BY tc.session_id ORDER BY calls DESC LIMIT 20""",
         base_params,
     ).fetchall()
 
     # Per-session top tools — drives nested rendering in the drill sheet.
     per_session_tools = conn.execute(
-        f"""SELECT session_id, tool_name, COUNT(*) AS calls,
-                   SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-            FROM tool_calls
-            WHERE ts >= ? AND ts < ?{sid_clause}
-            GROUP BY session_id, tool_name ORDER BY session_id, calls DESC""",
+        f"""SELECT tc.session_id, tc.tool_name, COUNT(*) AS calls,
+                   SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+            FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+            WHERE tc.ts >= ? AND tc.ts < ?{sid_clause} AND s.runtime = ?
+            GROUP BY tc.session_id, tc.tool_name ORDER BY tc.session_id, calls DESC""",
         base_params,
     ).fetchall()
     by_session: dict[str, list[dict[str, Any]]] = {}
@@ -638,14 +1505,39 @@ _CONTEXT_WINDOWS: dict[str, int] = {
 }
 _CONTEXT_DEFAULT = 200_000
 
+# Module-level observed-max cache. Tracks the maximum single-turn input
+# context observed per model across this server's lifetime. Populated by
+# `/api/sessions/live` on every poll; also seeded the first time a long
+# session is parsed elsewhere. Used to detect 1M-tier subscription on a
+# model whose JSONL doesn't carry the `[1m]` suffix (Opus 4.7 stores the
+# bare name even when the user is on the 1M tier). Exceeding the base cap
+# is a one-way ratchet — once a model has been seen above 200K, every
+# session of that model uses 1M denominator from then on, so the cockpit,
+# now-pulse, gauges, decay bins, and sidebar alerts all agree.
+_OBSERVED_MAX_INPUT_PER_MODEL: dict[str, int] = {}
+
+
+def _record_observed_input(model: str | None, ctx: int | None) -> None:
+    if not model or ctx is None or ctx <= 0:
+        return
+    if ctx > _OBSERVED_MAX_INPUT_PER_MODEL.get(model, 0):
+        _OBSERVED_MAX_INPUT_PER_MODEL[model] = ctx
+
+
 def _context_window_for(model: str | None) -> int:
-    """Resolve the input-window cap for a model name. `[1m]` suffix forces 1M."""
+    """Resolve the input-window cap for a model name. `[1m]` suffix forces 1M.
+    Falls back to the observed-max cache when the suffix is missing — so a
+    1M-tier user on `claude-opus-4-7` (no suffix in JSONL) still gets the
+    correct denominator across every endpoint after one observation."""
     if not model:
         return _CONTEXT_DEFAULT
     if "[1m]" in model.lower():
         return 1_000_000
     base = model.lower().split("[")[0]
-    return _CONTEXT_WINDOWS.get(base, _CONTEXT_DEFAULT)
+    base_cap = _CONTEXT_WINDOWS.get(base, _CONTEXT_DEFAULT)
+    if _OBSERVED_MAX_INPUT_PER_MODEL.get(model, 0) > base_cap:
+        return 1_000_000
+    return base_cap
 
 
 def _last_assistant_input_tokens(file_path: str | None) -> int | None:
@@ -688,37 +1580,90 @@ def _last_assistant_input_tokens(file_path: str | None) -> int | None:
 
 
 @app.get("/api/sessions/live")
-def sessions_live() -> dict[str, Any]:
-    """Sessions with tool activity in the last 5 minutes, plus current
-    context-window state read from each session's JSONL tail."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+def sessions_live(runtime: str = Query(...)) -> dict[str, Any]:
+    """Currently-open sessions, including idle ones.
+
+    A session is "currently open" if its JSONL file was modified in the last
+    OPEN_MINUTES (15 by default). That captures sessions where the user has
+    Claude Code running but isn't actively firing tools right now — they
+    should appear in the cockpit, just greyed out.
+
+    `tools_recent` and `last_activity` come from tool_calls (not file_mtime),
+    so the client can decide active vs idle independently — typical
+    threshold is 60 seconds since last tool call.
+
+    Runtime-scoped: only returns sessions belonging to the active runtime.
+    The cockpit, Now Pulse, and sidebar fly-in all pivot on this endpoint —
+    pooling Codex sessions into a Claude view (or vice-versa) would silently
+    miscompute every cockpit metric downstream.
+    """
+    OPEN_MINUTES = 30
+    ACTIVE_MINUTES = 5
+    open_cutoff_unix = (datetime.now(timezone.utc) - timedelta(minutes=OPEN_MINUTES)).timestamp()
+    active_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=ACTIVE_MINUTES)).isoformat()
     conn = connect()
     init_schema(conn)
+    # Subqueries instead of JOIN so a session with zero recent tool calls
+    # still appears (it would be filtered out by an INNER JOIN). Sort first
+    # by last_activity DESC so the freshest session is index 0 (matches the
+    # cockpit's focused-by-default behaviour); idle-only sessions fall to
+    # the bottom of the list.
     rows = conn.execute(
-        """SELECT s.session_id, s.project, s.cwd, s.model, s.started_at, s.file_path,
-                  COUNT(t.tool_use_id) AS tools_recent,
-                  MAX(t.ts)            AS last_activity,
+        f"""SELECT s.session_id, s.project, s.cwd, s.model, s.started_at, s.file_path,
+                  (SELECT COUNT(*) FROM tool_calls
+                     WHERE session_id = s.session_id AND ts >= ?) AS tools_recent,
+                  (SELECT MAX(ts) FROM tool_calls
+                     WHERE session_id = s.session_id) AS last_activity,
                   (SELECT tool_name FROM tool_calls
-                   WHERE session_id = s.session_id ORDER BY ts DESC LIMIT 1) AS last_tool
-           FROM sessions s JOIN tool_calls t ON t.session_id = s.session_id
-           WHERE t.ts >= ?
-           GROUP BY s.session_id ORDER BY last_activity DESC""",
-        (cutoff,),
+                     WHERE session_id = s.session_id ORDER BY ts DESC LIMIT 1) AS last_tool
+           FROM sessions s
+           WHERE s.file_mtime IS NOT NULL AND s.file_mtime >= ?{_runtime_clause('s')}
+           ORDER BY COALESCE(
+             (SELECT MAX(ts) FROM tool_calls WHERE session_id = s.session_id),
+             ''
+           ) DESC,
+           s.file_mtime DESC""",
+        (active_cutoff, open_cutoff_unix, runtime),
     ).fetchall()
     conn.close()
 
-    items: list[dict[str, Any]] = []
+    # Adapter dispatch — each runtime knows how to tail-read its own
+    # session log. /api/sessions/live used to hard-code Claude's JSONL
+    # shape via _last_assistant_input_tokens; that meant Codex sessions
+    # showed null in the cockpit gauge. Now the adapter's
+    # `peek_session_state(file_path, model)` returns
+    # (current_input_tokens, max_context_tokens) per its own format.
+    #
+    # Two-pass build kept: pass 1 reads each session's state via its
+    # adapter and feeds the observed-max cache (Claude Code's 1M-tier
+    # auto-detect); pass 2 emits each row with the cap resolved through
+    # the same cache. Codex doesn't share that cache (its cap comes from
+    # the rollout file directly), but the API shape stays uniform.
+    adapter_for_claude = RUNTIME_REGISTRY.get("claude_code")
+    raw: list[tuple[dict[str, Any], int | None, int]] = []
     for r in rows:
         d = dict(r)
-        ctx = _last_assistant_input_tokens(d.pop("file_path", None))
-        # Resolve max-window: if observed usage already exceeds the model's
-        # standard 200k, the session is running on the 1M-context tier
-        # (claude-code surfaces this via env / settings, not the model name).
-        base_max = _context_window_for(d.get("model"))
-        if ctx is not None and ctx > base_max:
-            max_ctx = 1_000_000
+        rt = d.get("runtime") or "claude_code"
+        adapter = RUNTIME_REGISTRY.get(rt) if RUNTIME_REGISTRY.has(rt) else adapter_for_claude
+        state = adapter.peek_session_state(d.pop("file_path", None), d.get("model"))
+        ctx = state.get("current_input_tokens")
+        adapter_max = int(state.get("max_context_tokens") or 0)
+        # Claude Code's observed-max cache promotes a model from 200K to
+        # 1M when ANY session crosses the base cap. The cache is
+        # claude_code-specific (Codex publishes its cap per-session).
+        if rt == "claude_code":
+            _record_observed_input(d.get("model"), ctx)
+        raw.append((d, ctx, adapter_max))
+
+    items: list[dict[str, Any]] = []
+    for d, ctx, adapter_max in raw:
+        rt = d.get("runtime") or "claude_code"
+        if rt == "claude_code":
+            # Resolve via _context_window_for so the observed-max cache
+            # bypass kicks in (1M-tier on the same model).
+            max_ctx = _context_window_for(d.get("model"))
         else:
-            max_ctx = base_max
+            max_ctx = adapter_max if adapter_max > 0 else 0
         d["current_input_tokens"] = ctx
         d["max_context_tokens"] = max_ctx
         d["context_fill_pct"] = (
@@ -729,15 +1674,18 @@ def sessions_live() -> dict[str, Any]:
 
 
 @app.get("/api/attention")
-def attention() -> dict[str, Any]:
-    """Aggregator for things needing user action right now."""
+def attention(runtime: str = Query(...)) -> dict[str, Any]:
+    """Aggregator for things needing user action right now. Runtime-scoped:
+    Codex tool errors don't fire alerts on the Claude Code dashboard view."""
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     conn = connect()
     init_schema(conn)
     err = conn.execute(
-        """SELECT COUNT(*) AS errors, COUNT(DISTINCT session_id) AS sessions
-           FROM tool_calls WHERE error IS NOT NULL AND ts >= ?""",
-        (cutoff,),
+        f"""SELECT COUNT(*) AS errors, COUNT(DISTINCT tc.session_id) AS sessions
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.error IS NOT NULL AND tc.ts >= ?{_runtime_clause('s')}""",
+        (cutoff, runtime),
     ).fetchone()
     conn.close()
 
@@ -756,6 +1704,90 @@ def attention() -> dict[str, Any]:
                 "message": f"Sync stale — last refresh {int(age)}s ago",
             })
     return {"items": items}
+
+
+def _ensure_ops_tasks(conn) -> None:
+    """Lazy creation of the dispatcher's task queue. The dispatcher claims
+    rows atomically; the dashboard only writes new pending rows.
+
+    Runtime column added so a Codex task and a Claude Code task share
+    the same queue table but the workspace switcher can scope which
+    queue is currently visible. Existing rows backfill to claude_code
+    via the column default."""
+    from db import _migrate_add_column  # noqa: PLC0415
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ops_tasks (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            prompt       TEXT NOT NULL,
+            mode         TEXT NOT NULL DEFAULT 'stream',
+            status       TEXT NOT NULL DEFAULT 'pending',
+            cwd          TEXT,
+            model        TEXT,
+            created_at   TEXT NOT NULL,
+            claimed_at   TEXT,
+            completed_at TEXT,
+            session_id   TEXT,
+            error        TEXT
+        )
+    """)
+    _migrate_add_column(conn, "ops_tasks", "runtime", "TEXT NOT NULL DEFAULT 'claude_code'")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ops_tasks_status ON ops_tasks(status, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ops_tasks_runtime ON ops_tasks(runtime)")
+
+
+@app.get("/api/tasks")
+def list_tasks(
+    limit: int = Query(50, ge=1, le=200),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Recent ops_tasks rows. Runtime-scoped — a Codex task queue and a
+    Claude Code task queue share the table but the dashboard only shows
+    the active runtime's tasks."""
+    conn = connect()
+    init_schema(conn)
+    _ensure_ops_tasks(conn)
+    rows = conn.execute(
+        """SELECT id, prompt, mode, status, cwd, model,
+                  created_at, claimed_at, completed_at, session_id, error, runtime
+           FROM ops_tasks WHERE runtime = ?
+           ORDER BY created_at DESC LIMIT ?""",
+        (runtime, limit),
+    ).fetchall()
+    conn.close()
+    return {"items": [dict(r) for r in rows]}
+
+
+@app.post("/api/tasks")
+def create_task(
+    body: dict[str, Any],
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Enqueue a task for the dispatcher to claim. `prompt` is required;
+    `mode` defaults to 'stream' (interactive — supports HITL via DECISION:),
+    'classic' is one-shot. `cwd` and `model` are optional overrides.
+
+    Runtime is stamped at create time so the dispatcher can claim only
+    tasks targeted at the runtime it can drive (a Codex task can't be
+    fulfilled by `claude -p`)."""
+    prompt = (body.get("prompt") or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="prompt required")
+    mode = body.get("mode") or "stream"
+    if mode not in ("stream", "classic"):
+        raise HTTPException(status_code=400, detail="mode must be 'stream' or 'classic'")
+    cwd = body.get("cwd")
+    model = body.get("model")
+    conn = connect()
+    init_schema(conn)
+    _ensure_ops_tasks(conn)
+    cur = conn.execute(
+        """INSERT INTO ops_tasks (prompt, mode, status, cwd, model, created_at, runtime)
+           VALUES (?, ?, 'pending', ?, ?, ?, ?)""",
+        (prompt, mode, cwd, model, datetime.now(timezone.utc).isoformat(), runtime),
+    )
+    new_id = cur.lastrowid
+    conn.close()
+    return {"id": new_id, "status": "pending", "runtime": runtime}
 
 
 @app.get("/api/decisions/pending")
@@ -783,40 +1815,87 @@ def decisions_pending() -> dict[str, Any]:
     return {"items": [dict(r) for r in rows]}
 
 
+@app.get("/api/decisions/{decision_id}")
+def decision_detail(decision_id: int) -> dict[str, Any]:
+    """Single HITL decision — prompt + session context. The dispatcher writes
+    `ops_decisions` rows when it sees a `DECISION:` marker; this returns one
+    by id along with the originating session's project + recent activity so
+    the responder has context."""
+    conn = connect()
+    init_schema(conn)
+    exists = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='ops_decisions'"
+    ).fetchone()
+    if not exists:
+        conn.close()
+        raise HTTPException(status_code=404, detail="no decisions yet")
+    row = conn.execute(
+        """SELECT id, session_id, prompt, created_at, status
+           FROM ops_decisions WHERE id = ?""",
+        (decision_id,),
+    ).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="decision not found")
+
+    sess = conn.execute(
+        """SELECT session_id, project, model, started_at, ended_at,
+                  total_tokens, cost_usd, tool_count, error_count
+           FROM sessions WHERE session_id = ?""",
+        (row["session_id"],),
+    ).fetchone()
+    conn.close()
+    return {
+        "decision": dict(row),
+        "session": dict(sess) if sess else None,
+    }
+
+
 @app.get("/api/sessions/by-project")
 def sessions_by_project(
-    range: Range = Query("today"), limit: int = Query(8, ge=1, le=50),
+    range: Range = Query("today"),
+    limit: int = Query(8, ge=1, le=50),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Top projects by activity *within* the range — driven by session_token_deltas
     (per-day per-session) so a session that started yesterday but is still
     doing work today still shows up under today's window. Tool-call counts
     are per-day too (joined via tool_calls.ts).
+
+    Runtime-scoped: a project might have been worked on under both Claude
+    Code and Codex (the user's stated convention is `~/projects/` for cc
+    and `~/codex_projects/` parallel for codex), but the dashboard's
+    project page is single-runtime per render — pooling would conflate the
+    two. Cross-runtime project comparison is a deliberate Compare action.
     """
     start, end = _date_range(range)
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT s.project,
+        f"""SELECT s.project,
                   COUNT(DISTINCT d.session_id) AS sessions,
                   SUM(d.input_tokens + d.output_tokens
                       + d.cache_read_tokens + d.cache_create_tokens) AS tokens,
                   SUM(d.cost_usd) AS cost,
                   COALESCE((
                     SELECT COUNT(*) FROM tool_calls tc
+                    JOIN sessions sf ON sf.session_id = tc.session_id
                     WHERE tc.session_id IN (
                       SELECT d2.session_id FROM session_token_deltas d2
                       JOIN sessions s2 ON s2.session_id = d2.session_id
                       WHERE s2.project = s.project
                         AND d2.date BETWEEN ? AND ?
+                        AND s2.runtime = ?
                     ) AND DATE(tc.ts, 'localtime') BETWEEN ? AND ?
+                      AND sf.runtime = ?
                   ), 0) AS tool_calls
            FROM session_token_deltas d
            JOIN sessions s ON s.session_id = d.session_id
-           WHERE d.date BETWEEN ? AND ? AND s.project IS NOT NULL
+           WHERE d.date BETWEEN ? AND ? AND s.project IS NOT NULL{_runtime_clause('s')}
            GROUP BY s.project
            ORDER BY tokens DESC
            LIMIT ?""",
-        (start, end, start, end, start, end, limit),
+        (start, end, runtime, start, end, runtime, start, end, runtime, limit),
     ).fetchall()
     conn.close()
     total = sum(r["tokens"] or 0 for r in rows) or 1
@@ -828,21 +1907,29 @@ def sessions_by_project(
 
 @app.get("/api/tools/by-count")
 def tools_by_count(
-    range: Range = Query("today"), limit: int = Query(8, ge=1, le=50),
+    range: Range = Query("today"),
+    limit: int = Query(8, ge=1, le=50),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Top tools by call count in the range. Per-tool token attribution isn't
-    tracked (tokens are per-message, not per-tool); count is the proxy."""
+    tracked (tokens are per-message, not per-tool); count is the proxy.
+
+    Runtime-scoped: Codex tools (exec_command, etc.) and Claude Code tools
+    (Read, Edit, Bash, MCP) live in distinct namespaces — pooling them
+    would tank both rankings."""
     start, end = _date_range(range)
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT tool_name, COUNT(*) AS calls,
-                  COUNT(DISTINCT session_id) AS sessions,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                  AVG(duration_ms) AS avg_ms
-           FROM tool_calls WHERE DATE(ts,'localtime') BETWEEN ? AND ?
-           GROUP BY tool_name ORDER BY calls DESC LIMIT ?""",
-        (start, end, limit),
+        f"""SELECT tc.tool_name, COUNT(*) AS calls,
+                  COUNT(DISTINCT tc.session_id) AS sessions,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                  AVG(tc.duration_ms) AS avg_ms
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE DATE(tc.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
+           GROUP BY tc.tool_name ORDER BY calls DESC LIMIT ?""",
+        (start, end, runtime, limit),
     ).fetchall()
     conn.close()
     total = sum(r["calls"] for r in rows) or 1
@@ -852,10 +1939,120 @@ def tools_by_count(
     ]}
 
 
+@app.get("/api/tools/{tool_name}")
+def tool_detail(tool_name: str, runtime: str = Query(...)) -> dict[str, Any]:
+    """Per-tool drill — totals, daily call trend (14d), latency percentiles,
+    top projects using this tool, and recent errors. Runtime-scoped — every
+    query joins `sessions` so a Bash drill in the Claude workspace doesn't
+    pool Codex's bash invocations into the same numbers."""
+    conn = connect()
+    init_schema(conn)
+
+    # Lifetime totals — cheap; we want the drill to read full posture, not
+    # window-bounded numbers.
+    totals = conn.execute(
+        """SELECT COUNT(*) AS calls,
+                  COUNT(DISTINCT tc.session_id) AS sessions,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                  AVG(tc.duration_ms) AS avg_ms,
+                  MIN(tc.ts) AS first_seen,
+                  MAX(tc.ts) AS last_seen
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.tool_name = ? AND s.runtime = ?""",
+        (tool_name, runtime),
+    ).fetchone()
+    if not totals or (totals["calls"] or 0) == 0:
+        conn.close()
+        raise HTTPException(status_code=404, detail="tool not found")
+
+    # Latency percentiles — done in Python because SQLite has no PERCENTILE_CONT.
+    durations = [r["d"] for r in conn.execute(
+        """SELECT tc.duration_ms AS d
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.tool_name = ? AND tc.duration_ms IS NOT NULL AND s.runtime = ?""",
+        (tool_name, runtime),
+    ).fetchall()]
+    durations.sort()
+    def pct(p: float) -> float | None:
+        if not durations: return None
+        idx = max(0, min(len(durations) - 1, int(p * (len(durations) - 1))))
+        return float(durations[idx])
+
+    # 14-day daily trend within the requested range.
+    today_local = datetime.now().astimezone().strftime("%Y-%m-%d")
+    end_dt = datetime.strptime(today_local, "%Y-%m-%d")
+    start_dt = end_dt - timedelta(days=13)
+    daily_rows = conn.execute(
+        """SELECT DATE(tc.ts,'localtime') AS date,
+                  COUNT(*) AS calls,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.tool_name = ? AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+                 AND s.runtime = ?
+           GROUP BY date""",
+        (tool_name, start_dt.strftime("%Y-%m-%d"), today_local, runtime),
+    ).fetchall()
+    by_date = {r["date"]: r for r in daily_rows}
+    trend_14d = []
+    for i in range(14):
+        d = start_dt + timedelta(days=i)
+        iso = d.strftime("%Y-%m-%d")
+        r = by_date.get(iso)
+        trend_14d.append({
+            "date": iso,
+            "calls": int(r["calls"] or 0) if r else 0,
+            "errors": int(r["errors"] or 0) if r else 0,
+        })
+
+    # Top projects using this tool — already joined sessions; just add filter.
+    by_project = conn.execute(
+        """SELECT s.project, COUNT(*) AS calls,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.tool_name = ? AND s.project IS NOT NULL AND s.runtime = ?
+           GROUP BY s.project ORDER BY calls DESC LIMIT 8""",
+        (tool_name, runtime),
+    ).fetchall()
+
+    # Recent errors with text.
+    recent_errors = conn.execute(
+        """SELECT tc.tool_use_id, tc.session_id, tc.ts, tc.duration_ms, tc.error_text
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.tool_name = ? AND tc.error IS NOT NULL AND s.runtime = ?
+           ORDER BY tc.ts DESC LIMIT 10""",
+        (tool_name, runtime),
+    ).fetchall()
+
+    conn.close()
+
+    total_calls = int(totals["calls"] or 0)
+    total_errors = int(totals["errors"] or 0)
+    return {
+        "tool_name": tool_name,
+        "totals": {
+            "calls":    total_calls,
+            "sessions": int(totals["sessions"] or 0),
+            "errors":   total_errors,
+            "error_rate": round(total_errors / total_calls, 4) if total_calls > 0 else 0.0,
+            "avg_ms":   float(totals["avg_ms"]) if totals["avg_ms"] is not None else None,
+            "p50_ms":   pct(0.50),
+            "p95_ms":   pct(0.95),
+            "p99_ms":   pct(0.99),
+            "first_seen": totals["first_seen"],
+            "last_seen":  totals["last_seen"],
+        },
+        "trend_14d": trend_14d,
+        "by_project": [dict(r) for r in by_project],
+        "recent_errors": [dict(r) for r in recent_errors],
+    }
+
+
 @app.get("/api/usage/baseline")
-def usage_baseline() -> dict[str, Any]:
+def usage_baseline(runtime: str = Query(...)) -> dict[str, Any]:
     """Today's cost/tokens vs. weekday baseline (last 21 days, weekdays only,
-    excluding today)."""
+    excluding today). Runtime-scoped via session_token_deltas join — the
+    legacy `token_usage` rollup isn't keyed by runtime."""
     today_local = datetime.now().astimezone()
     today_iso = today_local.strftime("%Y-%m-%d")
     cutoff_iso = (today_local - timedelta(days=21)).strftime("%Y-%m-%d")
@@ -863,14 +2060,20 @@ def usage_baseline() -> dict[str, Any]:
     conn = connect()
     init_schema(conn)
     today_row = conn.execute(
-        """SELECT SUM(input_tokens + output_tokens + cache_read_tokens + cache_create_tokens) AS tokens,
-                  SUM(cost_usd) AS cost
-           FROM token_usage WHERE date = ?""", (today_iso,),
+        f"""SELECT SUM(d.input_tokens + d.output_tokens + d.cache_read_tokens + d.cache_create_tokens) AS tokens,
+                  SUM(d.cost_usd) AS cost
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date = ?{_runtime_clause('s')}""",
+        (today_iso, runtime),
     ).fetchone()
     rows = conn.execute(
-        """SELECT date, SUM(cost_usd) AS cost
-           FROM token_usage WHERE date >= ? AND date < ?
-           GROUP BY date""", (cutoff_iso, today_iso),
+        f"""SELECT d.date, SUM(d.cost_usd) AS cost
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date >= ? AND d.date < ?{_runtime_clause('s')}
+           GROUP BY d.date""",
+        (cutoff_iso, today_iso, runtime),
     ).fetchall()
     conn.close()
 
@@ -891,17 +2094,23 @@ def usage_baseline() -> dict[str, Any]:
 
 
 @app.get("/api/activity/hour-of-day")
-def activity_hour_of_day(days: int = Query(14, ge=1, le=90)) -> dict[str, Any]:
-    """Tool calls bucketed by hour-of-day across the last N days."""
+def activity_hour_of_day(
+    days: int = Query(14, ge=1, le=90),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Tool calls bucketed by hour-of-day across the last N days, runtime-scoped."""
     cutoff = (datetime.now().astimezone() - timedelta(days=days)).astimezone(timezone.utc).isoformat()
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT CAST(strftime('%H', ts, 'localtime') AS INTEGER) AS hour,
+        f"""SELECT CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) AS hour,
                   COUNT(*) AS calls,
-                  COUNT(DISTINCT DATE(ts,'localtime')) AS active_days
-           FROM tool_calls WHERE ts >= ?
-           GROUP BY hour""", (cutoff,),
+                  COUNT(DISTINCT DATE(tc.ts,'localtime')) AS active_days
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ?{_runtime_clause('s')}
+           GROUP BY hour""",
+        (cutoff, runtime),
     ).fetchall()
     conn.close()
     by_hour = {r["hour"]: r for r in rows}
@@ -925,35 +2134,39 @@ def activity_hour_of_day(days: int = Query(14, ge=1, le=90)) -> dict[str, Any]:
 def activity_hour_detail(
     hour: int = Query(..., ge=0, le=23),
     days: int = Query(14, ge=1, le=90),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
-    """Drill into a single hour-of-day across the last N days.
+    """Drill into a single hour-of-day across the last N days, runtime-scoped.
     Returns per-day calls, top tools used in that hour, top sessions
-    that touched that hour."""
+    that touched that hour. Every query joins `sessions` to filter by
+    runtime so the drill never bleeds across the workspace seam."""
     cutoff = (datetime.now().astimezone() - timedelta(days=days)).astimezone(timezone.utc).isoformat()
     conn = connect()
     init_schema(conn)
 
     daily = conn.execute(
-        """SELECT DATE(ts, 'localtime') AS date, COUNT(*) AS calls,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                  COUNT(DISTINCT session_id) AS sessions
-           FROM tool_calls
-           WHERE ts >= ? AND CAST(strftime('%H', ts, 'localtime') AS INTEGER) = ?
+        """SELECT DATE(tc.ts, 'localtime') AS date, COUNT(*) AS calls,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                  COUNT(DISTINCT tc.session_id) AS sessions
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ? AND CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) = ?
+                 AND s.runtime = ?
            GROUP BY date ORDER BY date""",
-        (cutoff, hour),
+        (cutoff, hour, runtime),
     ).fetchall()
 
     # Weekday breakdown — 0=Sun..6=Sat from SQLite strftime('%w').
     weekday_rows = conn.execute(
-        """SELECT CAST(strftime('%w', ts, 'localtime') AS INTEGER) AS weekday,
+        """SELECT CAST(strftime('%w', tc.ts, 'localtime') AS INTEGER) AS weekday,
                   COUNT(*) AS calls,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                  COUNT(DISTINCT session_id) AS sessions,
-                  COUNT(DISTINCT DATE(ts, 'localtime')) AS active_days
-           FROM tool_calls
-           WHERE ts >= ? AND CAST(strftime('%H', ts, 'localtime') AS INTEGER) = ?
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                  COUNT(DISTINCT tc.session_id) AS sessions,
+                  COUNT(DISTINCT DATE(tc.ts, 'localtime')) AS active_days
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ? AND CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) = ?
+                 AND s.runtime = ?
            GROUP BY weekday""",
-        (cutoff, hour),
+        (cutoff, hour, runtime),
     ).fetchall()
     by_weekday = {r["weekday"]: r for r in weekday_rows}
     weekday = [
@@ -968,34 +2181,37 @@ def activity_hour_detail(
     ]
 
     tools = conn.execute(
-        """SELECT tool_name, COUNT(*) AS calls,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                  AVG(duration_ms) AS avg_ms
-           FROM tool_calls
-           WHERE ts >= ? AND CAST(strftime('%H', ts, 'localtime') AS INTEGER) = ?
-           GROUP BY tool_name ORDER BY calls DESC LIMIT 12""",
-        (cutoff, hour),
+        """SELECT tc.tool_name, COUNT(*) AS calls,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                  AVG(tc.duration_ms) AS avg_ms
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ? AND CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) = ?
+                 AND s.runtime = ?
+           GROUP BY tc.tool_name ORDER BY calls DESC LIMIT 12""",
+        (cutoff, hour, runtime),
     ).fetchall()
 
     sessions = conn.execute(
-        """SELECT t.session_id, s.project, s.model,
+        """SELECT tc.session_id, s.project, s.model,
                   COUNT(*) AS calls,
-                  SUM(CASE WHEN t.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-           FROM tool_calls t LEFT JOIN sessions s ON s.session_id = t.session_id
-           WHERE t.ts >= ? AND CAST(strftime('%H', t.ts, 'localtime') AS INTEGER) = ?
-           GROUP BY t.session_id ORDER BY calls DESC LIMIT 10""",
-        (cutoff, hour),
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ? AND CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) = ?
+                 AND s.runtime = ?
+           GROUP BY tc.session_id ORDER BY calls DESC LIMIT 10""",
+        (cutoff, hour, runtime),
     ).fetchall()
 
     summary = conn.execute(
         """SELECT COUNT(*) AS calls,
-                  COUNT(DISTINCT session_id) AS sessions,
-                  COUNT(DISTINCT DATE(ts, 'localtime')) AS active_days,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                  AVG(duration_ms) AS avg_ms
-           FROM tool_calls
-           WHERE ts >= ? AND CAST(strftime('%H', ts, 'localtime') AS INTEGER) = ?""",
-        (cutoff, hour),
+                  COUNT(DISTINCT tc.session_id) AS sessions,
+                  COUNT(DISTINCT DATE(tc.ts, 'localtime')) AS active_days,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                  AVG(tc.duration_ms) AS avg_ms
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ? AND CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) = ?
+                 AND s.runtime = ?""",
+        (cutoff, hour, runtime),
     ).fetchone()
     conn.close()
 
@@ -1011,20 +2227,26 @@ def activity_hour_detail(
 
 
 @app.get("/api/activity/hour-matrix")
-def activity_hour_matrix(days: int = Query(14, ge=1, le=90)) -> dict[str, Any]:
+def activity_hour_matrix(
+    days: int = Query(14, ge=1, le=90),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """7×24 matrix: weekday × hour-of-day tool-call counts over the last N days.
-    Drives the heatmap on Today's Hour signature card."""
+    Drives the heatmap on Today's Hour signature card. Runtime-scoped."""
     cutoff = (datetime.now().astimezone() - timedelta(days=days)).astimezone(timezone.utc).isoformat()
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT CAST(strftime('%w', ts, 'localtime') AS INTEGER) AS weekday,
-                  CAST(strftime('%H', ts, 'localtime') AS INTEGER) AS hour,
+        f"""SELECT CAST(strftime('%w', tc.ts, 'localtime') AS INTEGER) AS weekday,
+                  CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) AS hour,
                   COUNT(*) AS calls,
-                  COUNT(DISTINCT DATE(ts, 'localtime')) AS active_days,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-           FROM tool_calls WHERE ts >= ?
-           GROUP BY weekday, hour""", (cutoff,),
+                  COUNT(DISTINCT DATE(tc.ts, 'localtime')) AS active_days,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ?{_runtime_clause('s')}
+           GROUP BY weekday, hour""",
+        (cutoff, runtime),
     ).fetchall()
     conn.close()
 
@@ -1044,8 +2266,9 @@ def activity_hour_matrix(days: int = Query(14, ge=1, le=90)) -> dict[str, Any]:
 
 
 @app.get("/api/usage/cumulative")
-def usage_cumulative() -> dict[str, Any]:
+def usage_cumulative(runtime: str = Query(...)) -> dict[str, Any]:
     """Rolling 30-day cost trajectory + 30-day forward projection.
+    Runtime-scoped via session_token_deltas → sessions join.
 
     Past:  cumulative cost over the last 30 days, anchored at $0 on day -30
            and ending at today's running total. Shows the actual trend.
@@ -1069,9 +2292,12 @@ def usage_cumulative() -> dict[str, Any]:
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT date, SUM(cost_usd) AS cost
-           FROM token_usage WHERE date >= ?
-           GROUP BY date""", (fetch_from,),
+        f"""SELECT d.date, SUM(d.cost_usd) AS cost
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date >= ?{_runtime_clause('s')}
+           GROUP BY d.date""",
+        (fetch_from, runtime),
     ).fetchall()
     conn.close()
     by_date = {r["date"]: float(r["cost"] or 0) for r in rows}
@@ -1169,13 +2395,19 @@ def usage_cumulative() -> dict[str, Any]:
 
 
 @app.get("/api/sessions/{session_id}")
-def session_detail(session_id: str) -> dict[str, Any]:
+def session_detail(
+    session_id: str,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """Single session — metadata + per-tool breakdown + per-day rollup.
-    Powers the /session/{id} drill page."""
+    Powers the /session/{id} drill page. Runtime-scoped — a deep link to a
+    Codex session id while in the Claude workspace returns 404, so the
+    workspace seam is enforced even on direct-URL navigation."""
     conn = connect()
     init_schema(conn)
     s = conn.execute(
-        "SELECT * FROM sessions WHERE session_id = ?", (session_id,),
+        "SELECT * FROM sessions WHERE session_id = ? AND runtime = ?",
+        (session_id, runtime),
     ).fetchone()
     if not s:
         conn.close()
@@ -1210,11 +2442,109 @@ def session_detail(session_id: str) -> dict[str, Any]:
 
     # Rank within the same project + globally, by tokens + by cost.
     rank = _session_rank(conn, dict(s))
+
+    # 14-day project (or fleet) trend ending on the session's last activity
+    # day — gives the KPI sparklines a stable horizon. A single-day session's
+    # own daily array collapses to one point, which renders nothing useful;
+    # the surrounding 14 days answers "is this session typical for this work?"
+    project = s["project"]
+    end_iso = (s["ended_at"] or s["started_at"] or datetime.now().astimezone().isoformat())[:10]
+    try:
+        end_dt = datetime.strptime(end_iso, "%Y-%m-%d")
+    except ValueError:
+        end_dt = datetime.now()
+    start_dt = end_dt - timedelta(days=13)
+    start_iso = start_dt.strftime("%Y-%m-%d")
+    end_iso_q = end_dt.strftime("%Y-%m-%d")
+
+    if project:
+        scope_sql = "s2.project = ?"
+        scope_p: list = [project]
+    else:
+        scope_sql = "1=1"
+        scope_p = []
+
+    daily_tok = conn.execute(
+        f"""SELECT d.date,
+                   SUM(d.input_tokens)        AS input_tokens,
+                   SUM(d.output_tokens)       AS output_tokens,
+                   SUM(d.cache_read_tokens)   AS cache_read_tokens,
+                   SUM(d.cache_create_tokens) AS cache_create_tokens,
+                   SUM(d.cost_usd)            AS cost_usd
+            FROM session_token_deltas d
+            JOIN sessions s2 ON s2.session_id = d.session_id
+            WHERE {scope_sql} AND d.date BETWEEN ? AND ?
+            GROUP BY d.date""",
+        scope_p + [start_iso, end_iso_q],
+    ).fetchall()
+    daily_tools = conn.execute(
+        f"""SELECT DATE(tc.ts, 'localtime') AS date,
+                   COUNT(*) AS calls,
+                   SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+            FROM tool_calls tc
+            JOIN sessions s2 ON s2.session_id = tc.session_id
+            WHERE {scope_sql} AND DATE(tc.ts, 'localtime') BETWEEN ? AND ?
+            GROUP BY date""",
+        scope_p + [start_iso, end_iso_q],
+    ).fetchall()
+
+    tok_by_date = {r["date"]: r for r in daily_tok}
+    tools_by_date = {r["date"]: r for r in daily_tools}
+    trend_14d: list[dict[str, Any]] = []
+    for i in range(14):
+        d = start_dt + timedelta(days=i)
+        iso = d.strftime("%Y-%m-%d")
+        tk = tok_by_date.get(iso)
+        tc = tools_by_date.get(iso)
+        inp = int(tk["input_tokens"] or 0) if tk else 0
+        out = int(tk["output_tokens"] or 0) if tk else 0
+        rd  = int(tk["cache_read_tokens"] or 0) if tk else 0
+        cr  = int(tk["cache_create_tokens"] or 0) if tk else 0
+        billable = inp + rd + cr
+        cache_hit = (rd / billable * 100.0) if billable > 0 else 0.0
+        trend_14d.append({
+            "date": iso,
+            "tokens": inp + out + rd + cr,
+            "cost": round(float(tk["cost_usd"] or 0.0) if tk else 0.0, 6),
+            "cache_hit": round(cache_hit, 2),
+            "calls": int(tc["calls"] or 0) if tc else 0,
+            "errors": int(tc["errors"] or 0) if tc else 0,
+        })
+
     conn.close()
 
     total_calls = sum(t["calls"] for t in tools) or 1
+
+    # Cost breakdown via the runtime's adapter — endpoint never branches
+    # on provider names. Adapter resolves rates against its registered
+    # provider and returns either the cache-decomposition triple or
+    # the full record (which includes output rate). UI just renders
+    # the numbers — no hardcoded constants.
+    sess_dict = dict(s)
+    sess_runtime = sess_dict.get("runtime") or "claude_code"
+    sess_adapter = (
+        RUNTIME_REGISTRY.get(sess_runtime)
+        if RUNTIME_REGISTRY.has(sess_runtime)
+        else RUNTIME_REGISTRY.get("claude_code")
+    )
+    p_in, p_read, p_create = sess_adapter.rates_for(sess_dict.get("model"))
+    rate_row = sess_adapter.rate_record(sess_dict.get("model"))
+    p_out = rate_row.output_per_m if rate_row else (p_in * 5.0)  # ratio fallback
+    cost_breakdown = {
+        "input_cost":        round(int(sess_dict.get("input_tokens") or 0)        * p_in     / 1_000_000, 6),
+        "output_cost":       round(int(sess_dict.get("output_tokens") or 0)       * p_out    / 1_000_000, 6),
+        "cache_read_cost":   round(int(sess_dict.get("cache_read_tokens") or 0)   * p_read   / 1_000_000, 6),
+        "cache_create_cost": round(int(sess_dict.get("cache_create_tokens") or 0) * p_create / 1_000_000, 6),
+        "rates_per_m": {
+            "input":        p_in,
+            "output":       p_out,
+            "cache_read":   p_read,
+            "cache_create": p_create,
+        },
+    }
+
     return {
-        "session": dict(s),
+        "session": sess_dict,
         "tools": [
             {**dict(t), "share": round(t["calls"] / total_calls, 4)}
             for t in tools
@@ -1222,6 +2552,9 @@ def session_detail(session_id: str) -> dict[str, Any]:
         "daily": [dict(d) for d in daily],
         "deltas": [dict(d) for d in deltas],
         "rank": rank,
+        "trend_14d": trend_14d,
+        "trend_scope": "project" if project else "fleet",
+        "cost_breakdown": cost_breakdown,
     }
 
 
@@ -1260,14 +2593,20 @@ def _session_rank(conn, s: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/cache/insights")
-def cache_insights(range: Range = Query("30d")) -> dict[str, Any]:
+def cache_insights(
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """One-fetch payload for the Context · Cache tab.
 
     Combines: current-period cache stats, daily trend, by-model + by-project
     breakdowns, and total $ saved (counterfactual: cache_read priced as input,
     minus cache_create premium over input).
 
-    Computed entirely from token_usage + session_token_deltas — no new ingest."""
+    Runtime-scoped via session_token_deltas → sessions join. Codex doesn't
+    surface a cache_create stream today (its `total_token_usage.cached_input_tokens`
+    is read-only), so the cache view stays meaningful even when the user
+    pivots to Codex — just shows zero create / cache_read flowing through."""
     today_local = datetime.now().astimezone().strftime("%Y-%m-%d")
     if range == "today":
         start_iso = today_local
@@ -1282,44 +2621,47 @@ def cache_insights(range: Range = Query("30d")) -> dict[str, Any]:
     init_schema(conn)
 
     daily_rows = conn.execute(
-        """SELECT date,
-                  SUM(input_tokens)        AS input_tokens,
-                  SUM(output_tokens)       AS output_tokens,
-                  SUM(cache_read_tokens)   AS cache_read_tokens,
-                  SUM(cache_create_tokens) AS cache_create_tokens,
-                  SUM(cost_usd)            AS cost_usd
-           FROM token_usage WHERE date BETWEEN ? AND ?
-           GROUP BY date ORDER BY date""",
-        (start_iso, today_local),
+        f"""SELECT d.date,
+                  SUM(d.input_tokens)        AS input_tokens,
+                  SUM(d.output_tokens)       AS output_tokens,
+                  SUM(d.cache_read_tokens)   AS cache_read_tokens,
+                  SUM(d.cache_create_tokens) AS cache_create_tokens,
+                  SUM(d.cost_usd)            AS cost_usd
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date BETWEEN ? AND ?{_runtime_clause('s')}
+           GROUP BY d.date ORDER BY d.date""",
+        (start_iso, today_local, runtime),
     ).fetchall()
+
+    # Adapter for the active runtime — drives all cache math + per-model
+    # rate lookups. No hardcoded constants below this line.
+    adapter = RUNTIME_REGISTRY.get(runtime) if RUNTIME_REGISTRY.has(runtime) else RUNTIME_REGISTRY.get("claude_code")
 
     def hit_rate(i: int, r: int, c: int) -> float:
         denom = i + r + c
         return r / denom if denom else 0.0
 
     def savings_usd(model: str, r_tokens: int, c_tokens: int) -> float:
-        # Counterfactual = (cache_read tokens priced as input) − (cache_create premium over input)
-        from pricing import PRICING, DEFAULT_PRICE
-        p_in, _, p_read, p_create = PRICING.get(model.lower().split("[")[0], DEFAULT_PRICE)
-        return (r_tokens * (p_in - p_read)) / 1_000_000 - (c_tokens * (p_create - p_in)) / 1_000_000
+        """Per-model counterfactual savings: route through the active
+        adapter's `compute_cache_summary` so the math respects this
+        runtime's cache shape (Anthropic explicit-create vs OpenAI
+        implicit-only). The adapter resolves the model-specific rate via
+        its own provider lookup."""
+        p_in, p_read, p_create = adapter.rates_for(model)
+        rates_local = {"input": p_in, "cache_read": p_read, "cache_create": p_create}
+        # Synthesise a fake input-tokens value so cache_savings comes back
+        # equivalent to "cache_read saved minus cache_create premium" —
+        # which is what this card has always meant. Subtracting the
+        # premium = (would_have − actual) collapses to the right delta.
+        return adapter.compute_cache_summary(
+            {"input_tokens": 0, "cache_read_tokens": r_tokens, "cache_create_tokens": c_tokens},
+            rates_local,
+        )["cache_savings"]
 
-    # Per-model breakdown
+    # Per-model breakdown — runtime-scoped via session_token_deltas → sessions.
     model_rows = conn.execute(
-        """SELECT model,
-                  SUM(input_tokens)        AS input_tokens,
-                  SUM(cache_read_tokens)   AS cache_read_tokens,
-                  SUM(cache_create_tokens) AS cache_create_tokens,
-                  SUM(cost_usd)            AS cost_usd,
-                  SUM(sessions)            AS sessions
-           FROM token_usage
-           WHERE date BETWEEN ? AND ? AND model != '<synthetic>'
-           GROUP BY model ORDER BY (input_tokens + cache_read_tokens + cache_create_tokens) DESC""",
-        (start_iso, today_local),
-    ).fetchall()
-
-    # Per-project breakdown — pivots through session_token_deltas → sessions
-    project_rows = conn.execute(
-        """SELECT s.project,
+        f"""SELECT d.model,
                   SUM(d.input_tokens)        AS input_tokens,
                   SUM(d.cache_read_tokens)   AS cache_read_tokens,
                   SUM(d.cache_create_tokens) AS cache_create_tokens,
@@ -1327,22 +2669,56 @@ def cache_insights(range: Range = Query("30d")) -> dict[str, Any]:
                   COUNT(DISTINCT d.session_id) AS sessions
            FROM session_token_deltas d
            JOIN sessions s ON s.session_id = d.session_id
-           WHERE d.date BETWEEN ? AND ? AND s.project IS NOT NULL
+           WHERE d.date BETWEEN ? AND ? AND d.model != '<synthetic>'{_runtime_clause('s')}
+           GROUP BY d.model
+           ORDER BY (SUM(d.input_tokens) + SUM(d.cache_read_tokens) + SUM(d.cache_create_tokens)) DESC""",
+        (start_iso, today_local, runtime),
+    ).fetchall()
+
+    # Per-project breakdown — pivots through session_token_deltas → sessions.
+    project_rows = conn.execute(
+        f"""SELECT s.project,
+                  SUM(d.input_tokens)        AS input_tokens,
+                  SUM(d.cache_read_tokens)   AS cache_read_tokens,
+                  SUM(d.cache_create_tokens) AS cache_create_tokens,
+                  SUM(d.cost_usd)            AS cost_usd,
+                  COUNT(DISTINCT d.session_id) AS sessions
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date BETWEEN ? AND ? AND s.project IS NOT NULL{_runtime_clause('s')}
            GROUP BY s.project
            ORDER BY (SUM(d.input_tokens) + SUM(d.cache_read_tokens) + SUM(d.cache_create_tokens)) DESC
            LIMIT 12""",
-        (start_iso, today_local),
+        (start_iso, today_local, runtime),
     ).fetchall()
 
     # Hours worked in range — sum of tool-call durations (capped at 10 min per call
     # by sync, so this is "active compute time", not session wall-clock).
     hours_row = conn.execute(
-        """SELECT COALESCE(SUM(duration_ms), 0) AS ms
-           FROM tool_calls
-           WHERE DATE(ts, 'localtime') BETWEEN ? AND ?""",
-        (start_iso, today_local),
+        f"""SELECT COALESCE(SUM(tc.duration_ms), 0) AS ms
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE DATE(tc.ts, 'localtime') BETWEEN ? AND ?{_runtime_clause('s')}""",
+        (start_iso, today_local, runtime),
+    ).fetchone()
+
+    # Daily savings priced via the active runtime's dominant-model rates.
+    # The session_token_deltas table is model-agnostic per row, so we pick
+    # the most-tokens model in the window and use its rates as a proxy —
+    # the adapter resolves the right cache-concept formula (Anthropic
+    # explicit-create vs OpenAI implicit-only). MUST run before conn.close().
+    dominant_row = conn.execute(
+        f"""SELECT s.model, SUM(d.input_tokens + d.cache_read_tokens + d.cache_create_tokens) AS toks
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date BETWEEN ? AND ? AND s.model IS NOT NULL{_runtime_clause('s')}
+           GROUP BY s.model ORDER BY toks DESC LIMIT 1""",
+        (start_iso, today_local, runtime),
     ).fetchone()
     conn.close()
+    daily_dominant_model = dominant_row["model"] if dominant_row else None
+    p_in_d, p_read_d, p_create_d = adapter.rates_for(daily_dominant_model)
+    daily_rates = {"input": p_in_d, "cache_read": p_read_d, "cache_create": p_create_d}
 
     # Build daily trend with hit rate + savings.
     daily: list[dict[str, Any]] = []
@@ -1351,16 +2727,18 @@ def cache_insights(range: Range = Query("30d")) -> dict[str, Any]:
         i = int(r["input_tokens"] or 0)
         rd = int(r["cache_read_tokens"] or 0)
         cr = int(r["cache_create_tokens"] or 0)
-        # Per-day savings — approximated via Opus rates since the daily table
-        # is model-agnostic. Refine later when needed.
-        save = (rd * (15 - 1.5)) / 1_000_000 - (cr * (18.75 - 15)) / 1_000_000
+        day_summary = adapter.compute_cache_summary(
+            {"input_tokens": i, "cache_read_tokens": rd, "cache_create_tokens": cr},
+            daily_rates,
+        )
+        save = day_summary["cache_savings"]
         total_savings += save
         daily.append({
             "date": r["date"],
             "input_tokens": i,
             "cache_read_tokens": rd,
             "cache_create_tokens": cr,
-            "billable_tokens": i + rd + cr,
+            "billable_tokens": day_summary["billable_tokens"],
             "cost_usd": round(float(r["cost_usd"] or 0), 4),
             "hit_rate": round(hit_rate(i, rd, cr), 4),
             "savings_usd": round(save, 4),
@@ -1470,18 +2848,21 @@ def cache_insights(range: Range = Query("30d")) -> dict[str, Any]:
 
 
 @app.get("/api/context/health")
-def context_health(range: Range = Query("7d")) -> dict[str, Any]:
+def context_health(
+    range: Range = Query("7d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """One-fetch payload for the Context · Health tab.
 
     Surfaces the *leak* — what you actually paid on input vs. an idealised
     95% cache-reuse counterfactual — plus the per-day composition for the
     streamgraph and the per-session breakdown for the bubble plot.
 
-    Pricing constants are hard-coded to Anthropic's published Opus/Sonnet
-    rates (consistent with pricing.py — input 15, cache_read 1.5,
-    cache_create 18.75 USD/M).
+    Per-token rates come from the active runtime's adapter via
+    `rates_for(model)`. Adapter resolves the runtime's provider
+    (anthropic / openai / …) and routes through the shared rate loader.
+    The endpoint stays runtime-agnostic — no provider branching here.
     """
-    PRICE_INPUT, PRICE_CACHE_READ, PRICE_CACHE_CREATE = 15.0, 1.5, 18.75
     # The leak is the fresh-input cost — the part of input that wasn't served
     # from cache. Cache create is necessary investment (not leak); cache read
     # is the floor you can't avoid. Target fresh_share = 0% (achievable in
@@ -1504,19 +2885,43 @@ def context_health(range: Range = Query("7d")) -> dict[str, Any]:
     conn = connect()
     init_schema(conn)
 
-    # Daily composition for streamgraph + leak math.
+    # Per-token rates come from the active runtime's adapter. The adapter
+    # resolves the dominant model from this window's data and looks up
+    # the corresponding rate via the shared rate loader. No provider
+    # branching here — the endpoint asks the adapter for a triple and
+    # uses it.
+    adapter = RUNTIME_REGISTRY.get(runtime) if RUNTIME_REGISTRY.has(runtime) else RUNTIME_REGISTRY.get("claude_code")
+    dominant_model_row = conn.execute(
+        f"""SELECT s.model, SUM(d.input_tokens + d.cache_read_tokens + d.cache_create_tokens) AS toks
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date BETWEEN ? AND ? AND s.model IS NOT NULL{_runtime_clause('s')}
+           GROUP BY s.model ORDER BY toks DESC LIMIT 1""",
+        (start_iso, today_iso, runtime),
+    ).fetchone()
+    dominant_model = dominant_model_row["model"] if dominant_model_row else None
+    PRICE_INPUT, PRICE_CACHE_READ, PRICE_CACHE_CREATE = adapter.rates_for(dominant_model)
+
+    # Daily composition for streamgraph + leak math — runtime-scoped via
+    # session_token_deltas → sessions join.
     daily_rows = conn.execute(
-        """SELECT date,
-                  SUM(input_tokens)        AS input_tokens,
-                  SUM(output_tokens)       AS output_tokens,
-                  SUM(cache_read_tokens)   AS cache_read_tokens,
-                  SUM(cache_create_tokens) AS cache_create_tokens,
-                  SUM(cost_usd)            AS cost_usd
-           FROM token_usage
-           WHERE date BETWEEN ? AND ? AND model != '<synthetic>'
-           GROUP BY date ORDER BY date""",
-        (start_iso, today_iso),
+        f"""SELECT d.date,
+                  SUM(d.input_tokens)        AS input_tokens,
+                  SUM(d.output_tokens)       AS output_tokens,
+                  SUM(d.cache_read_tokens)   AS cache_read_tokens,
+                  SUM(d.cache_create_tokens) AS cache_create_tokens,
+                  SUM(d.cost_usd)            AS cost_usd
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date BETWEEN ? AND ? AND d.model != '<synthetic>'{_runtime_clause('s')}
+           GROUP BY d.date ORDER BY d.date""",
+        (start_iso, today_iso, runtime),
     ).fetchall()
+
+    # Cache-leak math comes from the adapter — it knows whether the runtime
+    # uses Anthropic-style explicit cache_create/cache_read or OpenAI-style
+    # implicit cached_tokens. Endpoint stays runtime-agnostic.
+    rates_dict = {"input": PRICE_INPUT, "cache_read": PRICE_CACHE_READ, "cache_create": PRICE_CACHE_CREATE}
 
     daily: list[dict[str, Any]] = []
     cur = start_dt
@@ -1527,60 +2932,69 @@ def context_health(range: Range = Query("7d")) -> dict[str, Any]:
         i  = int(r["input_tokens"] or 0)         if r else 0
         rd = int(r["cache_read_tokens"] or 0)    if r else 0
         cr = int(r["cache_create_tokens"] or 0)  if r else 0
-        billable = i + rd + cr
-        actual = (i * PRICE_INPUT + rd * PRICE_CACHE_READ + cr * PRICE_CACHE_CREATE) / 1_000_000.0
-        # Ideal = pay only for read + create; fresh input is the leak.
-        ideal = (rd * PRICE_CACHE_READ + cr * PRICE_CACHE_CREATE) / 1_000_000.0
-        leak = i * PRICE_INPUT / 1_000_000.0
+        day_summary = adapter.compute_cache_summary(
+            {"input_tokens": i, "cache_read_tokens": rd, "cache_create_tokens": cr},
+            rates_dict,
+        )
+        # Ideal = pay only for cache (read + create); fresh-input is the leak.
+        # Computed from the adapter's per-bucket costs so the formula stays
+        # in lockstep with the rest of the math.
+        ideal = day_summary["cache_read_cost"] + day_summary["cache_create_cost"]
         daily.append({
             "date": key,
             "input_tokens": i,
             "cache_read_tokens": rd,
             "cache_create_tokens": cr,
-            "billable_tokens": billable,
-            "actual_input_cost": round(actual, 4),
+            "billable_tokens": day_summary["billable_tokens"],
+            "actual_input_cost": day_summary["actual_cost"],
             "ideal_input_cost":  round(ideal, 4),
-            "leak_usd": round(leak, 4),
-            "fresh_share": round(i / billable, 4) if billable else 0.0,
+            "leak_usd": day_summary["leak"],
+            "fresh_share": day_summary["fresh_share"],
             "is_today": key == today_iso,
         })
         cur += timedelta(days=1)
 
+    # Window totals + summary come from a single adapter call against the
+    # accumulated counts. Daily rows get cache_concept stamped so the UI can
+    # branch copy/charts on it without inspecting runtime ids.
     total_input = sum(d["input_tokens"] for d in daily)
     total_read  = sum(d["cache_read_tokens"] for d in daily)
     total_create = sum(d["cache_create_tokens"] for d in daily)
-    total_billable = total_input + total_read + total_create
-    actual_cost = sum(d["actual_input_cost"] for d in daily)
-    ideal_cost  = sum(d["ideal_input_cost"]  for d in daily)
-    leak = sum(d["leak_usd"] for d in daily)  # = fresh-input cost
-    fresh_share = (total_input / total_billable) if total_billable else 0.0
+    window_summary = adapter.compute_cache_summary(
+        {"input_tokens": total_input, "cache_read_tokens": total_read, "cache_create_tokens": total_create},
+        rates_dict,
+    )
+    total_billable = window_summary["billable_tokens"]
+    actual_cost = window_summary["actual_cost"]
+    ideal_cost  = window_summary["cache_read_cost"] + window_summary["cache_create_cost"]
+    leak = window_summary["leak"]
+    fresh_share = window_summary["fresh_share"]
+    cache_read_cost = window_summary["cache_read_cost"]
+    cache_create_cost = window_summary["cache_create_cost"]
+    fresh_input_cost = window_summary["fresh_input_cost"]
+    would_have_cost = window_summary["would_have_cost"]
+    cache_savings = window_summary["cache_savings"]
+    cache_concept = window_summary["cache_concept"]
 
-    # Cost decomposition for the counterfactual bar:
-    #   cache_read_cost   — the part you can't avoid even at perfect reuse
-    #   cache_create_cost — the prefix-stabilisation premium
-    #   fresh_input_cost  — the leak, almost entirely avoidable
-    cache_read_cost   = total_read   * PRICE_CACHE_READ   / 1_000_000.0
-    cache_create_cost = total_create * PRICE_CACHE_CREATE / 1_000_000.0
-    fresh_input_cost  = total_input  * PRICE_INPUT        / 1_000_000.0
-
-    # Active hours = sum of tool-call durations (capped at 10 min per call by sync).
+    # Active hours = sum of tool-call durations, runtime-scoped.
     hours_row = conn.execute(
-        """SELECT COALESCE(SUM(duration_ms), 0) AS ms
-           FROM tool_calls
-           WHERE DATE(ts, 'localtime') BETWEEN ? AND ?""",
-        (start_iso, today_iso),
+        f"""SELECT COALESCE(SUM(tc.duration_ms), 0) AS ms
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE DATE(tc.ts, 'localtime') BETWEEN ? AND ?{_runtime_clause('s')}""",
+        (start_iso, today_iso, runtime),
     ).fetchone()
     hours_worked = (hours_row["ms"] or 0) / 1000.0 / 3600.0
 
     # Top sessions by total tokens, with cache breakdown for the bubble plot.
     session_rows = conn.execute(
-        """SELECT session_id, project, model, started_at, total_tokens, cost_usd,
-                  input_tokens, cache_read_tokens, cache_create_tokens, error_count
-           FROM sessions
-           WHERE started_at >= ? AND model != '<synthetic>'
-           ORDER BY total_tokens DESC
+        f"""SELECT s.session_id, s.project, s.model, s.started_at, s.total_tokens, s.cost_usd,
+                  s.input_tokens, s.cache_read_tokens, s.cache_create_tokens, s.error_count
+           FROM sessions s
+           WHERE s.started_at >= ? AND s.model != '<synthetic>'{_runtime_clause('s')}
+           ORDER BY s.total_tokens DESC
            LIMIT 60""",
-        (start_iso,),
+        (start_iso, runtime),
     ).fetchall()
 
     sessions = []
@@ -1588,21 +3002,23 @@ def context_health(range: Range = Query("7d")) -> dict[str, Any]:
         i  = int(s["input_tokens"] or 0)
         rd = int(s["cache_read_tokens"] or 0)
         cr = int(s["cache_create_tokens"] or 0)
-        b = i + rd + cr
-        s_leak = i * PRICE_INPUT / 1_000_000.0
+        sess_summary = adapter.compute_cache_summary(
+            {"input_tokens": i, "cache_read_tokens": rd, "cache_create_tokens": cr},
+            rates_dict,
+        )
         sessions.append({
             "session_id": s["session_id"],
             "project": s["project"],
             "model": s["model"],
             "started_at": s["started_at"],
             "total_tokens": int(s["total_tokens"] or 0),
-            "billable_tokens": b,
+            "billable_tokens": sess_summary["billable_tokens"],
             "input_tokens": i,
             "cache_read_tokens": rd,
             "cache_create_tokens": cr,
-            "fresh_share": round(i / b, 4) if b else 0.0,
+            "fresh_share": sess_summary["fresh_share"],
             "cost_usd": round(float(s["cost_usd"] or 0.0), 4),
-            "leak_usd": round(s_leak, 4),
+            "leak_usd": sess_summary["leak"],
             "error_count": int(s["error_count"] or 0),
         })
 
@@ -1635,6 +3051,29 @@ def context_health(range: Range = Query("7d")) -> dict[str, Any]:
             "active_days": sum(1 for d in daily if d["billable_tokens"] > 0),
             "target_reuse":  TARGET_REUSE,
             "target_create": TARGET_CREATE,
+            # Counterfactual: full leak ceiling + realised savings, both
+            # priced through the adapter so no UI hardcodes a $/M figure.
+            "would_have_cost": round(would_have_cost, 4),
+            "cache_savings":   round(cache_savings, 4),
+            # Cache shape this runtime models — UI can branch copy/charts
+            # on it ('prompt_cache_anthropic' vs 'prompt_cache_openai' vs …)
+            # rather than inspecting runtime ids.
+            "cache_concept": cache_concept,
+            # Amortization (Anthropic-style cache_create payback). Adapters
+            # whose cache has no separate create cost return None and the
+            # UI hides AmortizationCard accordingly.
+            "amortization": adapter.compute_amortization_summary(
+                {"input_tokens": total_input, "cache_read_tokens": total_read, "cache_create_tokens": total_create},
+                rates_dict,
+            ),
+            # Rates that drove this window's math — sent so the UI can
+            # render legends / copy without baking in literals.
+            "rates_per_m": {
+                "input":        PRICE_INPUT,
+                "cache_read":   PRICE_CACHE_READ,
+                "cache_create": PRICE_CACHE_CREATE,
+            },
+            "dominant_model": dominant_model,
         },
         "daily": daily,
         "sessions": sessions,
@@ -1642,9 +3081,16 @@ def context_health(range: Range = Query("7d")) -> dict[str, Any]:
 
 
 @app.get("/api/projects/{slug:path}")
-def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
-    """Per-project aggregated view — lifetime totals, range stats, daily
-    spend trend, tool mix, cache pattern, and recent sessions in one call."""
+def project_detail(
+    slug: str,
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Per-project aggregated view, runtime-scoped. Project slugs are NOT
+    unique across runtimes — Codex `lumen` and Claude Code `lumen` are
+    different work streams. Without the runtime filter their numbers
+    would conflate, sessions list would intermix, and the cache breakdown
+    would average two different cache vendors."""
     start, end = _date_range(range)
     conn = connect()
     init_schema(conn)
@@ -1662,8 +3108,8 @@ def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
                   MAX(ended_at)   AS last_ended,
                   MAX(started_at) AS last_started,
                   GROUP_CONCAT(DISTINCT model) AS models
-           FROM sessions WHERE project = ?""",
-        (slug,),
+           FROM sessions WHERE project = ? AND runtime = ?""",
+        (slug, runtime),
     ).fetchone()
     if not totals or (totals["sessions"] or 0) == 0:
         conn.close()
@@ -1673,8 +3119,8 @@ def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
     last_tool_ts = conn.execute(
         """SELECT MAX(tc.ts) AS ts FROM tool_calls tc
            JOIN sessions s ON s.session_id = tc.session_id
-           WHERE s.project = ?""",
-        (slug,),
+           WHERE s.project = ? AND s.runtime = ?""",
+        (slug, runtime),
     ).fetchone()
     last_active = max(
         [t for t in [totals["last_ended"], totals["last_started"], last_tool_ts["ts"] if last_tool_ts else None] if t],
@@ -1687,8 +3133,8 @@ def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
                   COUNT(DISTINCT d.session_id) AS sessions
            FROM session_token_deltas d
            JOIN sessions s ON s.session_id = d.session_id
-           WHERE s.project = ? AND d.date BETWEEN ? AND ?""",
-        (slug, start, end),
+           WHERE s.project = ? AND d.date BETWEEN ? AND ? AND s.runtime = ?""",
+        (slug, start, end, runtime),
     ).fetchone()
 
     daily = conn.execute(
@@ -1701,18 +3147,18 @@ def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
                   COUNT(DISTINCT d.session_id) AS sessions
            FROM session_token_deltas d
            JOIN sessions s ON s.session_id = d.session_id
-           WHERE s.project = ? AND d.date BETWEEN ? AND ?
+           WHERE s.project = ? AND d.date BETWEEN ? AND ? AND s.runtime = ?
            GROUP BY d.date ORDER BY d.date""",
-        (slug, start, end),
+        (slug, start, end, runtime),
     ).fetchall()
 
     sessions = conn.execute(
         """SELECT session_id, project, cwd, model, started_at, ended_at,
                   total_tokens, cost_usd, tool_count, error_count, duration_ms,
                   assistant_turns, user_turns
-           FROM sessions WHERE project = ?
+           FROM sessions WHERE project = ? AND runtime = ?
            ORDER BY started_at DESC LIMIT 30""",
-        (slug,),
+        (slug, runtime),
     ).fetchall()
 
     tools = conn.execute(
@@ -1722,9 +3168,9 @@ def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
                   AVG(tc.duration_ms) AS avg_ms
            FROM tool_calls tc
            JOIN sessions s ON s.session_id = tc.session_id
-           WHERE s.project = ?
+           WHERE s.project = ? AND s.runtime = ?
            GROUP BY tc.tool_name ORDER BY calls DESC LIMIT 10""",
-        (slug,),
+        (slug, runtime),
     ).fetchall()
     conn.close()
 
@@ -1780,21 +3226,94 @@ def project_detail(slug: str, range: Range = Query("30d")) -> dict[str, Any]:
     }
 
 
+@app.get("/api/sessions/{session_id}/errors")
+def session_errors(
+    session_id: str,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Errored tool calls in a single session — list + summary stats.
+    Runtime-scoped: a wrong-workspace lookup returns 404."""
+    conn = connect()
+    init_schema(conn)
+    s = conn.execute(
+        "SELECT session_id, project, started_at, ended_at, tool_count FROM sessions WHERE session_id = ? AND runtime = ?",
+        (session_id, runtime),
+    ).fetchone()
+    if not s:
+        conn.close()
+        raise HTTPException(status_code=404, detail="session not found")
+
+    rows = conn.execute(
+        """SELECT tool_use_id, tool_name, ts, duration_ms, error_text
+           FROM tool_calls
+           WHERE session_id = ? AND error IS NOT NULL
+           ORDER BY ts ASC""",
+        (session_id,),
+    ).fetchall()
+    conn.close()
+
+    errors = [dict(r) for r in rows]
+    total = len(errors)
+    by_tool: dict[str, int] = {}
+    for e in errors:
+        by_tool[e["tool_name"]] = by_tool.get(e["tool_name"], 0) + 1
+    by_tool_sorted = sorted(
+        ({"tool_name": k, "count": v} for k, v in by_tool.items()),
+        key=lambda x: x["count"], reverse=True,
+    )
+    first_at = errors[0]["ts"] if errors else None
+    last_at = errors[-1]["ts"] if errors else None
+    span_ms: int | None = None
+    if first_at and last_at:
+        try:
+            a = datetime.fromisoformat(first_at.replace("Z", "+00:00"))
+            b = datetime.fromisoformat(last_at.replace("Z", "+00:00"))
+            span_ms = max(0, int((b - a).total_seconds() * 1000))
+        except ValueError:
+            pass
+    tool_count = int(s["tool_count"] or 0)
+    error_rate = (total / tool_count) if tool_count > 0 else 0.0
+    return {
+        "session_id": session_id,
+        "project": s["project"],
+        "summary": {
+            "total": total,
+            "tool_calls": tool_count,
+            "error_rate": round(error_rate, 4),
+            "first_at": first_at,
+            "last_at": last_at,
+            "span_ms": span_ms,
+            "by_tool": by_tool_sorted,
+        },
+        "errors": errors,
+    }
+
+
 @app.get("/api/sessions/{session_id}/replay")
-def session_replay(session_id: str, max_events: int = Query(3000, ge=1, le=20000)) -> dict[str, Any]:
+def session_replay(
+    session_id: str,
+    max_events: int = Query(3000, ge=1, le=20000),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """Per-turn event timeline parsed from the session's JSONL file.
 
-    Returns a chronologically-sorted list of replay events (user / assistant /
-    thinking / tool_use / tool_result / system) plus a context-fill series
-    sampled at each assistant turn. Tool-call durations and error flags are
-    joined from the tool_calls table.
+    Runtime-scoped: a wrong-workspace lookup returns 404 even though the
+    session row exists in the DB.
+
+    Concept-shaped: each runtime's session log uses a different envelope
+    (Claude Code's per-line typed records vs Codex's session_meta /
+    turn_context / event_msg / response_item rollout). The parsing lives
+    in `RuntimeAdapter.parse_replay()`; this endpoint orchestrates DB
+    lookups + tool-call enrichment around the adapter call.
     """
-    import json as _json
     import os as _os
 
     conn = connect()
     init_schema(conn)
-    s = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+    s = conn.execute(
+        "SELECT * FROM sessions WHERE session_id = ? AND runtime = ?",
+        (session_id, runtime),
+    ).fetchone()
     if not s:
         conn.close()
         raise HTTPException(status_code=404, detail="session not found")
@@ -1803,129 +3322,19 @@ def session_replay(session_id: str, max_events: int = Query(3000, ge=1, le=20000
         conn.close()
         raise HTTPException(status_code=404, detail="session JSONL not on disk")
 
-    def _trunc(text: str, n: int = 600) -> str:
-        if text is None:
-            return ""
-        return text if len(text) <= n else text[:n] + "…"
-
-    events: list[dict[str, Any]] = []
-    context_fill: list[dict[str, Any]] = []
-    truncated = False
-
-    with open(file_path, "r", errors="replace") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                e = _json.loads(line)
-            except Exception:
-                continue
-            ts = e.get("timestamp")
-            t = e.get("type")
-            if not ts or not t:
-                continue
-
-            if t == "user" and isinstance(e.get("message"), dict):
-                msg = e["message"]
-                content = msg.get("content")
-                if isinstance(content, str):
-                    events.append({
-                        "ts": ts, "kind": "user",
-                        "content": _trunc(content),
-                        "length": len(content),
-                    })
-                elif isinstance(content, list):
-                    for block in content:
-                        if not isinstance(block, dict):
-                            continue
-                        bt = block.get("type")
-                        if bt == "text":
-                            text = block.get("text", "")
-                            events.append({
-                                "ts": ts, "kind": "user",
-                                "content": _trunc(text),
-                                "length": len(text),
-                            })
-                        elif bt == "tool_result":
-                            out = block.get("content")
-                            if isinstance(out, list):
-                                out = "".join(
-                                    b.get("text", "") for b in out
-                                    if isinstance(b, dict) and b.get("type") == "text"
-                                )
-                            out_str = str(out) if out is not None else ""
-                            events.append({
-                                "ts": ts, "kind": "tool_result",
-                                "tool_use_id": block.get("tool_use_id"),
-                                "is_error": bool(block.get("is_error")),
-                                "content": _trunc(out_str),
-                                "length": len(out_str),
-                            })
-
-            elif t == "assistant" and isinstance(e.get("message"), dict):
-                msg = e["message"]
-                usage = msg.get("usage") or {}
-                content = msg.get("content")
-                tokens_in = (
-                    int(usage.get("input_tokens") or 0)
-                    + int(usage.get("cache_read_input_tokens") or 0)
-                    + int(usage.get("cache_creation_input_tokens") or 0)
-                )
-                tokens_out = int(usage.get("output_tokens") or 0)
-                model = msg.get("model")
-
-                if isinstance(content, list):
-                    for block in content:
-                        if not isinstance(block, dict):
-                            continue
-                        bt = block.get("type")
-                        if bt == "thinking":
-                            text = block.get("thinking", "")
-                            events.append({
-                                "ts": ts, "kind": "thinking",
-                                "content": _trunc(text),
-                                "length": len(text),
-                            })
-                        elif bt == "text":
-                            text = block.get("text", "")
-                            events.append({
-                                "ts": ts, "kind": "assistant",
-                                "content": _trunc(text),
-                                "length": len(text),
-                                "tokens_out": tokens_out,
-                                "model": model,
-                            })
-                        elif bt == "tool_use":
-                            args = block.get("input", {})
-                            try:
-                                args_str = _json.dumps(args, ensure_ascii=False)
-                            except Exception:
-                                args_str = str(args)
-                            events.append({
-                                "ts": ts, "kind": "tool_use",
-                                "tool_name": block.get("name"),
-                                "tool_use_id": block.get("id"),
-                                "content": _trunc(args_str),
-                                "length": len(args_str),
-                            })
-
-                if tokens_in > 0:
-                    context_fill.append({"ts": ts, "tokens": tokens_in})
-
-            elif t == "system":
-                subtype = e.get("subtype")
-                if subtype:
-                    events.append({
-                        "ts": ts, "kind": "system",
-                        "subtype": subtype,
-                        "duration_ms": e.get("durationMs"),
-                        "content": subtype,
-                    })
-
-            if len(events) >= max_events:
-                truncated = True
-                break
+    # Hand the file off to the runtime's adapter. Each adapter owns its
+    # JSONL/rollout shape and returns the universal {events, context_fill,
+    # truncated} structure the UI consumes.
+    sess_runtime = (s["runtime"] if "runtime" in s.keys() else None) or "claude_code"
+    sess_adapter = (
+        RUNTIME_REGISTRY.get(sess_runtime)
+        if RUNTIME_REGISTRY.has(sess_runtime)
+        else RUNTIME_REGISTRY.get("claude_code")
+    )
+    parsed = sess_adapter.parse_replay(file_path, max_events=max_events)
+    events: list[dict[str, Any]] = parsed.get("events") or []
+    context_fill: list[dict[str, Any]] = parsed.get("context_fill") or []
+    truncated: bool = bool(parsed.get("truncated"))
 
     # Enrich tool_use events with duration + error from the DB.
     tool_meta = {
@@ -2001,26 +3410,26 @@ def _h_float(seed: int, lo: float, hi: float) -> float:
 
 
 @app.get("/api/harness/detectors")
-def harness_detectors() -> dict[str, Any]:
-    """Detector accuracy snapshot — confusion matrix per detector + tool-selection
-    accuracy ribbon. Tool-selection accuracy is derived from real tool_calls
-    (errors are the negative class). Detector classifications are seeded
-    deterministically off the project's tool history until Phase 3 wires up
-    a real classifier substrate."""
+def harness_detectors(runtime: str = Query(...)) -> dict[str, Any]:
+    """Detector accuracy snapshot — confusion matrix per detector + tool-
+    selection accuracy ribbon, runtime-scoped. Without the filter, the
+    Codex workspace would derive its detector accuracy from Claude's
+    tool-call error rate (different tool surfaces, different error
+    profiles)."""
     conn = connect()
     init_schema(conn)
 
     start, end = _date_range("30d")
     tool_rows = conn.execute(
-        """SELECT tool_name,
+        """SELECT tc.tool_name,
                   COUNT(*) AS calls,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-           FROM tool_calls
-           WHERE DATE(ts,'localtime') BETWEEN ? AND ?
-           GROUP BY tool_name
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+           FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
+           WHERE DATE(tc.ts,'localtime') BETWEEN ? AND ? AND s.runtime = ?
+           GROUP BY tc.tool_name
            ORDER BY calls DESC
            LIMIT 8""",
-        (start, end),
+        (start, end, runtime),
     ).fetchall()
     total_calls = sum(r["calls"] for r in tool_rows) or 1
     total_errors = sum(r["errors"] for r in tool_rows)
@@ -2038,7 +3447,7 @@ def harness_detectors() -> dict[str, Any]:
 
     today = _local_today_iso()
     sessions_total = conn.execute(
-        "SELECT COUNT(*) AS n FROM sessions"
+        "SELECT COUNT(*) AS n FROM sessions WHERE runtime = ?", (runtime,),
     ).fetchone()["n"] or 0
     conn.close()
 
@@ -2093,17 +3502,23 @@ def harness_detectors() -> dict[str, Any]:
 @app.get("/api/harness/cohorts/preview")
 def harness_cohorts_preview(
     filter: str = Query("", max_length=200),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Preview cohort membership for a filter expression. Filter grammar is
     intentionally tiny — `key:op:value` joined by `&`. Supported keys:
     `model`, `errors`, `tokens`, `tools`, `cost`, `duration_ms`. Operators:
     `eq`, `gt`, `lt`, `gte`, `lte`. Returns the cohort summary + a daily
-    timeseries so the diff view can chart it."""
+    timeseries so the diff view can chart it.
+
+    Runtime-scoped: cohort always anchors to the active runtime's sessions.
+    A cross-runtime cohort would mix Codex and Claude Code data — never
+    useful as a default."""
     conn = connect()
     init_schema(conn)
 
-    where_parts: list[str] = []
-    params: list[Any] = []
+    # Runtime is the always-applied prefilter; user filters AND on top.
+    where_parts: list[str] = ["s.runtime = ?"]
+    params: list[Any] = [runtime]
     valid_keys = {
         "model": "s.model",
         "errors": "s.error_count",
@@ -2198,15 +3613,19 @@ def harness_cohorts_preview(
 
 
 @app.get("/api/harness/experiments")
-def harness_experiments() -> dict[str, Any]:
+def harness_experiments(runtime: str = Query(...)) -> dict[str, Any]:
     """Active and recent A/B harness runs. Phase 2 returns a curated set of
     canonical experiments seeded off real session counts so the variant traffic
-    numbers feel live (running counts grow with the workspace)."""
+    numbers feel live (running counts grow with the workspace).
+
+    Runtime-scoped: traffic counts anchor to the active runtime's session
+    total so a workspace switch repaints the variant sample sizes."""
     conn = connect()
     init_schema(conn)
     today = _local_today_iso()
     n_sessions = conn.execute(
-        "SELECT COUNT(*) AS n FROM sessions"
+        "SELECT COUNT(*) AS n FROM sessions WHERE runtime = ?",
+        (runtime,),
     ).fetchone()["n"] or 0
     conn.close()
 
@@ -2282,23 +3701,29 @@ def harness_experiments() -> dict[str, Any]:
 
 
 @app.get("/api/harness/permissions")
-def harness_permissions() -> dict[str, Any]:
+def harness_permissions(runtime: str = Query(...)) -> dict[str, Any]:
     """Permission boundary description + recent grant/deny audit log. The
-    boundary rings come from the Claude Code allowlist conventions; audit
+    boundary rings come from the active runtime's allowlist conventions; audit
     entries are derived from real tool_calls (errors with permission-shaped
-    error strings count as denials) plus seeded sandbox events."""
+    error strings count as denials) plus seeded sandbox events.
+
+    Runtime-scoped: deny audit rows are filtered by the active runtime's
+    sessions so a Codex permission denial never appears under Claude Code
+    and vice versa."""
     conn = connect()
     init_schema(conn)
 
     rows = conn.execute(
-        """SELECT tool_name, ts, error, session_id
-           FROM tool_calls
-           WHERE error IS NOT NULL
-             AND (LOWER(error) LIKE '%permission%'
-               OR LOWER(error) LIKE '%denied%'
-               OR LOWER(error) LIKE '%not allowed%'
-               OR LOWER(error) LIKE '%forbidden%')
-           ORDER BY ts DESC LIMIT 20"""
+        f"""SELECT tc.tool_name, tc.ts, tc.error, tc.session_id
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.error IS NOT NULL
+             AND (LOWER(tc.error) LIKE '%permission%'
+               OR LOWER(tc.error) LIKE '%denied%'
+               OR LOWER(tc.error) LIKE '%not allowed%'
+               OR LOWER(tc.error) LIKE '%forbidden%'){_runtime_clause('s')}
+           ORDER BY tc.ts DESC LIMIT 20""",
+        (runtime,),
     ).fetchall()
 
     audit: list[dict[str, Any]] = [
@@ -2375,21 +3800,26 @@ def harness_permissions() -> dict[str, Any]:
 
 
 @app.get("/api/usage/heatmap")
-def heatmap(days: int = Query(30, ge=1, le=180)) -> dict[str, Any]:
-    """Daily session/token counts for the calendar heatmap on Today."""
+def heatmap(
+    days: int = Query(30, ge=1, le=180),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Daily session/token counts for the calendar heatmap on Today.
+    Runtime-scoped via session_token_deltas → sessions join."""
     conn = connect()
     init_schema(conn)
     now_local = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     start_date = (now_local - timedelta(days=days - 1)).strftime("%Y-%m-%d")
     rows = conn.execute(
-        """SELECT date,
-                  SUM(sessions) AS sessions,
-                  SUM(input_tokens + output_tokens + cache_read_tokens + cache_create_tokens) AS tokens,
-                  SUM(cost_usd) AS cost_usd
-           FROM token_usage
-           WHERE date >= ?
-           GROUP BY date""",
-        (start_date,),
+        f"""SELECT d.date,
+                  COUNT(DISTINCT d.session_id) AS sessions,
+                  SUM(d.input_tokens + d.output_tokens + d.cache_read_tokens + d.cache_create_tokens) AS tokens,
+                  SUM(d.cost_usd) AS cost_usd
+           FROM session_token_deltas d
+           JOIN sessions s ON s.session_id = d.session_id
+           WHERE d.date >= ?{_runtime_clause('s')}
+           GROUP BY d.date""",
+        (start_date, runtime),
     ).fetchall()
     by_date = {r["date"]: r for r in rows}
 
@@ -2422,13 +3852,21 @@ def heatmap(days: int = Query(30, ge=1, le=180)) -> dict[str, Any]:
 # rather than a network error.
 
 @app.get("/api/harness/graph")
-def harness_graph(range: Range = Query("30d"), max_nodes: int = Query(40, ge=8, le=120)) -> dict[str, Any]:
+def harness_graph(
+    range: Range = Query("30d"),
+    max_nodes: int = Query(40, ge=8, le=120),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """Entity graph — projects, tools, MCP servers, models — with usage edges.
 
     The UI draws this as a radial layout: project at centre, tools at ring 1,
     MCP servers at ring 2, models at ring 3. Edges carry call-count weights so
     line thickness can encode strength. We pre-rank everything by call count
     and trim to `max_nodes` to keep the SVG legible.
+
+    Runtime-scoped: every node + edge anchors to the active runtime's
+    sessions. A switch from Claude Code to Codex completely repaints the
+    graph with that runtime's projects/tools/models.
     """
     start, end = _date_range(range)
     conn = connect()
@@ -2436,59 +3874,60 @@ def harness_graph(range: Range = Query("30d"), max_nodes: int = Query(40, ge=8, 
 
     # Tools (top by count) — also captures MCP rows; we'll split below.
     tool_rows = conn.execute(
-        """SELECT t.tool_name AS name, COUNT(*) AS calls,
+        f"""SELECT t.tool_name AS name, COUNT(*) AS calls,
                   COUNT(DISTINCT t.session_id) AS sessions,
                   SUM(CASE WHEN t.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
            FROM tool_calls t
-           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ?
+           JOIN sessions s ON s.session_id = t.session_id
+           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
            GROUP BY t.tool_name
            ORDER BY calls DESC
            LIMIT ?""",
-        (start, end, max_nodes),
+        (start, end, runtime, max_nodes),
     ).fetchall()
 
     # Project totals — only those with sessions in range.
     project_rows = conn.execute(
-        """SELECT s.project AS name, COUNT(DISTINCT s.session_id) AS sessions,
+        f"""SELECT s.project AS name, COUNT(DISTINCT s.session_id) AS sessions,
                   COALESCE(SUM(s.tool_count), 0) AS calls
            FROM sessions s
-           WHERE s.started_at >= ? AND s.project IS NOT NULL
+           WHERE s.started_at >= ? AND s.project IS NOT NULL{_runtime_clause('s')}
            GROUP BY s.project
            ORDER BY calls DESC
            LIMIT 12""",
-        (_iso_start(range),),
+        (_iso_start(range), runtime),
     ).fetchall()
 
     # Model totals.
     model_rows = conn.execute(
-        """SELECT s.model AS name, COUNT(DISTINCT s.session_id) AS sessions,
+        f"""SELECT s.model AS name, COUNT(DISTINCT s.session_id) AS sessions,
                   COALESCE(SUM(s.tool_count), 0) AS calls
            FROM sessions s
-           WHERE s.started_at >= ? AND s.model IS NOT NULL
+           WHERE s.started_at >= ? AND s.model IS NOT NULL{_runtime_clause('s')}
            GROUP BY s.model
            ORDER BY calls DESC
            LIMIT 6""",
-        (_iso_start(range),),
+        (_iso_start(range), runtime),
     ).fetchall()
 
     # Project → tool usage edges (top N per project to bound the graph).
     edge_rows = conn.execute(
-        """SELECT s.project AS project, t.tool_name AS tool, COUNT(*) AS calls
+        f"""SELECT s.project AS project, t.tool_name AS tool, COUNT(*) AS calls
            FROM tool_calls t JOIN sessions s ON s.session_id = t.session_id
-           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ? AND s.project IS NOT NULL
+           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ? AND s.project IS NOT NULL{_runtime_clause('s')}
            GROUP BY s.project, t.tool_name
            ORDER BY calls DESC""",
-        (start, end),
+        (start, end, runtime),
     ).fetchall()
 
     # Model → tool edges — which model favours which tool.
     model_edges = conn.execute(
-        """SELECT s.model AS model, t.tool_name AS tool, COUNT(*) AS calls
+        f"""SELECT s.model AS model, t.tool_name AS tool, COUNT(*) AS calls
            FROM tool_calls t JOIN sessions s ON s.session_id = t.session_id
-           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ? AND s.model IS NOT NULL
+           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ? AND s.model IS NOT NULL{_runtime_clause('s')}
            GROUP BY s.model, t.tool_name
            ORDER BY calls DESC""",
-        (start, end),
+        (start, end, runtime),
     ).fetchall()
     conn.close()
 
@@ -2575,26 +4014,36 @@ _SKILL_CATALOGUE: list[dict[str, Any]] = [
 
 
 @app.get("/api/harness/skills")
-def harness_skills(range: Range = Query("30d")) -> dict[str, Any]:
+def harness_skills(
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """Skill catalogue with usage + tier. The promotion column flags skills
     whose call count exceeds the threshold AND keep error rate under 5% — the
-    naive but fail-closed rule for moving a skill up the autonomy ladder."""
+    naive but fail-closed rule for moving a skill up the autonomy ladder.
+
+    Runtime-scoped: each runtime exposes a different tool surface
+    (Claude Code's Read/Edit/Bash/Task vs Codex's exec_command and
+    function-tool variants). Pooling would give Codex sessions credit
+    for Claude Code skills they can't even invoke."""
     start, end = _date_range(range)
     conn = connect()
     init_schema(conn)
 
-    # Aggregate per tool name in range, then fold into skills below.
+    # Aggregate per tool name in range, scoped to the active runtime.
     per_tool = {
         r["tool_name"]: r
         for r in conn.execute(
-            """SELECT tool_name, COUNT(*) AS calls,
-                      COUNT(DISTINCT session_id) AS sessions,
-                      SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                      AVG(duration_ms) AS avg_ms,
-                      MAX(ts) AS last_ts
-               FROM tool_calls WHERE DATE(ts,'localtime') BETWEEN ? AND ?
-               GROUP BY tool_name""",
-            (start, end),
+            f"""SELECT tc.tool_name, COUNT(*) AS calls,
+                      COUNT(DISTINCT tc.session_id) AS sessions,
+                      SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+                      AVG(tc.duration_ms) AS avg_ms,
+                      MAX(tc.ts) AS last_ts
+               FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE DATE(tc.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
+               GROUP BY tc.tool_name""",
+            (start, end, runtime),
         ).fetchall()
     }
     conn.close()
@@ -2643,21 +4092,26 @@ def harness_skills(range: Range = Query("30d")) -> dict[str, Any]:
 
 
 @app.get("/api/harness/mcp")
-def harness_mcp(range: Range = Query("30d")) -> dict[str, Any]:
+def harness_mcp(range: Range = Query("30d"), runtime: str = Query(...)) -> dict[str, Any]:
     """Per-MCP-server stats: tool count, calls, errors, p50/p95/p99 latencies.
 
     Filters tool_calls to rows where tool_name LIKE 'mcp__%' and parses the
     server slug from the second segment. Latency percentiles are computed in
-    Python (sorted index) — fine for the row counts we're dealing with."""
+    Python (sorted index) — fine for the row counts we're dealing with.
+
+    Runtime-scoped: only the active runtime's tool_calls are considered.
+    Codex's MCP servers are configured under ~/.codex/config.toml [mcp] and
+    run independently of Claude Code's MCP set."""
     start, end = _date_range(range)
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT tool_name, duration_ms, error
-           FROM tool_calls
-           WHERE tool_name LIKE 'mcp__%'
-             AND DATE(ts,'localtime') BETWEEN ? AND ?""",
-        (start, end),
+        f"""SELECT tc.tool_name, tc.duration_ms, tc.error
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.tool_name LIKE 'mcp__%'
+             AND DATE(tc.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}""",
+        (start, end, runtime),
     ).fetchall()
     conn.close()
 
@@ -2730,24 +4184,33 @@ def _violin_histogram(values: list[int], buckets: int = 16) -> dict[str, Any]:
 
 
 @app.get("/api/harness/subagents")
-def harness_subagents(range: Range = Query("30d"), limit: int = Query(40, ge=1, le=200)) -> dict[str, Any]:
+def harness_subagents(
+    range: Range = Query("30d"),
+    limit: int = Query(40, ge=1, le=200),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """Subagent lineage. We don't yet ingest parent/child uuids from JSONL, so
     we surface the Task tool calls as the lineage proxy: each Task call is a
     parent→child edge whose child is the spawned session. When child mapping
-    isn't available, we still render the parent fan-out + duration."""
+    isn't available, we still render the parent fan-out + duration.
+
+    Runtime-scoped: subagent lineage is filtered to the active runtime's
+    parent sessions. Note: this concept is Anthropic-style; the
+    HarnessSubagentsTab is gated by `subagents_anthropic_style` and won't
+    render on Codex (which uses goals, a different model)."""
     start, end = _date_range(range)
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT t.tool_use_id, t.session_id AS parent_session_id, t.ts AS started_at,
+        f"""SELECT t.tool_use_id, t.session_id AS parent_session_id, t.ts AS started_at,
                   t.duration_ms, t.error,
                   s.project AS parent_project, s.cwd AS parent_cwd, s.model AS parent_model
            FROM tool_calls t LEFT JOIN sessions s ON s.session_id = t.session_id
            WHERE t.tool_name = 'Task'
-             AND DATE(t.ts,'localtime') BETWEEN ? AND ?
+             AND DATE(t.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
            ORDER BY t.ts DESC
            LIMIT ?""",
-        (start, end, limit),
+        (start, end, runtime, limit),
     ).fetchall()
     conn.close()
 
@@ -2795,11 +4258,16 @@ def harness_subagents(range: Range = Query("30d"), limit: int = Query(40, ge=1, 
 
 
 @app.get("/api/harness/charter")
-def harness_charter() -> dict[str, Any]:
-    """Charter hub state — primitives × deployed × pain × leverage."""
+def harness_charter(runtime: str = Query(...)) -> dict[str, Any]:
+    """Charter hub state — primitives × deployed × pain × leverage.
+
+    `runtime` filters the YAML primitives by their declared `runtimes:` field
+    AND resolves `{{substrate_home}}` placeholders against the active
+    runtime's adapter. A primitive whose runtimes list doesn't include the
+    active runtime never appears in the response."""
     conn = connect()
     try:
-        return charter_compute_state(conn)
+        return charter_compute_state(conn, runtime)
     except Exception as e:  # noqa: BLE001
         # Fail-soft: empty state with error noted
         return {
@@ -2829,13 +4297,14 @@ def harness_charter_cell(
     component: str = Query(...),
     lens: str = Query(...),
     axis_val: str = Query(...),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Drill into one matrix cell — investments, deployed, doctrine chips, 30d pain trend."""
     from charter import cell_detail
     conn = connect()
     try:
         try:
-            return cell_detail(conn, component, lens, axis_val)
+            return cell_detail(conn, component, lens, axis_val, runtime)
         except Exception as e:  # noqa: BLE001
             return {
                 "error": str(e),
@@ -2848,13 +4317,13 @@ def harness_charter_cell(
 
 
 @app.get("/api/harness/charter/cell/{component}/{lens}")
-def harness_charter_cell_deep(component: str, lens: str) -> dict[str, Any]:
+def harness_charter_cell_deep(component: str, lens: str, runtime: str = Query(...)) -> dict[str, Any]:
     """Deep cell payload. URL `lens` is the axis value (e.g. 'sensor' or 'hook')."""
     from charter import cell_deep
     conn = connect()
     try:
         try:
-            return cell_deep(conn, component, lens, lens)
+            return cell_deep(conn, component, lens, lens, runtime)
         except Exception as e:  # noqa: BLE001
             return {
                 "error": str(e),
@@ -2904,13 +4373,718 @@ _MODEL_CONTEXT_CAP = {
 
 
 def _ctx_cap(model: str | None) -> int:
+    """Per-model context cap for fill-bin math. Mirrors `_context_window_for`
+    by also consulting the observed-max cache, so the decay chart's bins
+    use the same denominator as the cockpit gauges. Without this, a 1M-tier
+    user's 150K-token turn shows as 75% fill in the decay chart but 15% in
+    the cockpit — same number, two different scales."""
     if not model:
         return 200_000
-    if model in _MODEL_CONTEXT_CAP:
-        return _MODEL_CONTEXT_CAP[model]
-    if "1m" in model.lower():
+    base = _MODEL_CONTEXT_CAP.get(model)
+    if base is None:
+        base = 1_000_000 if "1m" in model.lower() else 200_000
+    if _OBSERVED_MAX_INPUT_PER_MODEL.get(model, 0) > base:
         return 1_000_000
-    return 200_000
+    return base
+
+
+@app.get("/api/context/decay")
+def context_decay(
+    window: Range = Query("30d", alias="range"),
+    bucket_size: int = Query(50, ge=10, le=500),
+    max_sessions: int = Query(60, ge=1, le=200),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Per-position decay curve and BEP1/BEP2 thresholds.
+
+    Buckets each session's tool_calls by call-position (every {bucket_size}
+    calls = 1 bucket). For each bucket computes error_rate and avg_latency.
+    Efficiency = (1 - error_rate) × (baseline_latency / latency), normalized
+    so the first bucket of each session = 1.0 and aggregated as the median
+    across sessions.
+
+    BEP1 = first bucket where median efficiency drops below 0.85.
+    BEP2 = first bucket where median efficiency drops below 0.65.
+
+    Tool-cocktail coefficient: per-tool linear regression of session-bucket
+    efficiency against the share of THAT tool's calls in the bucket. A tool
+    whose presence correlates with steeper drops gets a higher (more negative)
+    coefficient — useful for the "X accelerates your plateau" copy.
+
+    Computed entirely from `tool_calls` — no JSONL parsing needed."""
+    start, end = _date_range(window)
+    conn = connect()
+    init_schema(conn)
+
+    sessions = conn.execute(
+        f"""SELECT s.session_id FROM sessions s
+           WHERE EXISTS (
+             SELECT 1 FROM tool_calls tc
+             WHERE tc.session_id = s.session_id
+               AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+           ){_runtime_clause('s')}
+           ORDER BY s.started_at DESC
+           LIMIT ?""",
+        (start, end, runtime, max_sessions),
+    ).fetchall()
+    sids = [r["session_id"] for r in sessions]
+    if not sids:
+        conn.close()
+        return {
+            "range": window,
+            "bucket_size": bucket_size,
+            "buckets": [],
+            "bep1_idx": None,
+            "bep2_idx": None,
+            "by_tool": [],
+            "sessions_used": 0,
+        }
+
+    # Gather all calls grouped by session, ordered by ts.
+    placeholders = ",".join("?" * len(sids))
+    rows = conn.execute(
+        f"""SELECT session_id, tool_name, ts, duration_ms, error
+            FROM tool_calls
+            WHERE session_id IN ({placeholders})
+              AND duration_ms IS NOT NULL
+            ORDER BY session_id, ts""",
+        sids,
+    ).fetchall()
+    conn.close()
+
+    # Sessionize.
+    by_session: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_session.setdefault(r["session_id"], []).append(dict(r))
+
+    # Per-session per-bucket aggregation.
+    per_session_buckets: list[list[dict[str, float]]] = []
+    tool_per_bucket: list[dict[str, dict[str, float]]] = []
+    max_buckets = 0
+
+    for sid, calls in by_session.items():
+        if len(calls) < bucket_size:
+            continue  # Too short to model decay.
+        buckets: list[dict[str, float]] = []
+        tools: list[dict[str, dict[str, float]]] = []
+        for i in range(0, len(calls), bucket_size):
+            chunk = calls[i:i + bucket_size]
+            if len(chunk) < bucket_size // 2:
+                break  # Drop trailing fragment.
+            errs = sum(1 for c in chunk if c["error"] is not None)
+            avg_dur = sum(c["duration_ms"] for c in chunk) / len(chunk)
+            err_rate = errs / len(chunk)
+            buckets.append({
+                "n": float(len(chunk)),
+                "err_rate": err_rate,
+                "avg_dur": avg_dur,
+            })
+            tool_share: dict[str, dict[str, float]] = {}
+            for c in chunk:
+                t = c["tool_name"]
+                slot = tool_share.setdefault(t, {"calls": 0.0, "errs": 0.0})
+                slot["calls"] += 1
+                if c["error"] is not None:
+                    slot["errs"] += 1
+            for t in tool_share:
+                tool_share[t]["share"] = tool_share[t]["calls"] / len(chunk)
+            tools.append(tool_share)
+        if not buckets:
+            continue
+        # Normalise each session's efficiency to its own bucket-0 baseline.
+        b0_dur = buckets[0]["avg_dur"] or 1.0
+        for b in buckets:
+            eff = (1.0 - b["err_rate"]) * (b0_dur / max(b["avg_dur"], 1.0))
+            b["eff"] = max(0.0, min(2.0, eff))
+        per_session_buckets.append(buckets)
+        tool_per_bucket.append(tools)
+        max_buckets = max(max_buckets, len(buckets))
+
+    # Aggregate: median efficiency at each bucket-index across sessions.
+    def median(vs: list[float]) -> float:
+        if not vs: return 0.0
+        s = sorted(vs)
+        n = len(s)
+        return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+    def quantile(vs: list[float], q: float) -> float:
+        if not vs: return 0.0
+        s = sorted(vs)
+        idx = max(0, min(len(s) - 1, int(q * (len(s) - 1))))
+        return s[idx]
+
+    out_buckets: list[dict[str, Any]] = []
+    for idx in range(max_buckets):
+        effs = [s[idx]["eff"] for s in per_session_buckets if idx < len(s)]
+        errs = [s[idx]["err_rate"] for s in per_session_buckets if idx < len(s)]
+        durs = [s[idx]["avg_dur"] for s in per_session_buckets if idx < len(s)]
+        if not effs: continue
+        out_buckets.append({
+            "idx": idx,
+            "calls_from": idx * bucket_size,
+            "calls_to":   (idx + 1) * bucket_size,
+            "n_sessions": len(effs),
+            "median_eff": round(median(effs), 4),
+            "p25_eff":    round(quantile(effs, 0.25), 4),
+            "p75_eff":    round(quantile(effs, 0.75), 4),
+            "median_err_rate": round(median(errs), 4),
+            "median_latency_ms": round(median(durs), 1),
+        })
+
+    bep1_idx = next((b["idx"] for b in out_buckets if b["median_eff"] < 0.85), None)
+    bep2_idx = next((b["idx"] for b in out_buckets if b["median_eff"] < 0.65), None)
+
+    # Tool-cocktail decay coefficient: for each tool, slope of session-bucket
+    # efficiency against the tool's share in that bucket. Negative slope =>
+    # tool's heavy use accelerates decay. Computed via simple OLS on (share, eff)
+    # pairs across all sessions+buckets.
+    tool_pairs: dict[str, list[tuple[float, float]]] = {}
+    for s_idx, buckets in enumerate(per_session_buckets):
+        for b_idx, b in enumerate(buckets):
+            shares = tool_per_bucket[s_idx][b_idx]
+            for t, slot in shares.items():
+                tool_pairs.setdefault(t, []).append((slot["share"], b["eff"]))
+
+    def slope(pairs: list[tuple[float, float]]) -> float:
+        n = len(pairs)
+        if n < 8: return 0.0
+        sx = sum(p[0] for p in pairs)
+        sy = sum(p[1] for p in pairs)
+        sxy = sum(p[0] * p[1] for p in pairs)
+        sxx = sum(p[0] * p[0] for p in pairs)
+        denom = n * sxx - sx * sx
+        if denom <= 0: return 0.0
+        return (n * sxy - sx * sy) / denom
+
+    by_tool = []
+    for tool, pairs in tool_pairs.items():
+        if len(pairs) < 8: continue
+        by_tool.append({
+            "tool_name": tool,
+            "samples": len(pairs),
+            "decay_coefficient": round(slope(pairs), 4),
+            "avg_share": round(sum(p[0] for p in pairs) / len(pairs), 4),
+        })
+    by_tool.sort(key=lambda r: r["decay_coefficient"])
+
+    return {
+        "range": window,
+        "bucket_size": bucket_size,
+        "buckets": out_buckets,
+        "bep1_idx": bep1_idx,
+        "bep2_idx": bep2_idx,
+        "by_tool": by_tool,
+        "sessions_used": len(per_session_buckets),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Personal envelope — recency-weighted P25/P50/P75 vs call-position
+# ---------------------------------------------------------------------------
+#
+# Distinct from /api/context/decay in three load-bearing ways:
+#   1. No artificial bucket-0 baseline. Y-axis is anchored to the *global*
+#      median tool-call latency in the window — so eff = 1.0 means "as fast
+#      as the median call across all my work," not "as fast as my own first
+#      bucket." This is the fix for the "BEP at call 17" artefact: the curve
+#      no longer starts at a forced 1.00 that interpolates a fake crossing.
+#   2. Recency-weighted contributions: each session contributes with weight
+#      exp(-age_days / half_life). Workflow drift gets absorbed automatically
+#      without a hard cutoff that flips the envelope when it expires.
+#   3. Sampled at every {step} calls along a {window}-call rolling window —
+#      smooth, comparable to the live-session line that the cockpit chart
+#      will overlay on top of this envelope.
+
+def _weighted_quantile(sorted_vw: list[tuple[float, float]], q: float) -> float:
+    """Quantile q of value-weight pairs already sorted by value ascending."""
+    if not sorted_vw:
+        return 0.0
+    total = sum(w for _, w in sorted_vw)
+    if total <= 0:
+        return 0.0
+    target = q * total
+    cum = 0.0
+    for v, w in sorted_vw:
+        cum += w
+        if cum >= target:
+            return v
+    return sorted_vw[-1][0]
+
+
+@app.get("/api/personal-envelope")
+def personal_envelope(
+    range: Range = Query("30d"),
+    step: int = Query(10, ge=5, le=50),
+    window: int = Query(50, ge=20, le=200),
+    min_window: int = Query(10, ge=2, le=100),
+    max_position: int = Query(800, ge=100, le=2000),
+    half_life_days: float = Query(30.0, ge=1.0, le=365.0),
+    model: str | None = Query(None, description="Filter past sessions by model id (e.g. 'claude-opus-4-7'). Pooling envelopes across models lies — Opus and Sonnet have different inherent latencies, and the baseline tool-latency that anchors Speed Index = 1.0 must be calibrated per-model."),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Recency-weighted personal P25/P50/P75 efficiency envelope.
+
+    Returns positions[] aligned with p25[]/p50[]/p75[]/effective_n[]. The
+    live-cockpit chart pairs this envelope (faded band) with the live
+    session's rolling efficiency (solid line) to grade THIS run against
+    YOUR past — no cohort, no synthetic baseline.
+
+    `effective_n[i]` is the sum of recency weights at position i; thin
+    cohorts (effective_n < ~3) should be rendered faded — the envelope is
+    untrustworthy when only a couple of recency-decayed sessions reached
+    that depth.
+    """
+    start, end = _date_range(range)
+    conn = connect()
+    init_schema(conn)
+
+    # Global baseline = median of all tool_call durations in window.
+    # This is the anchor: eff = 1.0 means "as fast as a typical call."
+    # Per-model filter — when `model` is supplied, both the baseline-latency
+    # query (median across all calls) and the session loop are restricted to
+    # sessions on that model. This is the load-bearing fix for multi-model
+    # accuracy: without it, the y-axis of every cockpit chart is a lie for
+    # non-median-model sessions.
+    model_clause_sessions = " AND s.model = ?" if model else ""
+    model_params: tuple[Any, ...] = (model,) if model else ()
+    # Runtime filter is non-optional — pinned per-request. Combine with the
+    # model clause for the sessions query below.
+    runtime_clause = _runtime_clause('s')
+    runtime_params: tuple[Any, ...] = (runtime,)
+
+    if model:
+        durs_row = conn.execute(
+            f"""SELECT tc.duration_ms FROM tool_calls tc
+                JOIN sessions s ON s.session_id = tc.session_id
+                WHERE tc.duration_ms IS NOT NULL
+                  AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+                  AND s.model = ?{_runtime_clause('s')}
+                ORDER BY tc.duration_ms""",
+            (start, end, model, runtime),
+        ).fetchall()
+    else:
+        durs_row = conn.execute(
+            f"""SELECT tc.duration_ms FROM tool_calls tc
+               JOIN sessions s ON s.session_id = tc.session_id
+               WHERE tc.duration_ms IS NOT NULL
+                 AND DATE(tc.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
+               ORDER BY tc.duration_ms""",
+            (start, end, runtime),
+        ).fetchall()
+    if not durs_row:
+        conn.close()
+        return {
+            "range": range, "step": step, "window": window,
+            "max_position": max_position, "half_life_days": half_life_days,
+            "model": model,
+            "baseline_latency_ms": 0,
+            "positions": [], "p25": [], "p50": [], "p75": [],
+            "effective_n": [], "sessions_used": 0,
+        }
+    durs_all = [r["duration_ms"] for r in durs_row]
+    n = len(durs_all)
+    baseline = durs_all[n // 2] if n % 2 else (durs_all[n // 2 - 1] + durs_all[n // 2]) / 2
+    baseline = max(float(baseline), 1.0)
+
+    sessions = conn.execute(
+        f"""SELECT s.session_id, s.started_at FROM sessions s
+           WHERE EXISTS (
+             SELECT 1 FROM tool_calls tc
+             WHERE tc.session_id = s.session_id
+               AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+           ){model_clause_sessions}{runtime_clause}
+           ORDER BY s.started_at DESC""",
+        (start, end, *model_params, *runtime_params),
+    ).fetchall()
+
+    today = datetime.now()
+    contributions: dict[int, list[tuple[float, float]]] = {}
+    sessions_contributed = 0
+
+    for s in sessions:
+        rows = conn.execute(
+            """SELECT duration_ms, error FROM tool_calls
+               WHERE session_id = ? AND duration_ms IS NOT NULL
+               ORDER BY ts""",
+            (s["session_id"],),
+        ).fetchall()
+        n_calls = len(rows)
+        if n_calls < window:
+            continue
+
+        try:
+            sa = s["started_at"]
+            if sa:
+                sdate = datetime.fromisoformat(sa.replace("Z", "+00:00")).replace(tzinfo=None)
+                age_days = max(0.0, (today - sdate).total_seconds() / 86400.0)
+            else:
+                age_days = 0.0
+        except (ValueError, AttributeError):
+            age_days = 0.0
+        weight = math.exp(-age_days / half_life_days)
+
+        # Sliding-window MEDIAN duration (not mean). Median on both sides
+        # (global + rolling) keeps the y-axis honest — a 30s Bash can't drag
+        # a rolling mean into noise. From call min_window onward we sample
+        # with rolling-min(window, pos): full window once available, partial
+        # before that. The early-position curves are noisier — that's a
+        # truthful representation, not a defect to hide.
+        durs_col = [(r["duration_ms"] or 0.0) for r in rows]
+        errs_col = [1 if r["error"] is not None else 0 for r in rows]
+        prefix_err = [0] * (n_calls + 1)
+        for i, e in enumerate(errs_col):
+            prefix_err[i + 1] = prefix_err[i] + e
+
+        contributed = False
+        pos = min_window
+        cap = min(n_calls, max_position)
+        while pos <= cap:
+            w = min(window, pos)
+            errs = prefix_err[pos] - prefix_err[pos - w]
+            err_rate = errs / w
+            window_durs = sorted(durs_col[pos - w:pos])
+            md = window_durs[w // 2] if w % 2 else (window_durs[w // 2 - 1] + window_durs[w // 2]) / 2
+            eff = (1.0 - err_rate) * (baseline / max(md, 1.0))
+            eff = max(0.0, min(3.0, eff))
+            contributions.setdefault(pos, []).append((eff, weight))
+            contributed = True
+            pos += step
+        if contributed:
+            sessions_contributed += 1
+
+    conn.close()
+
+    positions: list[int] = []
+    p25_arr: list[float] = []
+    p50_arr: list[float] = []
+    p75_arr: list[float] = []
+    eff_n_arr: list[float] = []
+    for pos in sorted(contributions.keys()):
+        vw = contributions[pos]
+        eff_n = sum(w for _, w in vw)
+        if eff_n < 0.5:
+            continue
+        sorted_vw = sorted(vw, key=lambda x: x[0])
+        positions.append(pos)
+        p25_arr.append(round(_weighted_quantile(sorted_vw, 0.25), 3))
+        p50_arr.append(round(_weighted_quantile(sorted_vw, 0.50), 3))
+        p75_arr.append(round(_weighted_quantile(sorted_vw, 0.75), 3))
+        eff_n_arr.append(round(eff_n, 2))
+
+    return {
+        "range": range,
+        "step": step,
+        "window": window,
+        "min_window": min_window,
+        "max_position": max_position,
+        "half_life_days": half_life_days,
+        "model": model,
+        "baseline_latency_ms": round(baseline, 1),
+        "positions": positions,
+        "p25": p25_arr,
+        "p50": p50_arr,
+        "p75": p75_arr,
+        "effective_n": eff_n_arr,
+        "sessions_used": sessions_contributed,
+    }
+
+
+@app.get("/api/cockpit-baseline")
+def cockpit_baseline(
+    range: Range = Query("30d"),
+    model: str | None = Query(None),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Personal degradation baselines used by the cockpit recommend() to
+    replace hardcoded sigmoid anchors with quantile lookups against YOUR
+    own past data. Per-model when `model` is supplied — the only correct
+    way to read these baselines, since Opus and Sonnet have different
+    inherent latencies, loop tendencies, and session lengths.
+
+    Returns:
+      per_tool_latency : { tool_name → { p50_ms, p90_ms, n } }
+        Used to detect "this Bash is anomalously slow" instead of treating
+        every slow tool the same. p90 is the threshold above which the tool
+        is unusually slow for THIS user on THIS model.
+
+      loop_lengths     : { p50, p75, p90, max, n }
+        Distribution of consecutive same-tool runs in past sessions. A run
+        of 4 is alarming for a user whose P90 is 2; routine for a user whose
+        P90 is 6. recommend() compares the current loop count against this
+        distribution rather than a hardcoded ≥3 threshold.
+
+      session_lengths  : { p50, p75, p90, max, n }
+        Total tool calls per past session. Recommend() uses this to scale
+        "sustained streak" — a 10-call streak is meaningful for sessions
+        that typically end at 200 calls, irrelevant for ones that run 1500.
+
+      sample_size      : { sessions, tool_calls }
+        Honesty: how much data this baseline is computed from. Below ~5
+        sessions, the baseline is statistically thin and recommend()
+        should down-weight its use accordingly.
+    """
+    start, end = _date_range(range)
+    conn = connect()
+    init_schema(conn)
+
+    # Find sessions in window, optionally restricted by model, always
+    # restricted by runtime — pooling Codex sessions into Claude's cockpit
+    # baseline (or vice-versa) would calibrate every threshold off the
+    # wrong distribution.
+    if model:
+        sessions = conn.execute(
+            f"""SELECT s.session_id FROM sessions s
+               WHERE s.model = ? AND EXISTS (
+                 SELECT 1 FROM tool_calls tc
+                 WHERE tc.session_id = s.session_id
+                   AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+               ){_runtime_clause('s')}""",
+            (model, start, end, runtime),
+        ).fetchall()
+    else:
+        sessions = conn.execute(
+            f"""SELECT s.session_id FROM sessions s
+               WHERE EXISTS (
+                 SELECT 1 FROM tool_calls tc
+                 WHERE tc.session_id = s.session_id
+                   AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+               ){_runtime_clause('s')}""",
+            (start, end, runtime),
+        ).fetchall()
+    sids = [r["session_id"] for r in sessions]
+
+    if not sids:
+        conn.close()
+        return {
+            "range": range, "model": model,
+            "per_tool_latency": {}, "loop_lengths": _empty_dist(),
+            "session_lengths": _empty_dist(),
+            "sample_size": {"sessions": 0, "tool_calls": 0},
+        }
+
+    # ── Per-tool latency P50/P90 ────────────────────────────────────────
+    placeholders = ",".join("?" * len(sids))
+    tool_rows = conn.execute(
+        f"""SELECT tool_name, duration_ms FROM tool_calls
+            WHERE duration_ms IS NOT NULL AND session_id IN ({placeholders})""",
+        sids,
+    ).fetchall()
+    by_tool: dict[str, list[float]] = {}
+    for r in tool_rows:
+        by_tool.setdefault(r["tool_name"], []).append(float(r["duration_ms"]))
+    per_tool_latency: dict[str, dict[str, Any]] = {}
+    for name, ds in by_tool.items():
+        if len(ds) < 5:
+            continue  # too few to be a meaningful baseline
+        ds_sorted = sorted(ds)
+        per_tool_latency[name] = {
+            "p50_ms": round(_pct(ds_sorted, 0.50), 1),
+            "p90_ms": round(_pct(ds_sorted, 0.90), 1),
+            "n":      len(ds),
+        }
+
+    # ── Loop length distribution ────────────────────────────────────────
+    # For each session, walk tool calls in order, count runs of consecutive
+    # identical tool names. Each run length contributes one observation —
+    # but only runs >= 2 (single calls aren't loops). The resulting
+    # distribution describes "when this user's tool repeats, how long does
+    # the run typically go?".
+    runs: list[int] = []
+    for sid in sids:
+        seq = conn.execute(
+            """SELECT tool_name FROM tool_calls
+               WHERE session_id = ? ORDER BY ts""",
+            (sid,),
+        ).fetchall()
+        cur_n = 0
+        cur_name: str | None = None
+        for r in seq:
+            if r["tool_name"] == cur_name:
+                cur_n += 1
+            else:
+                if cur_n >= 2: runs.append(cur_n)
+                cur_name = r["tool_name"]
+                cur_n = 1
+        if cur_n >= 2: runs.append(cur_n)
+
+    loop_lengths = _dist(runs)
+
+    # ── Session length distribution ─────────────────────────────────────
+    sess_rows = conn.execute(
+        f"""SELECT session_id, COUNT(*) AS n
+            FROM tool_calls
+            WHERE session_id IN ({placeholders})
+            GROUP BY session_id""",
+        sids,
+    ).fetchall()
+    sess_lengths = [int(r["n"]) for r in sess_rows]
+    session_lengths = _dist(sess_lengths)
+
+    total_calls = sum(sess_lengths)
+    conn.close()
+
+    return {
+        "range": range,
+        "model": model,
+        "per_tool_latency": per_tool_latency,
+        "loop_lengths": loop_lengths,
+        "session_lengths": session_lengths,
+        "sample_size": {"sessions": len(sids), "tool_calls": total_calls},
+    }
+
+
+def _pct(sorted_vs: list[float], q: float) -> float:
+    if not sorted_vs: return 0.0
+    idx = max(0, min(len(sorted_vs) - 1, int(q * (len(sorted_vs) - 1))))
+    return float(sorted_vs[idx])
+
+
+def _dist(vs: list[int]) -> dict[str, Any]:
+    if not vs:
+        return _empty_dist()
+    s = sorted(vs)
+    return {
+        "p50":  int(_pct([float(x) for x in s], 0.50)),
+        "p75":  int(_pct([float(x) for x in s], 0.75)),
+        "p90":  int(_pct([float(x) for x in s], 0.90)),
+        "max":  int(s[-1]),
+        "n":    len(s),
+    }
+
+
+def _empty_dist() -> dict[str, Any]:
+    return {"p50": 0, "p75": 0, "p90": 0, "max": 0, "n": 0}
+
+
+@app.get("/api/live-session/{session_id}/rolling")
+def live_session_rolling(
+    session_id: str,
+    window: int = Query(50, ge=20, le=200),
+    min_window: int = Query(10, ge=2, le=100),
+    step: int = Query(5, ge=1, le=25),
+    baseline_range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Live session rolling-{window} efficiency curve, runtime-scoped.
+
+    Both the global baseline AND the per-session sample series are filtered
+    by `runtime` so the curve compares the session against peers from the
+    SAME runtime. Without scoping, a Codex session's latency curve would
+    be measured against Claude's median tool latency — different model
+    families, different latency profiles, an apples-to-oranges baseline.
+
+    Uses the *same* global baseline as /api/personal-envelope so the live
+    line and the envelope share a y-axis. Sample frequency is finer (default
+    every 5 calls) — the live curve must read smoothly as calls accrue.
+    """
+    if not session_id or len(session_id) > 64 or not all(c.isalnum() or c in "-_" for c in session_id):
+        raise HTTPException(status_code=400, detail="invalid session_id")
+
+    bstart, bend = _date_range(baseline_range)
+    conn = connect()
+    init_schema(conn)
+
+    durs_row = conn.execute(
+        """SELECT tc.duration_ms FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.duration_ms IS NOT NULL
+             AND DATE(tc.ts,'localtime') BETWEEN ? AND ?
+             AND s.runtime = ?
+           ORDER BY tc.duration_ms""",
+        (bstart, bend, runtime),
+    ).fetchall()
+    if durs_row:
+        durs_all = [r["duration_ms"] for r in durs_row]
+        nb = len(durs_all)
+        baseline = durs_all[nb // 2] if nb % 2 else (durs_all[nb // 2 - 1] + durs_all[nb // 2]) / 2
+        baseline = max(float(baseline), 1.0)
+    else:
+        baseline = 1.0
+
+    # Confirm the session itself belongs to the requested runtime — a
+    # cross-workspace deep link returns an empty curve rather than data
+    # from the wrong runtime.
+    own_row = conn.execute(
+        "SELECT 1 FROM sessions WHERE session_id = ? AND runtime = ?",
+        (session_id, runtime),
+    ).fetchone()
+    if not own_row:
+        conn.close()
+        return {
+            "session_id": session_id, "window": window, "min_window": min_window,
+            "step": step, "baseline_latency_ms": round(baseline, 1),
+            "positions": [], "efficiency": [], "err_rate": [], "median_ms": [],
+            "partial_window": [], "current_pos": 0, "current_eff": None,
+            "warming_up": True, "calls_until_warm": window, "scoring_locks_at": window,
+        }
+
+    rows = conn.execute(
+        """SELECT duration_ms, error, ts FROM tool_calls
+           WHERE session_id = ? AND duration_ms IS NOT NULL
+           ORDER BY ts""",
+        (session_id,),
+    ).fetchall()
+    conn.close()
+
+    n_calls = len(rows)
+    positions: list[int] = []
+    eff_arr: list[float] = []
+    err_arr: list[float] = []
+    med_arr: list[float] = []
+    partial_arr: list[bool] = []  # true while rolling window hasn't filled
+
+    def sample(pos: int) -> tuple[float, float, float, bool]:
+        w = min(window, pos)
+        errs = prefix_err[pos] - prefix_err[pos - w]
+        err_rate = errs / w
+        wd = sorted(durs_col[pos - w:pos])
+        md = wd[w // 2] if w % 2 else (wd[w // 2 - 1] + wd[w // 2]) / 2
+        eff = (1.0 - err_rate) * (baseline / max(md, 1.0))
+        return max(0.0, min(3.0, eff)), err_rate, md, w < window
+
+    if n_calls >= min_window:
+        durs_col = [(r["duration_ms"] or 0.0) for r in rows]
+        errs_col = [1 if r["error"] is not None else 0 for r in rows]
+        prefix_err = [0] * (n_calls + 1)
+        for i, e in enumerate(errs_col):
+            prefix_err[i + 1] = prefix_err[i] + e
+
+        pos = min_window
+        while pos <= n_calls:
+            eff, er, md, partial = sample(pos)
+            positions.append(pos)
+            eff_arr.append(round(eff, 3))
+            err_arr.append(round(er, 3))
+            med_arr.append(round(md, 1))
+            partial_arr.append(partial)
+            pos += step
+        # Always include the absolute last position so the head-dot lands at
+        # the true current call, not at the most recent {step} multiple.
+        if positions and positions[-1] != n_calls:
+            eff, er, md, partial = sample(n_calls)
+            positions.append(n_calls)
+            eff_arr.append(round(eff, 3))
+            err_arr.append(round(er, 3))
+            med_arr.append(round(md, 1))
+            partial_arr.append(partial)
+
+    return {
+        "session_id": session_id,
+        "window": window,
+        "min_window": min_window,
+        "step": step,
+        "baseline_latency_ms": round(baseline, 1),
+        "positions": positions,
+        "efficiency": eff_arr,
+        "err_rate": err_arr,
+        "median_ms": med_arr,
+        "partial_window": partial_arr,
+        "current_pos": n_calls,
+        "current_eff": eff_arr[-1] if eff_arr else None,
+        "warming_up": n_calls < window,
+        "calls_until_warm": max(0, window - n_calls),
+        "scoring_locks_at": window,
+    }
 
 
 @app.get("/api/context/degradation")
@@ -2918,6 +5092,7 @@ def context_degradation(
     range: Range = Query("30d"),
     project: str | None = Query(None),
     max_sessions: int = Query(40, ge=1, le=200),
+    runtime: str = Query(...),
 ) -> dict[str, Any]:
     """Aggregate accuracy curve as context fills.
 
@@ -2926,6 +5101,10 @@ def context_degradation(
     avg_duration_ms, retry_rate, sample count. Computed by parsing JSONLs of
     the most-recent {max_sessions} sessions in the range — heavy enough that
     we cap and accept some sampling.
+
+    Runtime-scoped: only the active runtime's session JSONLs are sampled.
+    Mixing Codex rollouts with Claude Code transcripts in one curve would be
+    nonsensical (different schemas, different fill semantics).
     """
     import json as _json
     import os as _os
@@ -2944,8 +5123,8 @@ def context_degradation(
     conn = connect()
     init_schema(conn)
 
-    where = "started_at >= ? AND model != '<synthetic>' AND file_path IS NOT NULL"
-    params: list[Any] = [start_iso_utc]
+    where = "started_at >= ? AND model != '<synthetic>' AND file_path IS NOT NULL AND runtime = ?"
+    params: list[Any] = [start_iso_utc, runtime]
     if project:
         where += " AND project = ?"
         params.append(project)
@@ -3110,7 +5289,11 @@ def range_(n: int):
 # the user can see whether it's accelerating, fading, or steady.
 
 @app.get("/api/context/patterns")
-def context_patterns(range: Range = Query("30d")) -> dict[str, Any]:
+def context_patterns(range: Range = Query("30d"), runtime: str = Query(...)) -> dict[str, Any]:
+    """Auto-extracted behavioural patterns — n-grams, time-of-day clusters,
+    error correlations. Runtime-scoped: patterns are mined from the active
+    runtime's tool_calls only, so a Codex-favoured n-gram never appears under
+    Claude Code (and vice versa)."""
     today_local = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     if range == "today":
         start_dt = today_local
@@ -3132,15 +5315,15 @@ def context_patterns(range: Range = Query("30d")) -> dict[str, Any]:
 
     # Pull tool calls in temporal order, per session, for n-gram extraction.
     rows = conn.execute(
-        """SELECT tc.session_id, tc.tool_name, tc.ts, tc.error,
+        f"""SELECT tc.session_id, tc.tool_name, tc.ts, tc.error,
                   CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) AS hour,
                   DATE(tc.ts, 'localtime') AS day,
                   s.project
            FROM tool_calls tc
-           LEFT JOIN sessions s ON s.session_id = tc.session_id
-           WHERE tc.ts >= ?
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ?{_runtime_clause('s')}
            ORDER BY tc.session_id, tc.ts""",
-        (start_iso_utc,),
+        (start_iso_utc, runtime),
     ).fetchall()
 
     # ── Sequence n-grams (window = 3) ─────────────────────────────────────
@@ -3416,22 +5599,33 @@ def _pop_trajectory(pop_now: float, anchor_calls: int) -> list[float]:
 
 
 @app.get("/api/library/catalogue")
-def library_catalogue() -> dict[str, Any]:
+def library_catalogue(runtime: str = Query(...)) -> dict[str, Any]:
     """Sealed-techniques catalogue. Each entry's evidence count + last-used is
     derived from the user's actual `anchor` tool usage, so the list grows
     organically with real activity. POP gate is a deterministic function of
     evidence count + a per-technique offset so the catalogue spans the gate
-    spectrum (sealed → proposed)."""
+    spectrum (sealed → proposed).
+
+    Runtime-scoped: a Claude Code technique is "sealed" when the user has
+    enough Claude Code evidence; Codex evidence doesn't promote a Claude
+    Code technique (the techniques themselves reference Claude Code tool
+    names). Codex will get its own technique catalogue when its
+    equivalents are catalogued — until then the runtime-filtered call
+    returns an evidence-thin view rather than a misleadingly-promoted one."""
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT tool_name,
+        f"""SELECT tc.tool_name,
                   COUNT(*) AS calls,
-                  COUNT(DISTINCT session_id) AS sessions,
-                  MAX(ts) AS last_ts,
-                  MIN(ts) AS first_ts,
-                  SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-           FROM tool_calls GROUP BY tool_name"""
+                  COUNT(DISTINCT tc.session_id) AS sessions,
+                  MAX(tc.ts) AS last_ts,
+                  MIN(tc.ts) AS first_ts,
+                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE 1=1{_runtime_clause('s')}
+           GROUP BY tc.tool_name""",
+        (runtime,),
     ).fetchall()
     conn.close()
     by_tool = {r["tool_name"]: dict(r) for r in rows}
@@ -3517,26 +5711,37 @@ _LEARNINGS_SPECS: list[dict[str, Any]] = [
 
 
 @app.get("/api/library/learnings")
-def library_learnings() -> dict[str, Any]:
+def library_learnings(runtime: str = Query(...)) -> dict[str, Any]:
     """Promotion queue — items NOT yet sealed in the catalogue. Two streams:
     (1) seeded `proposed` entries (fix outlined but not yet sealed); and
     (2) auto-extracted candidates derived directly from session telemetry —
     recurring tool sequences, time-of-day habits, and error-correlation
     outliers — none of which carry a sealed catalogue slug. The catalogue
     page shows everything we already trust; this page shows what's queued
-    next so the user can promote it."""
+    next so the user can promote it.
+
+    Runtime-scoped: auto-extracted candidates depend on tool usage
+    patterns, which differ per runtime."""
     conn = connect()
     init_schema(conn)
     tool_rows = conn.execute(
-        """SELECT tool_name,
-                  COUNT(DISTINCT session_id) AS sessions,
-                  MAX(ts) AS last_ts,
-                  MIN(ts) AS first_ts
-           FROM tool_calls GROUP BY tool_name"""
+        f"""SELECT tc.tool_name,
+                  COUNT(DISTINCT tc.session_id) AS sessions,
+                  MAX(tc.ts) AS last_ts,
+                  MIN(tc.ts) AS first_ts
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE 1=1{_runtime_clause('s')}
+           GROUP BY tc.tool_name""",
+        (runtime,),
     ).fetchall()
     sample_rows = conn.execute(
-        """SELECT tool_name, GROUP_CONCAT(DISTINCT session_id) AS ids
-           FROM tool_calls GROUP BY tool_name"""
+        f"""SELECT tc.tool_name, GROUP_CONCAT(DISTINCT tc.session_id) AS ids
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE 1=1{_runtime_clause('s')}
+           GROUP BY tc.tool_name""",
+        (runtime,),
     ).fetchall()
     by_tool = {r["tool_name"]: dict(r) for r in tool_rows}
     sids_by_tool: dict[str, list[str]] = {}
@@ -3575,9 +5780,9 @@ def library_learnings() -> dict[str, Any]:
 
     # Stream 2 — auto-extracted candidates from session telemetry. Same logic
     # the patterns endpoint uses (trigrams + time-of-day + error-correlation),
-    # filtered to confidence ≥ 0.55 and capped per kind. None of these carry a
-    # catalogue slug, so they all read as "queued for review".
-    extracted = _extract_pattern_candidates(conn)
+    # filtered to confidence ≥ 0.55 and capped per kind. Runtime-scoped so a
+    # Codex session's tool sequences don't surface as Claude Code learnings.
+    extracted = _extract_pattern_candidates(conn, runtime)
     items.extend(extracted)
     conn.close()
 
@@ -3591,20 +5796,22 @@ def library_learnings() -> dict[str, Any]:
     return {"items": items, "counts": counts}
 
 
-def _extract_pattern_candidates(conn: Any) -> list[dict[str, Any]]:
+def _extract_pattern_candidates(conn: Any, runtime: str = "claude_code") -> list[dict[str, Any]]:
     """Mine session telemetry for auto-extracted promotion candidates.
     Mirrors the logic in /api/context/patterns but emits learning-shaped rows
-    so the same evidence drives both surfaces. 30-day local-time window."""
+    so the same evidence drives both surfaces. 30-day local-time window.
+    Runtime-scoped so each runtime's tool sequences are mined separately."""
     today_local = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     start_iso_utc = (today_local - timedelta(days=29)).astimezone(timezone.utc).isoformat()
 
     rows = conn.execute(
-        """SELECT tc.session_id, tc.tool_name, tc.ts, tc.error,
+        f"""SELECT tc.session_id, tc.tool_name, tc.ts, tc.error,
                   CAST(strftime('%H', tc.ts, 'localtime') AS INTEGER) AS hour
            FROM tool_calls tc
-           WHERE tc.ts >= ?
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE tc.ts >= ?{_runtime_clause('s')}
            ORDER BY tc.session_id, tc.ts""",
-        (start_iso_utc,),
+        (start_iso_utc, runtime),
     ).fetchall()
 
     from collections import defaultdict, Counter
@@ -3884,18 +6091,24 @@ _NOTES_SPECS: list[dict[str, Any]] = [
 
 
 @app.get("/api/library/notes")
-def library_notes() -> dict[str, Any]:
+def library_notes(runtime: str = Query(...)) -> dict[str, Any]:
     """Field-notes editorial dispatches. `published_at` anchors to the
     most-recent timestamp of the note's anchor tool so the timeline rail
-    moves as the user keeps using the tool that triggered the note."""
+    moves as the user keeps using the tool that triggered the note.
+    Runtime-scoped on the anchor-tool aggregation."""
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
-        """SELECT tool_name, MAX(ts) AS last_ts, COUNT(*) AS calls,
-                  (SELECT session_id FROM tool_calls tc2
-                    WHERE tc2.tool_name = tool_calls.tool_name
-                    ORDER BY ts DESC LIMIT 1) AS recent_sid
-           FROM tool_calls GROUP BY tool_name"""
+        f"""SELECT tc.tool_name, MAX(tc.ts) AS last_ts, COUNT(*) AS calls,
+                  (SELECT tc2.session_id FROM tool_calls tc2
+                    JOIN sessions s2 ON s2.session_id = tc2.session_id
+                    WHERE tc2.tool_name = tc.tool_name AND s2.runtime = ?
+                    ORDER BY tc2.ts DESC LIMIT 1) AS recent_sid
+           FROM tool_calls tc
+           JOIN sessions s ON s.session_id = tc.session_id
+           WHERE 1=1{_runtime_clause('s')}
+           GROUP BY tc.tool_name""",
+        (runtime, runtime),
     ).fetchall()
     conn.close()
     by_tool = {r["tool_name"]: dict(r) for r in rows}
@@ -4505,17 +6718,28 @@ def action_uninstall(req: UninstallRequest) -> dict[str, Any]:
 # ─── audit log ──────────────────────────────────────────────────────────────
 
 @app.get("/api/actions/log")
-def actions_log(limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
-    """Append-only audit feed. Drives the /actions route."""
+def actions_log(
+    limit: int = Query(100, ge=1, le=500),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Append-only audit feed. Drives the /actions route.
+
+    Runtime-scoped: substrate mutations live in different filesystems per
+    runtime (~/.claude/ vs ~/.codex/ vs …), and an Apply on one runtime
+    has no relevance to a user looking at the other. Pooling the audit feed
+    would also misattribute counters — "applied today" must mean "applied
+    today *to the runtime I'm looking at*".
+    """
     conn = connect()
     init_schema(conn)
     rows = conn.execute(
         """SELECT id, kind, target_path, status, diff_text, payload_json,
                   pattern_id, created_at, applied_at, error
              FROM actions_log
+            WHERE runtime = ?
             ORDER BY created_at DESC, id DESC
             LIMIT ?""",
-        (limit,),
+        (runtime, limit),
     ).fetchall()
     items = [dict(r) for r in rows]
 
@@ -4530,8 +6754,9 @@ def actions_log(limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
               SUM(CASE WHEN status='applied' AND DATE(applied_at,'localtime') >= ?
                        THEN 1 ELSE 0 END) AS applied_week,
               COUNT(*) AS total_rows
-             FROM actions_log""",
-        (today_local, week_start_local),
+             FROM actions_log
+            WHERE runtime = ?""",
+        (today_local, week_start_local, runtime),
     ).fetchone()
     conn.close()
 
@@ -4563,10 +6788,18 @@ IntelRange = Literal["7d", "30d", "all"]
 
 
 @app.get("/api/patterns/intelligence")
-def patterns_intelligence(range: IntelRange = Query("30d")) -> dict[str, Any]:
+def patterns_intelligence(
+    range: IntelRange = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
     """Run cache-bust + stuck-loop + skill-emergence detectors and return
-    impact-sorted patterns with evidence + recommended actions."""
-    return _intel_all_patterns(range)
+    impact-sorted patterns with evidence + recommended actions.
+
+    Runtime-scoped: detectors mine the active runtime's sessions only. The
+    intelligence cache is keyed by (range, runtime) so a workspace switch
+    repaints with the correct runtime's patterns without re-running the
+    detectors for the previously-selected runtime."""
+    return _intel_all_patterns(range, runtime)
 
 
 @app.post("/api/patterns/intelligence/refresh")

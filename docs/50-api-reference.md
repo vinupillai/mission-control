@@ -1,0 +1,212 @@
+---
+purpose: every HTTP endpoint, namespace, mandatory runtime parameter, response shape
+canonical_for: API integration
+loads_with: 11-database-schema.md (response columns) · 15-multi-runtime-seam.md (runtime param contract)
+---
+
+# API reference
+
+Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `127.0.0.1:4173` (Vite preview).
+
+**`runtime` is a mandatory query parameter on every data-reading endpoint** (missing → 422). The agnostic endpoints listed at the bottom don't take it.
+
+## Health & system
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `GET /api/health` | Server liveness, last-sync metadata, sessions/tool-calls counts | agnostic |
+| `GET /api/rates` | Rate-card cache status (last refresh, freshness, source) | agnostic |
+| `POST /api/rates/refresh?force=true` | Refresh model-rate card from upstream | agnostic |
+
+## Runtime registry & lifecycle
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `GET /api/runtimes` | Every runtime: detect state, lifecycle status, version, capabilities, ingesting | agnostic |
+| `GET /api/runtime/manifest?id=<rt>` | Full manifest — vocab, substrate, action paths, capabilities, models, primitives | path param |
+| `GET /api/runtimes/{id}/preview` | Pre-ingest substrate stat sweep | path param |
+| `POST /api/runtimes/{id}/lifecycle?action=add\|activate\|deactivate` | State transitions | path param |
+| `DELETE /api/runtimes/{id}/data` | Wipe + return to discovered | path param |
+
+→ `13-runtime-lifecycle.md`.
+
+## Sync
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `POST /api/sync` | Trigger ingest pass (`force=true` and `runtime=<id>` optional) | agnostic |
+
+## Summary & usage
+
+| Endpoint | Purpose | Range param |
+|---|---|---|
+| `GET /api/summary` | KPI tile values for one range | `today / 7d / 30d / all` |
+| `GET /api/usage/tokens` | Daily token rollup | yes |
+| `GET /api/usage/heatmap` | 30/60/90d activity heatmap cells | days param |
+| `GET /api/usage/baseline` | Weekday baseline ratio | (range fixed at 30d) |
+| `GET /api/usage/cumulative` | Cumulative-month gauge data | (today) |
+
+## Sessions
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/sessions?range=&limit=&sort=&project=&model=&q=` | Filtered session list with summary aggregates |
+| `GET /api/sessions/facets?range=` | Distinct projects + models for filter dropdowns |
+| `GET /api/sessions/by-project?range=&limit=` | Sessions grouped by project |
+| `GET /api/sessions/{id}` | Per-session drill — metadata, per-tool breakdown, daily rollup |
+| `GET /api/sessions/{id}/errors` | Errored tool calls for one session |
+| `GET /api/sessions/{id}/replay?max_events=` | Time-travel events + context-fill |
+| `GET /api/sessions/live` | In-flight sessions for the cockpit |
+
+## Activity
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/activity/timeline?granularity=&buckets=&bucket_seconds=&start_iso=&session_id=` | N-bucket strip |
+| `GET /api/activity/bucket?ts=&granularity=&bucket_seconds=&session_id=` | Drill into a single bucket |
+| `GET /api/activity/hour-of-day?days=` | Hour buckets across N days |
+| `GET /api/activity/hour-detail?hour=&days=` | Single-hour drill (per-day, weekday, top tools, top sessions) |
+| `GET /api/activity/hour-matrix?days=` | Weekday × hour heatmap matrix |
+
+## Live cockpit
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/now-pulse?session_id=&model=` | 60-s window of tool firings, error rate, p95 |
+| `GET /api/personal-envelope?range=&model=` | P10/P50/P90 efficiency band over range |
+| `GET /api/cockpit-baseline?range=&model=` | Personal degradation baseline |
+| `GET /api/live-session/{id}/rolling?window=&min_window=&step=&baseline_range=` | Rolling efficiency curve |
+
+## Cache & context
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/cache/insights?range=` | Hit rate, amortization, by-model, breakpoint advisor |
+| `GET /api/context/health?range=` | Excursion attribution, composition stream, side-channel costs |
+| `GET /api/context/decay?range=&bucket_size=` | Decay-by-fill curve |
+| `GET /api/context/degradation?range=&project=` | System-side decay + tool-cocktail coefficients |
+| `GET /api/context/patterns?range=` | Auto-extracted candidate patterns |
+
+## Projects & tools
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/projects/{slug}?range=` | Per-project drill |
+| `GET /api/tools/by-count?range=&limit=` | Tool ranking |
+| `GET /api/tools/{tool_name}` | Per-tool drill (totals, p50/p95/p99, recent errors) |
+
+## Harness hub
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/harness/graph?range=` | Continuous-physics entity graph |
+| `GET /api/harness/skills?range=` | Skills surface data |
+| `GET /api/harness/mcp?range=` | MCP-server data |
+| `GET /api/harness/subagents?range=&limit=` | Sub-agent lineage tree + budgets |
+| `GET /api/harness/permissions` | Permission audit log + boundary map |
+| `GET /api/harness/experiments` | A/B harness presets + active runs |
+| `GET /api/harness/charter` | Charter doctrine matrix |
+| `GET /api/harness/charter/cell?component=&lens=&axis_val=` | Single matrix cell drill |
+| `GET /api/harness/charter/cell/{component}/{lens}` | Deeper cell drill |
+| `GET /api/harness/cohorts/preview?filter=` | Cohort A/B comparison |
+| `GET /api/harness/detectors` | Detector accuracy snapshot |
+| `GET /api/harness/practice` | Personal harness-engineering scoreboard (runtime-agnostic — reads `~/dna/`) |
+
+## Library hub
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/library/catalogue` | Sealed techniques |
+| `GET /api/library/learnings` | 12 patterns triaged across knowledge / proposed / promoted |
+| `GET /api/library/notes` | Field-notes index |
+| `POST /api/library/promote/{id}` | Promote a learning to the catalogue |
+| `GET /api/patterns/intelligence?range=` | Forensic case files |
+| `POST /api/patterns/intelligence/refresh` | Invalidate the 5-min server cache |
+
+## Closing-loop actions
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `POST /api/actions/create-skill` | Apply a skill | agnostic (runtime carried in payload) |
+| `POST /api/actions/add-hook` | Apply a hook | agnostic |
+| `POST /api/actions/create-agent` | Apply an agent | agnostic |
+| `POST /api/actions/create-command` | Apply a slash command | agnostic |
+| `POST /api/actions/enrich-memory` | Append a memory entry | agnostic |
+| `POST /api/actions/append-claude-md` | Append to CLAUDE.md / AGENTS.md | agnostic |
+| `POST /api/actions/uninstall` | Reverse a previously applied action | agnostic |
+| `GET /api/actions/log?limit=` | Audit log | (runtime filter applied via query) |
+
+## HITL decisions & tasks
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `GET /api/decisions/pending` | Open HITL questions | agnostic |
+| `GET /api/decisions/{id}` | Single decision drill | agnostic |
+| `GET /api/tasks?limit=` | List dispatcher tasks | (runtime via query) |
+| `POST /api/tasks` | Compose a new task | (runtime via body / query) |
+
+## Top-of-page
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/attention` | Attention banner — anomaly callouts |
+
+## OTLP ingest
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `POST /v1/logs` | OTLP logs | agnostic (runtime in payload) |
+| `POST /v1/metrics` | OTLP metrics | agnostic |
+
+→ `51-otel-ingest.md`.
+
+## Runtime-agnostic endpoints (no `runtime` parameter)
+
+The complete agnostic list — every other endpoint requires `runtime`:
+
+```
+/api/health
+/api/rates  /api/rates/refresh
+/api/runtimes  /api/runtime/manifest
+/api/runtimes/{id}/preview  /api/runtimes/{id}/lifecycle  /api/runtimes/{id}/data
+/api/sync
+/api/decisions/pending  /api/decisions/{id}
+/api/actions/*  (POST endpoints; runtime carried in body)
+/api/harness/practice
+/api/patterns/intelligence/refresh
+/v1/logs  /v1/metrics
+```
+
+Frontend whitelist: `RUNTIME_AGNOSTIC_PREFIXES` in `ui/src/lib/api.ts`.
+
+## Response shapes
+
+Every response is JSON with `Content-Type: application/json`. List endpoints carry `items: T[]`; non-list endpoints return the resource at the root. Errors are `{detail: string | array}` with appropriate HTTP status:
+
+- `400` — invalid parameter (e.g. malformed `ts`)
+- `404` — resource not found (often runtime-scoped: a session id from another runtime)
+- `409` — conflict (e.g. lifecycle Add when already added)
+- `422` — missing or malformed query parameter (most commonly missing `runtime`)
+
+## Polling cadences
+
+The frontend `useRuntimeQuery` enforces per-surface cadences. → `30-visualizations.md` for the table.
+
+## Curl snippets
+
+```bash
+# Health
+curl -s 'http://127.0.0.1:8765/api/health'
+
+# Today summary for Claude
+curl -s 'http://127.0.0.1:8765/api/summary?range=today&runtime=claude_code' | jq .
+
+# Lifecycle: deactivate Codex
+curl -s -X POST 'http://127.0.0.1:8765/api/runtimes/codex/lifecycle?action=deactivate'
+
+# Force-rescan only Claude
+curl -s -X POST 'http://127.0.0.1:8765/api/sync?force=true&runtime=claude_code'
+
+# Per-runtime preview before Add
+curl -s 'http://127.0.0.1:8765/api/runtimes/codex/preview' | jq .
+```

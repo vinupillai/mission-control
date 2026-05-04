@@ -132,6 +132,195 @@ export type SessionDetail = {
       by_cost:   { rank: number; total: number };
     } | null;
   };
+  trend_14d: {
+    date: string;
+    tokens: number;
+    cost: number;
+    cache_hit: number;
+    calls: number;
+    errors: number;
+  }[];
+  trend_scope: 'project' | 'fleet';
+  cost_breakdown: {
+    input_cost: number;
+    output_cost: number;
+    cache_read_cost: number;
+    cache_create_cost: number;
+    rates_per_m: {
+      input: number;
+      output: number;
+      cache_read: number;
+      cache_create: number;
+    };
+  };
+};
+
+export type SessionErrorRow = {
+  tool_use_id: string;
+  tool_name: string;
+  ts: string;
+  duration_ms: number | null;
+  error_text: string | null;
+};
+
+export type OpsTask = {
+  id: number;
+  prompt: string;
+  mode: 'stream' | 'classic';
+  status: 'pending' | 'running' | 'done' | 'failed' | string;
+  cwd: string | null;
+  model: string | null;
+  created_at: string;
+  claimed_at: string | null;
+  completed_at: string | null;
+  session_id: string | null;
+  error: string | null;
+};
+
+export type ContextDecayBucket = {
+  idx: number;
+  calls_from: number;
+  calls_to: number;
+  n_sessions: number;
+  median_eff: number;
+  p25_eff: number;
+  p75_eff: number;
+  median_err_rate: number;
+  median_latency_ms: number;
+};
+
+export type ContextDecayResponse = {
+  range: Range;
+  bucket_size: number;
+  buckets: ContextDecayBucket[];
+  bep1_idx: number | null;
+  bep2_idx: number | null;
+  by_tool: { tool_name: string; samples: number; decay_coefficient: number; avg_share: number }[];
+  sessions_used: number;
+};
+
+export type PersonalEnvelopeResponse = {
+  range: Range;
+  step: number;
+  window: number;
+  min_window: number;
+  max_position: number;
+  half_life_days: number;
+  model: string | null;
+  baseline_latency_ms: number;
+  positions: number[];
+  p25: number[];
+  p50: number[];
+  p75: number[];
+  effective_n: number[];
+  sessions_used: number;
+};
+
+export type NowPulseResponse = {
+  window_seconds: number;
+  baseline_days: number;
+  session_id: string | null;
+  model: string | null;
+  current: {
+    calls_in_window: number;
+    calls_per_min: number;
+    p50_latency_ms: number | null;
+    errors: number;
+    err_rate: number;
+  };
+  baseline: {
+    calls_per_min_p25: number;
+    calls_per_min_p50: number;
+    calls_per_min_p75: number;
+    latency_p50_ms: number;
+    err_rate: number;
+    active_minutes: number;
+  };
+  risk: {
+    loop?: { tool: string; count: number };
+    latency_creep?: { early_ms: number; late_ms: number; ratio: number };
+    error_spike?: { count: number; current_rate: number; baseline_rate: number; ratio: number };
+    pace_hot?: { calls_per_min: number; baseline_p75: number; ratio: number };
+    latency_hot?: { current_ms: number; baseline_ms: number; ratio: number };
+  };
+};
+
+export type CockpitBaselineResponse = {
+  range: Range;
+  model: string | null;
+  per_tool_latency: Record<string, { p50_ms: number; p90_ms: number; n: number }>;
+  loop_lengths: { p50: number; p75: number; p90: number; max: number; n: number };
+  session_lengths: { p50: number; p75: number; p90: number; max: number; n: number };
+  sample_size: { sessions: number; tool_calls: number };
+};
+
+export type LiveRollingResponse = {
+  session_id: string;
+  window: number;
+  min_window: number;
+  step: number;
+  baseline_latency_ms: number;
+  positions: number[];
+  efficiency: number[];
+  err_rate: number[];
+  median_ms: number[];
+  partial_window: boolean[];
+  current_pos: number;
+  current_eff: number | null;
+  warming_up: boolean;
+  calls_until_warm: number;
+  scoring_locks_at: number;
+};
+
+export type DecisionDetailResponse = {
+  decision: {
+    id: number;
+    session_id: string;
+    prompt: string;
+    created_at: string;
+    status: 'pending' | 'answered' | string;
+  };
+  session: SessionFull | null;
+};
+
+export type ToolDetailResponse = {
+  tool_name: string;
+  totals: {
+    calls: number;
+    sessions: number;
+    errors: number;
+    error_rate: number;
+    avg_ms: number | null;
+    p50_ms: number | null;
+    p95_ms: number | null;
+    p99_ms: number | null;
+    first_seen: string | null;
+    last_seen: string | null;
+  };
+  trend_14d: { date: string; calls: number; errors: number }[];
+  by_project: { project: string; calls: number; errors: number }[];
+  recent_errors: {
+    tool_use_id: string;
+    session_id: string;
+    ts: string;
+    duration_ms: number | null;
+    error_text: string | null;
+  }[];
+};
+
+export type SessionErrorsResponse = {
+  session_id: string;
+  project: string | null;
+  summary: {
+    total: number;
+    tool_calls: number;
+    error_rate: number;
+    first_at: string | null;
+    last_at: string | null;
+    span_ms: number | null;
+    by_tool: { tool_name: string; count: number }[];
+  };
+  errors: SessionErrorRow[];
 };
 
 export type ActivityGranularity = 'second' | 'minute' | 'hour' | 'day';
@@ -142,6 +331,16 @@ export type ActivityCell = {
   sessions: number;
   errors: number;
   is_now: boolean;
+  p50_ms: number | null;       // median tool-call duration in this cell
+  top_tool: string | null;     // most-frequent tool name in this cell
+};
+
+export type RecentTool = {
+  session_id: string;
+  ts: string;
+  tool_name: string;
+  duration_ms: number | null;
+  error: boolean;
 };
 export type ActivitySummary = {
   tool_calls: number;
@@ -170,6 +369,7 @@ export type ActivityResponse = {
   end_iso: string;
   max_tool_calls: number;
   cells: ActivityCell[];
+  recent_tools: RecentTool[];
   summary: ActivitySummary;
 };
 
@@ -386,6 +586,27 @@ export type ContextHealth = {
     active_days: number;
     target_reuse: number;
     target_create: number;
+    would_have_cost: number;
+    cache_savings: number;
+    /** Cache shape this runtime models — UI branches copy/charts on it.
+     *  'prompt_cache_anthropic' = explicit cache_create + cache_read costs.
+     *  'prompt_cache_openai'    = single cached_tokens, no separate create cost. */
+    cache_concept: 'prompt_cache_anthropic' | 'prompt_cache_openai' | string;
+    /** Amortization — non-null only when the runtime's cache has a separate
+     *  create cost to amortize. Codex returns null and the UI hides
+     *  AmortizationCard accordingly. */
+    amortization: {
+      invested: number;
+      returned: number;
+      payback: number;
+      reads_per_create: number;
+    } | null;
+    rates_per_m: {
+      input: number;
+      cache_read: number;
+      cache_create: number;
+    };
+    dominant_model: string | null;
   };
   daily: {
     date: string;
@@ -1026,6 +1247,10 @@ export type PatternIntelligence = {
   id: string;
   kind: PatternKind;
   title: string;
+  /** Total times this pattern fired across the analysis window. Optional —
+   *  older payloads (and non-loop patterns) may omit it. Use `evidence.length`
+   *  as a fallback when absent. */
+  occurrences?: number;
   detected_at: string;
   confidence: number;
   confidence_factors: string[];
@@ -1049,17 +1274,80 @@ export type PatternsIntelligenceResponse = {
   };
 };
 
+// Endpoints that intentionally cross all runtimes — never carry the runtime
+// param. Anything else gets it auto-injected by withRuntime() so no call
+// site has to remember to pass it. The data-isolation invariant ("Codex
+// data never pools with Claude data unless the user explicitly compares")
+// is enforced HERE; if a new endpoint should be runtime-agnostic, list its
+// path prefix here.
+const RUNTIME_AGNOSTIC_PREFIXES: readonly string[] = [
+  '/api/runtimes',         // the registry itself
+  '/api/runtime/manifest', // single-runtime manifest fetch (carries `id=`, not `runtime=`)
+  '/api/health',           // server liveness
+  '/api/sync',             // ingest trigger
+  '/v1/logs',              // OTLP — runtime is in the payload, not the URL
+  '/v1/metrics',
+];
+
+const PREFS_KEY = 'mc:prefs:v1';
+
+/**
+ * Read the active runtime id from localStorage. Defaults to 'claude_code'
+ * when the prefs blob is missing or malformed — same default as the
+ * server-side endpoints, so a fresh-install user gets coherent behaviour
+ * even before the workspace switcher has stored anything.
+ */
+function activeRuntime(): string {
+  if (typeof localStorage === 'undefined') return 'claude_code';
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return 'claude_code';
+    const prefs = JSON.parse(raw) as { 'runtime.active'?: { id?: string } };
+    return prefs['runtime.active']?.id ?? 'claude_code';
+  } catch {
+    return 'claude_code';
+  }
+}
+
+/**
+ * Inject `runtime=<active>` into the URL query string unless the path is on
+ * the runtime-agnostic whitelist. Preserves any existing query (uses ?
+ * vs & based on URL shape). Idempotent — if a caller already attached a
+ * runtime param, we leave theirs alone.
+ */
+function withRuntime(path: string): string {
+  if (RUNTIME_AGNOSTIC_PREFIXES.some((p) => path === p || path.startsWith(`${p}?`) || path.startsWith(`${p}/`))) {
+    return path;
+  }
+  if (path.includes('runtime=')) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}runtime=${encodeURIComponent(activeRuntime())}`;
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  const res = await fetch(withRuntime(path), { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`${path} → ${res.status}`);
   return (await res.json()) as T;
 }
 
 async function post<TReq, TRes>(path: string, body: TReq): Promise<TRes> {
-  const res = await fetch(path, {
+  const res = await fetch(withRuntime(path), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let detail: string;
+    try { detail = (await res.json()).detail ?? ''; } catch { detail = ''; }
+    throw new Error(`${path} → ${res.status}${detail ? `: ${detail}` : ''}`);
+  }
+  return (await res.json()) as TRes;
+}
+
+async function del<TRes>(path: string): Promise<TRes> {
+  const res = await fetch(withRuntime(path), {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
     let detail: string;
@@ -1207,6 +1495,39 @@ export const api = {
   sessionFacets: (range: Range = '30d') =>
     get<SessionFacets>(`/api/sessions/facets?range=${range}`),
   session: (id: string) => get<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
+  sessionErrors: (id: string) =>
+    get<SessionErrorsResponse>(`/api/sessions/${encodeURIComponent(id)}/errors`),
+  toolDetail: (name: string) =>
+    get<ToolDetailResponse>(`/api/tools/${encodeURIComponent(name)}`),
+  contextDecay: (range: Range = '30d', bucketSize: number = 50) =>
+    get<ContextDecayResponse>(`/api/context/decay?range=${range}&bucket_size=${bucketSize}`),
+  personalEnvelope: (range: Range = '30d', model?: string | null) => {
+    const qs = new URLSearchParams({ range });
+    if (model) qs.set('model', model);
+    return get<PersonalEnvelopeResponse>(`/api/personal-envelope?${qs}`);
+  },
+  liveSessionRolling: (sessionId: string) =>
+    get<LiveRollingResponse>(`/api/live-session/${encodeURIComponent(sessionId)}/rolling`),
+  cockpitBaseline: (range: Range = '30d', model?: string | null) => {
+    const qs = new URLSearchParams({ range });
+    if (model) qs.set('model', model);
+    return get<CockpitBaselineResponse>(`/api/cockpit-baseline?${qs}`);
+  },
+  // syncNow lives further down with force-flag support; keeping a single
+  // definition prevents shape drift.
+  nowPulse: (params: { sessionId?: string | null; model?: string | null } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.sessionId) qs.set('session_id', params.sessionId);
+    if (params.model)     qs.set('model', params.model);
+    const tail = qs.toString();
+    return get<NowPulseResponse>(`/api/now-pulse${tail ? '?' + tail : ''}`);
+  },
+  decisionDetail: (id: number) =>
+    get<DecisionDetailResponse>(`/api/decisions/${id}`),
+  listTasks: (limit: number = 50) =>
+    get<{ items: OpsTask[] }>(`/api/tasks?limit=${limit}`),
+  createTask: (body: { prompt: string; mode?: 'stream' | 'classic'; cwd?: string; model?: string }) =>
+    post<typeof body, { id: number; status: string }>('/api/tasks', body),
   activity: (params: {
     granularity: ActivityGranularity;
     buckets: number;
@@ -1315,6 +1636,227 @@ export const api = {
     }
   },
   actionsLog: (limit = 100) => get<ActionsLogResponse>(`/api/actions/log?limit=${limit}`),
+  /** Uninstall a previously-applied action. Server marks the action_log row
+   *  reverted + deletes the installed file. Routes through `post()` so the
+   *  request carries `?runtime=` automatically. */
+  uninstallAction: (actionId: number) =>
+    post<{ action_id: number }, { ok: boolean }>('/api/actions/uninstall', { action_id: actionId }),
+  /** Promote a learning candidate to the catalogue. Same `withRuntime()`
+   *  injection as every other write — cross-runtime promotions never leak. */
+  promoteLearning: (id: string) =>
+    post<Record<string, never>, { ok: boolean }>(
+      `/api/library/promote/${encodeURIComponent(id)}`,
+      {},
+    ),
   patternsIntelligence: (range: PatternRange = '30d') =>
     get<PatternsIntelligenceResponse>(`/api/patterns/intelligence?range=${range}`),
+  runtimes: () => get<RuntimesResponse>(`/api/runtimes`),
+  runtimeManifest: (id: RuntimeId) =>
+    get<RuntimeManifest>(`/api/runtime/manifest?id=${encodeURIComponent(id)}`),
+  /**
+   * Trigger an ingest pass. Two scoping dimensions, both optional:
+   *
+   *   force=true       — full re-parse; adapters with an incremental
+   *                       cursor (Claude Code's sync_state) clear theirs
+   *                       before walking
+   *   runtime=<id>     — restrict to one runtime; the others are left
+   *                       untouched. Used by the per-runtime Rescan
+   *                       button on the Discovery screen.
+   *
+   * Without either flag, runs the same incremental all-runtimes ingest
+   * the lifespan loop fires every 120 s. */
+  syncNow: (opts: { force?: boolean; runtime?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.force) qs.set('force', 'true');
+    if (opts.runtime) qs.set('runtime', opts.runtime);
+    const tail = qs.toString();
+    return post<unknown, SyncResponse>(`/api/sync${tail ? `?${tail}` : ''}`, {});
+  },
+  /** Cheap pre-ingest peek of a runtime's session log directory. Drives the
+   *  Discovery card's "X session files found · ~Y MB · last active Z" hint
+   *  shown before the user clicks Add. No DB writes — pure stat(). */
+  runtimePreview: (id: string) =>
+    get<RuntimePreview>(`/api/runtimes/${encodeURIComponent(id)}/preview`),
+  /** Mutate a runtime's lifecycle state.
+   *  - 'add'        — discovered → inactive
+   *  - 'activate'   — inactive → active (also one-shot from discovered)
+   *  - 'deactivate' — active → inactive
+   *  Activate triggers an immediate scoped ingest pass server-side; the
+   *  client should invalidate caches after the response resolves. */
+  runtimeLifecycle: (id: string, action: RuntimeLifecycleAction) =>
+    post<Record<string, never>, RuntimeLifecycleResponse>(
+      `/api/runtimes/${encodeURIComponent(id)}/lifecycle?action=${action}`,
+      {},
+    ),
+  /** Permanently wipe a runtime's data. Returns counts of deleted rows.
+   *  Re-adding the runtime later rebuilds from JSONL on disk — the session
+   *  log files are NOT touched. Two-step type-to-confirm UX is enforced
+   *  client-side. */
+  runtimeRemove: (id: string) =>
+    del<RuntimeRemoveResponse>(`/api/runtimes/${encodeURIComponent(id)}/data`),
+};
+
+export type SyncResponse = {
+  ok: boolean;
+  force?: boolean;
+  last_sync: {
+    at: string;
+    counts?: Record<string, unknown> | null;
+    duration_ms: number;
+    error: string | null;
+    per_runtime?: Record<string, {
+      counts: Record<string, unknown> | null;
+      duration_ms: number;
+    }>;
+  };
+};
+
+// ──────────────────────────────────────────────────────────────────────────
+// Runtime registry — multi-runtime seam (Claude Code, Codex, Gemini CLI, …).
+// `present` = the runtime's substrate is detectable on this machine.
+// `version` = semver from the runtime's metadata; null when the runtime
+//   exposes no version marker (Claude Code currently doesn't).
+// `capabilities` = canonical strings drawn from the server's CAPABILITIES
+//   set. Used by tabs to declare what they need; tabs render only when the
+//   active runtime supports their requirement set.
+
+export type RuntimeId = 'claude_code' | 'codex' | 'gemini_cli';
+
+export type RuntimeCapability =
+  // Coarse flags (kept for backward compatibility):
+  | 'sessions'
+  | 'skills'
+  | 'hooks'
+  | 'mcp'
+  | 'subagents'
+  | 'permissions'
+  | 'goals'
+  | 'plugins'
+  | 'telemetry_otlp'
+  // Granular concept flags — used by tab gating + component rows:
+  | 'skills_anthropic_style'
+  | 'skills_codex_style'
+  | 'subagents_anthropic_style'
+  | 'goals_codex_style'
+  | 'prompt_cache_anthropic'
+  | 'extended_thinking'
+  | 'task_dispatcher';
+
+export type RuntimeLifecycleStatus =
+  | 'active'
+  | 'inactive'
+  | 'discovered'
+  | 'not_detected';
+
+export type RuntimeInfo = {
+  id: RuntimeId;
+  label: string;
+  present: boolean;
+  version: string | null;
+  last_activity: string | null;
+  capabilities: RuntimeCapability[];
+  lifecycle_status: RuntimeLifecycleStatus;
+  added_at: string | null;
+  deactivated_at: string | null;
+  /** True while an `adapter.ingest()` call is in-flight for this runtime
+   *  (background 120s loop, scoped rescan, or post-Activate fire-and-forget).
+   *  Every UI surface that renders runtime status checks this and shows a
+   *  pulsating "Ingesting" state until it flips back to false. */
+  ingesting: boolean;
+};
+
+export type RuntimePreview = {
+  file_count: number;
+  total_bytes: number;
+  last_activity: string | null;
+  sample_paths: string[];
+};
+
+export type RuntimeLifecycleAction = 'add' | 'activate' | 'deactivate';
+
+export type RuntimeLifecycleResponse = {
+  id: string;
+  status: 'active' | 'inactive';
+  action: RuntimeLifecycleAction;
+};
+
+export type RuntimeRemoveResponse = {
+  id: string;
+  removed: true;
+  counts: {
+    sessions_deleted: number;
+    tool_calls_deleted: number;
+    session_token_deltas_deleted: number;
+    actions_log_deleted: number;
+  };
+};
+
+export type RuntimesResponse = {
+  items: RuntimeInfo[];
+};
+
+// ─── Runtime manifest — the bible. Every component consumes this. ────────
+//
+// Mirrors `scripts/runtimes/manifest.py` exactly. When a field is added
+// server-side, mirror it here and the consuming component will type-check
+// the new dependency. The manifest is the ONLY contract between a runtime
+// and the rest of the system; no component is allowed to inspect runtime
+// ids directly — read labels off `vocab`, paths off `action_paths`, gates
+// off `capabilities`.
+
+export type RuntimeVocab = {
+  runtime_brand: string;
+  agent_pronoun: string;
+  vendor_name: string;
+  package_name: string;
+  dispatcher_cli: string;
+  memory_file: string;
+  settings_file: string;
+  skill_catalogue_label: string;
+  cache_vendor_label: string;
+  rates_attribution: string;
+  reset_command: string;
+  empty_session_hint: string;
+};
+
+export type RuntimeSubstrate = {
+  home: string;
+  session_log_glob: string;
+  settings_path: string;
+  allowed_write_roots: string[];
+};
+
+/** Templated write-paths per `action_kind`. `null` means the action does
+ *  not apply to this runtime — UI hides the corresponding Install button.
+ *  `{slug}` is substituted by the caller from the primitive's payload. */
+export type RuntimeActionPaths = {
+  create_skill: string | null;
+  add_hook: string | null;
+  create_agent: string | null;
+  create_command: string | null;
+  append_memory_global: string | null;
+  append_memory_project: string | null;
+  enrich_memory: string | null;
+};
+
+export type RuntimeModelInfo = {
+  name: string;
+  context_window: number | null;
+  input_per_m: number;
+  output_per_m: number | null;
+  cache_read_per_m: number | null;
+  cache_create_per_m: number | null;
+};
+
+export type RuntimeManifest = {
+  id: RuntimeId;
+  label: string;
+  version: string | null;
+  last_activity: string | null;
+  capabilities: RuntimeCapability[];
+  vocab: RuntimeVocab;
+  substrate: RuntimeSubstrate;
+  action_paths: RuntimeActionPaths;
+  models: RuntimeModelInfo[];
+  primitives: Array<Record<string, unknown>>;
 };

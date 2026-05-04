@@ -1,0 +1,110 @@
+---
+purpose: every domain term used across the mission-control docs in one place
+canonical_for: vocabulary
+loads_with: any other doc when a term reads unfamiliar
+---
+
+# Glossary
+
+Each entry is one paragraph. If the entry needs a deeper treatment, it links to the doc that owns it.
+
+### Adapter
+A subclass of `RuntimeAdapter` (`scripts/runtimes/base.py`) that knows how to detect, parse, and cost-account one specific AI coding runtime. Each adapter is a single file under `scripts/runtimes/` (e.g. `claude_code.py`, `codex.py`). Self-registers in `registry.py` at import time. → `12-runtime-adapter.md`.
+
+### Action
+A closing-loop mutation against the active runtime's substrate: `create-skill`, `add-hook`, `create-agent`, `create-command`, `enrich-memory`, `append-claude-md`. Surfaced via the `<ActionConfirmSheet>` with a unified diff; logged append-only to `actions_log` with status `preview` / `applied` / `failed` / `reverted`. → `40-closing-loop.md`.
+
+### ACC
+The Architecture Command Centre — a separate enterprise-banking architecture toolkit. NOT part of Mission Control. Mention only as a reference point for documentation style.
+
+### Axiom
+One of seven non-negotiable principles defined in `~/dna/harness-dna.md`: model-reasons-harness-enforces, graduated layering, append-only auditability, context-as-scarce-resource, fail-closed, coordination simplicity, harness-first. Applied to every architecture decision in this codebase.
+
+### Charter
+The 7-component × 2-lens (control / extension) doctrine matrix that organises the Harness hub. The components: agent loop, tool surface, permissions, context, extensibility, persistence, sub-agents. → `23-screens-harness.md`.
+
+### Capability
+A short string declared by a runtime adapter (`sessions`, `skills`, `mcp`, `goals`, `prompt_cache_anthropic`, etc.) that tabs and components gate on. The full set lives in `scripts/runtimes/manifest.py:EXTENDED_CAPABILITIES`; mirrored client-side in `ui/src/lib/api.ts:RuntimeCapability`. Tabs declare `requires: RuntimeCapability[]` in `lib/routes.ts`. → `12-runtime-adapter.md`.
+
+### Capability gating
+The mechanism that hides UI elements when the active runtime doesn't support the underlying concept. Sub-agents tab is hidden on Codex (no `subagents_anthropic_style`); Goals tab is hidden on Claude Code (no `goals_codex_style`). → `15-multi-runtime-seam.md`.
+
+### Closing loop
+The pattern: detector observes a defect → emits an action → user clicks Apply → file is written to the substrate → audit row inserted. The loop "closes" because the dashboard doesn't just observe; it acts. → `40-closing-loop.md`.
+
+### Cohort
+A subset of sessions that match a filter (e.g. "all sessions on opus-4-7 with `Bash` tool calls > 50"). The Cohorts tab in Library compares two cohorts side-by-side. The harness hub uses cohorts for A/B-style experiments.
+
+### Concept-shaped
+An algorithm whose math differs across runtimes. The cache amortization is concept-shaped: Anthropic models split `cache_create` (premium) and `cache_read` (cheap); OpenAI's is implicit. Concept-shaped logic lives in the adapter (`compute_cache_summary`, `compute_amortization_summary`); endpoints stay thin.
+
+### Context window
+The token budget for a single conversation turn. Capped per model (200K for Claude 4.x base, 1M for the 1m tier; varies by OpenAI model). The Context hub's primary subject.
+
+### Ingest
+The process of parsing a runtime's session log files and writing rows into Mission Control's tables. Per-adapter (`adapter.ingest()`); runs every 120s via the lifespan loop; can be triggered immediately via `POST /api/sync` or per-runtime via `POST /api/sync?runtime=codex&force=true`. → `14-ingest.md`.
+
+### Ingesting (state)
+The transient flag set on a runtime while its `adapter.ingest()` is mid-call. Surfaced as `ingesting: true` on `/api/runtimes`. UI surfaces render a pulsating chart-1 overlay (Discovery card border, switcher dot, sub-line label) until it clears. → `13-runtime-lifecycle.md#ingesting-state`.
+
+### HITL
+Human-in-the-loop. A dispatcher-spawned `claude -p` child that runs in `stream` mode emits `DECISION:` markers when it needs user input. The dashboard's `/live?tab=decisions` shows pending decisions; the user replies inline; the response is written to the child's stdin and the session resumes.
+
+### Harness
+The system around the model: tools, permissions, sub-agents, persistence, hooks, plugins, the agent loop. Pillar 2 of the dashboard. The `/harness` hub. → `23-screens-harness.md`.
+
+### Hub
+A top-level navigation surface in the sidebar. Five hubs: Today, Live, Context, Harness, Library. Each hub has its own URL (`/today`, `/live`, etc.) and may host tabs.
+
+### Lifecycle status
+The user-controlled state of a registered runtime: `not_detected`, `discovered`, `inactive`, `active`. Distinct from `present` (purely on-disk detection). Stored in `runtime_lifecycle` table. → `13-runtime-lifecycle.md`.
+
+### Local-time bucketing
+Daily aggregations use SQLite's `DATE(ts, 'localtime')` so a 22:00 PDT session lands on the local date. UTC bucketing breaks evening sessions (CLAUDE.md rule 23).
+
+### Manifest
+The full snapshot served at `GET /api/runtime/manifest?id=<runtime>`. Carries `vocab` (every brand/file/command label that varies per runtime), `substrate` (paths), `action_paths` (per-action write paths), `capabilities`, `models`, `primitives`. The single seam between adapter and rest of system. Components read every label / path / gate off this. → `12-runtime-adapter.md`.
+
+### OTLP
+OpenTelemetry Protocol. Claude Code emits its own telemetry (logs + metrics) to the OTLP HTTP endpoints `/v1/logs` and `/v1/metrics` when configured. Mission Control's server accepts these for the live tool-event fast path (no need to wait for session end). → `51-otel-ingest.md`.
+
+### Pillar
+One of two top-level lenses on every session. Pillar 1 = context management (the Today / Live / Context hubs). Pillar 2 = harness engineering (the Harness hub).
+
+### Pop gate
+"Probability of Promotion" — a threshold a candidate technique must pass before promotion to the sealed catalogue. Surfaced as a trajectory line on technique-detail pages.
+
+### Primitive
+Two senses:
+1. **Visualisation primitive** — `<Sparkline>`, `<Donut>`, `<HourMatrix>`, etc. (`ui/src/components/charts/`). → `30-visualizations.md`.
+2. **Charter primitive** — a behavioural guidance unit declared in `runtimes/{adapter}.py:_primitives_for_runtime()`. Drives the Charter cell content.
+
+### Replay
+Time-travel scrub of a session's JSONL: every turn, every tool call, every context-fill sample. `parse_replay()` is concept-shaped (Claude / Codex parsers differ; output is a universal `{user / assistant / thinking / tool_use / tool_result / system}` taxonomy). → `26-screens-drills.md#replay`.
+
+### Runtime
+A specific AI coding CLI: Claude Code (Anthropic), Codex (OpenAI), future Gemini CLI (Google), etc. Each has its own session log layout, its own CLI binary, its own substrate (config home), its own pricing. Mission Control supports any registered runtime side-by-side via the adapter package.
+
+### Runtime workspace
+The active runtime in the sidebar workspace switcher. Pivots every screen below onto that runtime's data. Switching workspaces clears React Query's cache and refetches.
+
+### Stat box
+The "kicker · big number · sub" pill component (`<StatBox>`). KPI tiles, drill summaries, footer rollups all use this. Never re-implemented inline. → `31-stat-box-format.md`.
+
+### Stream mode
+A dispatcher mode where the spawned `claude -p` child stays interactive. Reads user replies from stdin (driven by `/live?tab=decisions`) and parses `DECISION:` / `INBOX:` markers from assistant output. Contrast: `classic` mode runs the prompt once and exits.
+
+### Substrate
+A runtime's on-disk home directory: `~/.claude/`, `~/.codex/`, etc. Carries session logs, settings.json, skills, agents, commands, memory. Closing-loop actions write here. The manifest's `substrate.allowed_write_roots` enumerates where Mission Control is allowed to write.
+
+### Sub-grid
+A CSS Grid feature where a child grid inherits its parent's row tracks. Used to align peer cards' four edges (kicker, body, helper, footer) regardless of intrinsic content height. → `32-card-rhythm.md`.
+
+### Sync state
+A row in the `sync_state` table keyed by file path that tracks the last `(mtime, size)` of an ingested session log. Files whose `(mtime, size)` haven't changed are skipped on the next ingest pass. Force-rescan clears this cursor for the runtime.
+
+### Tab
+A sub-navigation within a hub. URL-encoded as `?tab=…`. Each tab declares optional `requires: RuntimeCapability[]`. → `lib/routes.ts:tabsByHub`.
+
+### Vocab
+The per-runtime brand/vendor strings exposed by the manifest. UI components read every label off `manifest.vocab` (e.g. `vocab.runtime_brand`, `vocab.dispatcher_cli`, `vocab.memory_file`) — never hardcoded. The grep gate enforces this.

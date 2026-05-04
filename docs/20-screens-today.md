@@ -1,0 +1,132 @@
+---
+purpose: every panel on /today, what it shows, how to read it, what to do with it
+canonical_for: Today hub
+loads_with: 30-visualizations.md (chart primitives) · 31-stat-box-format.md (KPI tiles)
+---
+
+# Today hub (`/today`)
+
+The screen you open first thing. Single-takeaway page. Top-to-bottom narrative: "what changed since yesterday → what to act on → here's the data behind it."
+
+## Vertical anatomy
+
+```
+SurfaceHeader   ← hub label + blurb
+DailyBriefingCard   ← prescription
+AttentionBanner   ← anomaly callouts (only when applicable)
+TodaysIntent   ← projects you've touched today
+KPI tile strip (4 tiles)
+4-card grid: gauge / hour-of-day / where-tokens-went / patterns
+LiveSessionCard (only when a session is in flight)
+RecentSessionsStrip
+```
+
+## Panels
+
+### `SurfaceHeader`
+
+Hub kicker + label + one-line blurb. Same component on every hub — drives the visual rhythm.
+
+### `DailyBriefingCard` (prescription)
+
+The narrative card at the top. Reads `/api/summary?range=today`, `/api/usage/baseline`, `/api/cache/insights`, `/api/sessions/live`, `/api/sessions/by-project`, `/api/tools/by-count`, `/api/usage/cumulative` and emits 1–4 ranked **signals**:
+
+- **Spend signal** — `today.cost_usd` vs weekday baseline. Three tiers:
+  - `≥130%` → "heavier than usual" (warn tone, drill CTA)
+  - `≤50%` → "quieter than usual" (info tone, drill CTA)
+  - within band → "today's spend $X · Y% of weekday avg"
+  - sessions exist but no cost recorded → "today's activity recorded · spend not yet attributed" (handles Codex cross-midnight case)
+- **Cache signal** — billable tokens × cache hit rate. Streak callouts at ≥95%.
+- **Live-session signal** — when a session is currently active.
+- **Cumulative-month signal** — pace vs target.
+
+Every signal carries a CTA — "Open cost detail", "Open Cache tab", etc. The card never emits more than 4 signals; lower-ranked ones drop.
+
+How to read: **the prescription line is the takeaway**. The card's job is to tell you what to do, not list what happened. If no signal fires, it shows a "today is steady-state" line.
+
+### `AttentionBanner`
+
+Reads `/api/attention`. Shows up when there's a sharp anomaly — "session X has 3 errors in last 5 min", "you're $42 over yesterday's pace", "tool Y has 14 retries in this session". Hidden when nothing matters.
+
+### `TodaysIntent`
+
+Lightweight strip showing the projects with sessions today. Each project pill carries session count + total tokens. Click → `/projects/{slug}`.
+
+### KPI tile strip — 4 tiles via `<KpiTile>`
+
+Each tile is a `<KpiTile>` (which composes `<StatBox>` + `<Sparkline>`).
+
+| Tile | Big number | Sub-label | Sparkline |
+|---|---|---|---|
+| **Tokens today** | `formatTokens(total_tokens)` | delta vs yesterday `±N%` | last-14-day total tokens |
+| **Cost today** | `formatCost(cost_usd)` | delta vs yesterday | last-14-day cost |
+| **Tool calls** | `formatCount(tool_calls)` | error rate `%` | last-14-day tool-call count |
+| **Cache hit** | `formatPercent(cache_hit_rate)` | "fresh-input share `%`" | last-14-day cache-hit-rate |
+
+Click any tile → `/cost-detail` (the tokenizer-aware drill).
+
+How to read: **delta colours are tone signals**. Green = trending in the right direction; chart-1 (orange) = drifting up where up is bad (cost), down where down is bad (cache hit).
+
+### 4-card grid (CLAUDE.md rule 20d — paradigms mixed)
+
+| Card | Paradigm | Question it answers |
+|---|---|---|
+| `<CumulativeMonthCard>` | Gauge | "Where am I against month-to-date budget?" |
+| `<HourOfDayCard>` | Hour-bucket bar chart | "What's my current-hour signal vs weekday baseline?" |
+| `<WhereTokensWent>` | Donut | "Composition of today's tokens by category (input / cache_read / cache_create / output)" |
+| `<PatternsCard>` | Ranked-bar | "Which detector patterns fired today?" |
+
+Each is its own paradigm — never two donuts side-by-side.
+
+### `<LiveSessionCard>`
+
+Only renders when `/api/sessions/live` reports an in-flight session. Carries:
+- Project + cwd + branch + model
+- Live tool count (refreshed every 5 s)
+- Context-fill bar (current input tokens / max context)
+- Cost so far
+- "Open in Live →" CTA
+
+How to read: **the fill bar is the cardiac signal**. When it's filling fast or sitting near 100%, that's the moment to compact / clear / hand off.
+
+### Recent sessions strip
+
+Last 5 sessions across the active runtime. Each row: project, model, started, tokens, cost, tools. Click → `/session/{id}` drill.
+
+## Empty states
+
+| Condition | Render |
+|---|---|
+| No active runtime | Single banner "No active runtimes. Mission Control isn't collecting data right now." → `/onboarding` |
+| Active runtime but `health.sessions_indexed === 0` | Brief: "First-run mode. Start a session and refresh." |
+| Active runtime, has sessions, but today has zero | Briefing emits a single "today is quiet" signal |
+
+## Polling
+
+| Hook | Cadence | Purpose |
+|---|---|---|
+| `useSummary('today')` | 10 s | KPI tiles |
+| `useUsage('30d')` | 30 s | Sparkline trends |
+| `useBaseline()` | 60 s | Weekday baseline ratio |
+| `useSessions('7d', 5)` | 15 s | Recent sessions strip |
+| `useAttention()` | 15 s | Banner |
+| `useCacheInsights('30d')` | 60 s | Cache streak |
+| `useLiveSessions()` | 5 s | Live card |
+
+All pause on tab blur (TanStack Query default). `useRuntimes` polls at 5 s separately to drive the workspace switcher dot.
+
+## Navigation off Today
+
+| Affordance | Destination |
+|---|---|
+| Any KPI tile | `/cost-detail` |
+| "Open cost detail" CTA in Briefing | `/cost-detail` |
+| "Open Cache tab" CTA | `/context?tab=cache` |
+| "View live session" CTA | `/live` |
+| Hour-of-day card click | `/activity-hour-detail/<hour>` |
+| Where-tokens-went slice | `/cost-detail` filtered by category |
+| Recent session row | `/session/{id}` |
+| Today's Intent project pill | `/projects/{slug}` |
+| Patterns card row | `/library?tab=patterns&id=…` |
+
+Drill destinations push **return-context** so the destination page renders a back button that lands on the right Today panel.
