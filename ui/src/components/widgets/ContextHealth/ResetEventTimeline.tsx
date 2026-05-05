@@ -264,6 +264,7 @@ function ResetEventDot({
       <TooltipTrigger asChild>
         <button
           type="button"
+          data-anchor-id={`reset-event-${event.session_id}`}
           onClick={onOpen}
           aria-label={`Reset event · ${event.project ?? event.session_id.slice(0, 8)} · ${formatTokens(event.cache_create_tokens)} created`}
           className="pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-chart-5 ring-2 ring-background transition-transform hover:scale-150 focus:scale-150 focus:outline-none"

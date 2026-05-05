@@ -121,6 +121,7 @@ function ServerCard({ server }: { server: HarnessMcpServer }) {
               <button
                 key={t.tool}
                 type="button"
+                data-anchor-id={`mcp-tool-${fullName}`}
                 onClick={() =>
                   drillNav(
                     `/tool-detail/${fullName}`,

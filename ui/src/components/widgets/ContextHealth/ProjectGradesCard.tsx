@@ -134,6 +134,7 @@ function ProjectTile({ project: p, onOpen }: { project: ProjectAgg; onOpen: () =
   return (
     <button
       type="button"
+      data-anchor-id={drillable ? `project-grade-${p.project}` : undefined}
       onClick={drillable ? onOpen : undefined}
       disabled={!drillable}
       className={cn(

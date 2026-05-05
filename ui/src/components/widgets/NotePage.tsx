@@ -82,6 +82,7 @@ export function NotePage({ noteId }: { noteId: string }) {
         <Button
           variant="outline"
           size="sm"
+          data-anchor-id="note-open-tool"
           onClick={() => drillNav(`/tool-detail/${encodeURIComponent(note.anchor_tool)}`, `Tool · ${note.anchor_tool}`)}
         >
           <Wrench className="mr-1.5 h-3 w-3" />
@@ -92,6 +93,7 @@ export function NotePage({ noteId }: { noteId: string }) {
           <Button
             variant="outline"
             size="sm"
+            data-anchor-id="note-open-session"
             onClick={() => drillNav(`/session/${note.related_session_id}`, `Session · ${note.related_session_id!.slice(0, 6)}`)}
           >
             Open recent session

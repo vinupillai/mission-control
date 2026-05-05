@@ -10,8 +10,8 @@ const KIND_ICON = { errors: AlertTriangle, stale: Clock } as const;
 /** Owl's-lens redesign — every attention item now resolves to a specific
  *  drill destination. `errors` opens the offending tool when one carries
  *  the bulk of today's failures; `stale` opens the system status surface;
- *  unknown kinds fall through to /live?tab=signals where the full signal
- *  list lives. */
+ *  unknown kinds fall through to /live where the AttentionPanel surfaces
+ *  the same items in row form. */
 export function AttentionBanner() {
   const { data } = useAttention();
   const tools = useByTool('today', 8);
@@ -55,6 +55,7 @@ export function AttentionBanner() {
                 {cta && (
                   <button
                     type="button"
+                    data-anchor-id={`attention-banner-${it.kind}`}
                     onClick={() => {
                       if (cta.isHubSwitch) navigate({ to: cta.to as never });
                       else drillNav(cta.to, cta.label);
@@ -85,12 +86,12 @@ function resolveCta(
         to: `/tool-detail/${encodeURIComponent(topErrorTool)}`,
       };
     }
-    return { label: 'View signals', to: '/live?tab=signals', isHubSwitch: true };
+    return { label: 'Open Live', to: '/live', isHubSwitch: true };
   }
   if (kind === 'stale') {
     // Settings carries the ingest / sync surface — the right place to
     // diagnose a stale JSONL pipeline.
     return { label: 'Open settings', to: '/settings', isHubSwitch: true };
   }
-  return { label: 'View signals', to: '/live?tab=signals', isHubSwitch: true };
+  return { label: 'Open Live', to: '/live', isHubSwitch: true };
 }

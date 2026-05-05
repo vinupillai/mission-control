@@ -3,23 +3,21 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { getReturnContext } from '@/lib/return-context';
 
-/** The single back-affordance for every detail page.
+/** The single back-affordance for every detail page. Replaces both the
+ *  per-page BackButton helpers AND the AppShell-level ReturnBanner — both
+ *  showed simultaneously when ?return= was present, with conflicting
+ *  behaviours (history.back() vs navigate-with-restore). One button now,
+ *  smart routing.
  *
- *  Behaviour:
- *    • Reads `?return=<key>` and looks up the stored return-context. When
- *      present, the button label becomes "Back to {label}" so the user
- *      knows the destination by name.
- *    • Action is `window.history.back()` whenever browser history is
- *      non-empty — the browser then handles scroll restoration natively,
- *      landing the user at the exact spot they drilled from. No anchor
- *      ids, no focus pulses, no enforcement loops.
- *    • When there's no history (e.g. user deep-linked into a detail page),
- *      we fall back to either the explicit `fallback` callback, the stored
- *      ctx.to URL, or `/today` as a final safety net.
- *
- *  Replaces the old combo of (1) per-page `BackButton` helpers and
- *  (2) the separate `<ReturnBanner>` card. Both did the same thing in the
- *  drilled case — one button is enough. */
+ *  Behaviour, in priority order:
+ *    1. `?return=<key>` is present → navigate to ctx.to with both
+ *       `?restore=<key>` (re-opens any drill sheet that triggered the drill)
+ *       and `?focus=<key>` (scrolls to + pulses the originating anchor
+ *       element via useFocusReturn). This is the anchor-aware path.
+ *    2. No return key but browser history has entries → window.history.back().
+ *       Native scroll restoration handles non-drill flows.
+ *    3. No history → explicit `fallback` callback, then ctx.to (just in
+ *       case), then `/today` as the safety net. */
 export function SmartBack({ fallback, className }: { fallback?: () => void; className?: string }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { return?: string };
@@ -27,15 +25,22 @@ export function SmartBack({ fallback, className }: { fallback?: () => void; clas
   const ctx = getReturnContext(returnKey);
 
   const handleBack = () => {
+    if (returnKey && ctx) {
+      // Anchor-aware path. Append BOTH `restore` (drill sheet re-open) and
+      // `focus` (scroll + pulse). The destination's hooks consume each
+      // independently; either or both can be ignored if a route doesn't
+      // wire them. URL pollution is contained because both hooks scrub
+      // their query params on first run.
+      const sep = ctx.to.includes('?') ? '&' : '?';
+      const back = `${ctx.to}${sep}restore=${returnKey}&focus=${returnKey}`;
+      navigate({ to: back as never });
+      return;
+    }
     if (typeof window !== 'undefined' && window.history.length > 1) {
       window.history.back();
       return;
     }
     if (fallback) { fallback(); return; }
-    if (ctx) {
-      navigate({ to: ctx.to as never });
-      return;
-    }
     navigate({ to: '/today' as never });
   };
 

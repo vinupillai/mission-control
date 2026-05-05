@@ -65,9 +65,7 @@ export const allRoutes: RouteEntry[] = [...hubRoutes, ...systemRoutes, ...detail
 // Tabs by hub — drives Tabs primitives + palette grouping.
 export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, { value: string; label: string; blurb: string }[]> = {
   live: [
-    { value: 'now',       label: 'Now',       blurb: 'Real-time turn — fill bar, current tool, elapsed' },
-    { value: 'signals',   label: 'Signals',   blurb: '147 signals — detector taxonomy + batch triage' },
-    { value: 'decisions', label: 'Decisions', blurb: 'Pending HITL questions, inline reply' },
+    { value: 'now',       label: 'Now',       blurb: 'Attention panel + cockpit + per-session pulse' },
   ],
   context: [
     { value: 'health',       label: 'Health',       blurb: 'Excursion attribution + sankey + side-channel' },
@@ -83,10 +81,8 @@ export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, { va
     { value: 'permissions',   label: 'Permissions',   blurb: 'Component 3 · permission audit log + sandbox boundary map' },
     { value: 'context',       label: 'Context',       blurb: 'Component 4 · token budget, anxiety, reset vs compaction' },
     { value: 'extensibility', label: 'Extensibility', blurb: 'Component 5 · hooks, skills, plugins, MCP — graduated by cost-tier' },
-    { value: 'persistence',   label: 'Persistence',   blurb: 'Component 6 · append-only JSONL audit + session resume' },
     { value: 'subagents',     label: 'Sub-agents',    blurb: 'Component 7 · lineage tree + per-node budgets' },
     { value: 'graph',         label: 'Graph',         blurb: 'Continuous-physics entity graph + drift forensics' },
-    { value: 'experiments',   label: 'Experiments',   blurb: 'A/B harness — active runs, presets' },
   ],
   library: [
     { value: 'catalogue',  label: 'Catalogue',  blurb: '12 sealed techniques, sparklines, POP gates' },

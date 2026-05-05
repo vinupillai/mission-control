@@ -107,6 +107,7 @@ export function DecisionDetailPage({ decisionId }: { decisionId: number }) {
             <Button
               variant="outline"
               size="sm"
+              data-anchor-id="decision-open-session"
               onClick={() => drillNav(`/session/${s.session_id}`, `Session · ${s.session_id.slice(0, 6)}`)}
             >
               Open originating session
@@ -115,6 +116,7 @@ export function DecisionDetailPage({ decisionId }: { decisionId: number }) {
             <Button
               variant="outline"
               size="sm"
+              data-anchor-id="decision-watch-replay"
               onClick={() => drillNav(`/replay/${s.session_id}`, `Replay · ${s.session_id.slice(0, 6)}`)}
             >
               Watch replay

@@ -77,6 +77,7 @@ export function PatternsCard({ className }: { className?: string }) {
                 <button
                   type="button"
                   disabled={!i.cta}
+                  data-anchor-id={i.cta ? `pattern-insight-${idx}` : undefined}
                   onClick={() => {
                     if (!i.cta) return;
                     if (i.cta.isHubSwitch) navigate({ to: i.cta.to as never });

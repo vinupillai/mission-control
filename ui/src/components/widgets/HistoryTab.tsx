@@ -149,6 +149,7 @@ export function HistoryTab() {
               <SessionRowItem
                 key={s.session_id}
                 s={s}
+                anchorId={`history-session-${s.session_id}`}
                 onClick={() =>
                   drillNav(
                     `/session/${s.session_id}`,
@@ -183,6 +184,7 @@ export function HistoryTab() {
           Notable on this page:{' '}
           <button
             type="button"
+            data-anchor-id={`history-notable-session-${notable.s.session_id}`}
             onClick={() =>
               drillNav(
                 `/session/${notable.s.session_id}`,
@@ -266,11 +268,12 @@ function Filter<T extends string>({
   );
 }
 
-function SessionRowItem({ s, onClick }: { s: SessionRow; onClick: () => void }) {
+function SessionRowItem({ s, onClick, anchorId }: { s: SessionRow; onClick: () => void; anchorId?: string }) {
   return (
     <li>
       <button
         type="button"
+        data-anchor-id={anchorId}
         onClick={onClick}
         className="flex w-full items-center gap-4 px-5 py-3 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
       >

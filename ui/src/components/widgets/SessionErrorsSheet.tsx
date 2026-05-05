@@ -88,7 +88,17 @@ export function SessionErrorsSheet({ sessionId, toolFilter, onOpenChange }: Prop
                 onClick={() => {
                   if (!sessionId) return;
                   onOpenChange(false);
-                  drillNav(`/session/${sessionId}`, 'Session detail');
+                  // Drill state — the sessionId IS the id, so a future
+                  // consumer can re-open this sheet for the same session
+                  // by wiring `useRestoreDrill((d) => d.kind ===
+                  // 'session-errors' && setOpenFor(d.id))`. Optional
+                  // toolFilter rides along under a meta key so the
+                  // restored sheet keeps its filter context.
+                  drillNav(
+                    `/session/${sessionId}`,
+                    'Session detail',
+                    { kind: 'session-errors', id: sessionId, toolFilter: toolFilter ?? null },
+                  );
                 }}
               >
                 <span>

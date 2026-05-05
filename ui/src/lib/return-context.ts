@@ -19,6 +19,14 @@ export type ReturnContext = {
   to: string;
   /** Optional drill state to restore on return */
   drill?: { kind: string; id: string; [k: string]: unknown };
+  /** Page scroll position (px) at drill time. Restored on return so the user
+   *  lands where they were looking, not at the top. */
+  scrollY?: number;
+  /** CSS selector for the element that triggered the drill (auto-derived
+   *  from `document.activeElement` or the click event's currentTarget at
+   *  drill time). On return, useFocusReturn scrolls this element into
+   *  view and pulses it briefly so the user can re-anchor. */
+  anchor?: string;
   /** Captured at — for TTL */
   ts: number;
 };

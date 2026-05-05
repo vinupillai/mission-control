@@ -27,6 +27,7 @@ export function WhereTokensWent({ className }: { className?: string }) {
     share: p.share,
     badge: formatCountUnit(p.sessions, 'sess', 'sess'),
     onClick: () => drillNav(`/project/${p.project}`, `Project · ${p.project}`),
+    anchorId: `rank-project-${p.project}`,
   }));
 
   const totalProjects = projects.data?.items.length ?? 0;
@@ -67,6 +68,7 @@ export function WhereTokensWent({ className }: { className?: string }) {
         {topTool && (
           <button
             type="button"
+            data-anchor-id={`tokens-top-tool-${topTool.tool_name}`}
             onClick={() => drillNav(
               `/tool-detail/${encodeURIComponent(topTool.tool_name)}`,
               `Tool · ${topTool.tool_name}`,

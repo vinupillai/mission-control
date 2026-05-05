@@ -47,6 +47,7 @@ export function AuditPulse() {
           type="button"
           variant="link"
           size="sm"
+          data-anchor-id="audit-pulse-open-log"
           onClick={() => drillNav('/actions', 'Audit log')}
           className="h-auto gap-1 p-0 text-[10px] font-normal text-muted-foreground hover:text-chart-1 [&_svg]:size-3"
         >
@@ -91,6 +92,7 @@ export function AuditPulse() {
               <li key={row.id}>
                 <button
                   type="button"
+                  data-anchor-id={`audit-pulse-row-${row.id}`}
                   onClick={() => row.pattern_id && drillNav(
                     `/patterns/${row.pattern_id}`,
                     `Pattern · ${row.pattern_id.slice(0, 8)}`,

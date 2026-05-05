@@ -30,10 +30,31 @@ const KIND_META: Record<ReplayEventKind, { label: string; colorClass: string; bg
 
 const KINDS: ReplayEventKind[] = ['user', 'assistant', 'thinking', 'tool_use', 'tool_result', 'system'];
 
-export function ReplayPage({ id }: { id: string }) {
+export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?: string }) {
   const navigate = useNavigate();
   const { data, isLoading } = useSessionReplay(id);
   const [selectedIdx, setSelectedIdx] = useState(0);
+  // When the page is opened with `?event=<tool_use_id>` (from a Tool detail
+  // recent-error row), jump the scrubber to that event the first time the
+  // payload arrives. Prefer the matching tool_RESULT event — it carries the
+  // is_error flag and the error_text in `content`, so the EventDetail card
+  // shows the failure immediately. Fall back to the tool_use call (the
+  // event that produced the params) when no matching result exists.
+  // Idempotent — only fires once per id × initialEventId.
+  const positionedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || !initialEventId) return;
+    const key = `${id}::${initialEventId}`;
+    if (positionedRef.current === key) return;
+    const resultIdx = data.events.findIndex(
+      (e) => e.kind === 'tool_result' && e.tool_use_id === initialEventId && e.is_error,
+    );
+    const idx = resultIdx >= 0
+      ? resultIdx
+      : data.events.findIndex((e) => e.tool_use_id === initialEventId);
+    if (idx >= 0) setSelectedIdx(idx);
+    positionedRef.current = key;
+  }, [data, id, initialEventId]);
   // Synchronized hover state across the three replay cards. Composition bar
   // reads it (so percentages preview where the cursor is); fill chart writes
   // it on mousemove; event timeline reads it to highlight + writes it from

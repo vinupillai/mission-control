@@ -214,7 +214,7 @@ function LeakStream({ days }: { days: ContextHealth['daily'] }) {
 
       <div
         className="absolute inset-0 flex"
-        style={{ paddingLeft: `${(SG_PAD_L / SG_W) * 100}%`, paddingRight: `${(SG_PAD_R / SG_W) * 100}%`, paddingBottom: `${(SG_PAD_B / SG_H) * 100}%`, paddingTop: `${(SG_PAD_T / SG_H) * 100}%` }}
+        style={{ paddingLeft: `${(SG_PAD_L / SG_W) * 100}%`, paddingRight: `${(SG_PAD_R / SG_W) * 100}%`, paddingBottom: `${(SG_PAD_B / SG_H) * 100}%`, paddingTop: `${(SG_PAD_T / SG_H) * 100}%`, cursor: 'crosshair' }}
         onMouseLeave={() => setHoveredIdx(null)}
       >
         {days.map((d, i) => (

@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, Wrench } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, Wrench } from 'lucide-react';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
-import { useSession } from '@/hooks/useApi';
+import { pushReturnContext } from '@/lib/return-context';
+import { useSession, useSessionErrors } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +24,13 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate();
   const router = useRouter();
   const { data, isLoading, isError } = useSession(sessionId);
+  // Errors are fetched eagerly when the session has any. The recent-errors
+  // card sits right under the KPI strip (lead-with-errors pattern, mirroring
+  // ToolDetailPage), so the user lands on actionable rows instead of having
+  // to read the timeline's red outlines and figure out where to drill.
+  const errorsQuery = useSessionErrors(
+    data && data.session.error_count > 0 ? sessionId : null,
+  );
 
   // Browser-history-aware back: returns to whichever page opened this session.
   // Direct deep-links fall back to Today.
@@ -116,6 +124,16 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
         />
       </div>
 
+      {/* Lead with errors when this session has any — same pattern as
+          ToolDetailPage. Errors are the "what should I do here" answer; the
+          timeline / tools / cost are secondary context. */}
+      {s.error_count > 0 && errorsQuery.data && (
+        <RecentErrorsCard
+          errors={errorsQuery.data.errors}
+          sessionId={s.session_id}
+        />
+      )}
+
       <RankRow rank={data.rank} sessionTokens={s.total_tokens} sessionCost={s.cost_usd} />
 
       <SessionTimeline
@@ -166,6 +184,7 @@ function ReplayLink({ sessionId }: { sessionId: string }) {
   return (
     <button
       type="button"
+      data-anchor-id="session-open-replay"
       onClick={() => drillNav(`/replay/${sessionId}`, `Replay · ${sessionId.slice(0, 6)}`)}
       className="group inline-flex items-center gap-2 rounded-md border border-chart-2/40 bg-chart-2/10 px-3 py-2 text-xs font-medium text-chart-2 transition-colors hover:bg-chart-2/20"
     >
@@ -557,6 +576,64 @@ function Row({ k, v }: { k: string; v: string }) {
       <span>{k}</span>
       <span className="text-foreground/90 truncate">{v}</span>
     </div>
+  );
+}
+
+function RecentErrorsCard({
+  errors, sessionId,
+}: {
+  errors: import('@/lib/api').SessionErrorRow[];
+  sessionId: string;
+}) {
+  const navigate = useNavigate();
+  // Drill straight to the failing tool_use_id in replay (skips any sheet —
+  // the replay page IS the failing-event detail view). Pushes a return
+  // context key so SmartBack lands here.
+  const drill = (toolUseId: string) => {
+    const key = pushReturnContext({
+      label: `Session · ${sessionId.slice(0, 6)}`,
+      to: `/session/${sessionId}`,
+    });
+    navigate({
+      to: `/replay/${sessionId}?event=${encodeURIComponent(toolUseId)}&return=${key}` as never,
+    });
+  };
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
+          Recent errors
+        </CardTitle>
+        <CardDescription className="text-xs">
+          {errors.length} failing tool call{errors.length === 1 ? '' : 's'} · click a row to replay the failure
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-1.5 pb-4">
+        {errors.slice(0, 8).map((e) => (
+          <button
+            key={e.tool_use_id}
+            type="button"
+            onClick={() => drill(e.tool_use_id)}
+            className="group flex w-full min-w-0 items-center gap-2.5 rounded-md border bg-muted/15 px-3 py-2 text-left hover:bg-muted/30"
+          >
+            <Wrench className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="shrink-0 text-xs font-medium">{e.tool_name}</span>
+            <span className="num shrink-0 text-[11px] text-muted-foreground">
+              {formatRelativeTime(e.ts)}
+            </span>
+            {e.duration_ms != null && (
+              <span className="num shrink-0 text-[11px] text-muted-foreground">
+                · {formatDuration(e.duration_ms)}
+              </span>
+            )}
+            <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+              {e.error_text ?? 'no error text captured'}
+            </span>
+          </button>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

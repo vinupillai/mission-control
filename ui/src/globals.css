@@ -121,3 +121,18 @@
     font-feature-settings: 'tnum';
   }
 }
+
+/* Focus-return pulse — applied by useFocusReturn when the user clicks Back
+   to investigation. The originating element gets `data-focus-pulse="true"`
+   for ~1.6 s on landing, drawing the eye to where they came from. Halo
+   fades cleanly without trapping the element in a "selected" state. */
+@keyframes focus-pulse-ring {
+  0%   { box-shadow: 0 0 0 0   hsl(var(--chart-1) / 0.55); }
+  60%  { box-shadow: 0 0 0 10px hsl(var(--chart-1) / 0); }
+  100% { box-shadow: 0 0 0 0   hsl(var(--chart-1) / 0); }
+}
+
+[data-focus-pulse='true'] {
+  animation: focus-pulse-ring 1.6s ease-out forwards;
+  border-radius: 0.5rem;
+}

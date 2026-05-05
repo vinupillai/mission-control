@@ -575,6 +575,7 @@ function SessionsCard({
             <button
               key={s.session_id}
               type="button"
+              data-anchor-id={`project-session-${s.session_id}`}
               onClick={() => onOpenSession(s.session_id)}
               className="flex w-full items-center gap-3 px-6 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
             >

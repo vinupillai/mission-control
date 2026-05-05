@@ -9,6 +9,10 @@ export type RankItem = {
   badge?: string;       // small monospace tag (e.g. error count)
   badgeTone?: 'muted' | 'destructive';
   onClick?: () => void;
+  /** Stable id for back-anchor return — set on the rendered button as
+   *  `data-anchor-id`. Must be unique per item across the page; convention
+   *  `${kind}-${id}` (e.g. `rank-tool-Bash`, `rank-project-mission-control`). */
+  anchorId?: string;
 };
 
 type Props = {
@@ -28,6 +32,7 @@ export function RankList({ items, empty = 'No data yet.' }: Props) {
         <li key={i} className={cn(it.onClick && 'cursor-pointer')}>
           <button
             type="button"
+            data-anchor-id={it.anchorId}
             onClick={it.onClick}
             disabled={!it.onClick}
             className={cn(

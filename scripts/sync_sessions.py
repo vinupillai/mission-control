@@ -113,7 +113,13 @@ class _SessionAggregate:
 
         if not self.cwd and rec.get("cwd"):
             self.cwd = rec["cwd"]
-            self.project = _project_name(Path(rec["cwd"]).name)
+            # Project = cwd basename (the directory the user is working in).
+            # Do NOT route this through `_project_name` — that helper decodes
+            # Claude's `-`-separated FOLDER names (e.g. `-Users-vinu-…`) and
+            # would mangle a basename like `mission-control` into
+            # `mission/control`, breaking every `/project/<slug>` URL since
+            # TanStack treats the slash as a path separator.
+            self.project = Path(rec["cwd"]).name
         if not self.git_branch and rec.get("gitBranch"):
             self.git_branch = rec["gitBranch"]
 

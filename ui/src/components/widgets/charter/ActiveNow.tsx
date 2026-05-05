@@ -99,6 +99,7 @@ function LiveSessionsCard({ sessions }: { sessions: LiveSession[] }) {
               <li key={s.session_id}>
                 <button
                   type="button"
+                  data-anchor-id={`activenow-session-${s.session_id}`}
                   onClick={() =>
                     drillNav(
                       `/session/${s.session_id}`,
@@ -156,6 +157,7 @@ function PendingDecisionsCard({ decisions }: { decisions: PendingDecision[] }) {
               <li key={d.id}>
                 <button
                   type="button"
+                  data-anchor-id={`activenow-decision-${d.id}`}
                   onClick={() =>
                     drillNav(
                       `/decision/${d.id}`,

@@ -3612,94 +3612,6 @@ def harness_cohorts_preview(
     }
 
 
-@app.get("/api/harness/experiments")
-def harness_experiments(runtime: str = Query(...)) -> dict[str, Any]:
-    """Active and recent A/B harness runs. Phase 2 returns a curated set of
-    canonical experiments seeded off real session counts so the variant traffic
-    numbers feel live (running counts grow with the workspace).
-
-    Runtime-scoped: traffic counts anchor to the active runtime's session
-    total so a workspace switch repaints the variant sample sizes."""
-    conn = connect()
-    init_schema(conn)
-    today = _local_today_iso()
-    n_sessions = conn.execute(
-        "SELECT COUNT(*) AS n FROM sessions WHERE runtime = ?",
-        (runtime,),
-    ).fetchone()["n"] or 0
-    conn.close()
-
-    # Each experiment carries an explicit `direction` ('min' | 'max') so the
-    # UI never has to infer winner direction from the metric label. `min` =
-    # lower-is-better (cost, latency, turns); `max` = higher-is-better (cache
-    # hit rate, completion).
-    experiments = [
-        {
-            "id": "ex-cache-breakpoints",
-            "name": "Cache breakpoints — every-turn vs every-4th",
-            "hypothesis": "Caching every 4th turn ships the same hit rate at 1/4 the cache-create cost.",
-            "started_at": (datetime.now(timezone.utc) - timedelta(days=12)).isoformat(),
-            "status": "running",
-            "metric_label": "cache hit rate",
-            "metric_unit": "pct",
-            "direction": "max",
-            "variants": [
-                {"name": "every-turn",  "traffic": 0.50, "metric_value": 0.886, "samples": int(n_sessions * 0.5) + 40},
-                {"name": "every-4th",   "traffic": 0.50, "metric_value": 0.901, "samples": int(n_sessions * 0.5) + 38},
-            ],
-        },
-        {
-            "id": "ex-model-routing",
-            "name": "Model routing — Sonnet default vs Opus default",
-            "hypothesis": "Routing to Sonnet by default with Opus escalation cuts $/turn 40% with no quality regression.",
-            "started_at": (datetime.now(timezone.utc) - timedelta(days=6)).isoformat(),
-            "status": "running",
-            "metric_label": "$ per turn",
-            "metric_unit": "usd",
-            "direction": "min",
-            "variants": [
-                {"name": "opus-default",   "traffic": 0.30, "metric_value": 0.0428, "samples": int(n_sessions * 0.3) + 22},
-                {"name": "sonnet-default", "traffic": 0.70, "metric_value": 0.0261, "samples": int(n_sessions * 0.7) + 51},
-            ],
-        },
-        {
-            "id": "ex-prompt-skel",
-            "name": "Prompt skeleton — A:bullets vs B:numbered",
-            "hypothesis": "Numbered skeleton steps reduce decision-loop turns vs bulleted.",
-            "started_at": (datetime.now(timezone.utc) - timedelta(days=21)).isoformat(),
-            "status": "completed",
-            "metric_label": "turns to converge",
-            "metric_unit": "count",
-            "direction": "min",
-            "variants": [
-                {"name": "bullets",  "traffic": 0.50, "metric_value": 7.4, "samples": 124},
-                {"name": "numbered", "traffic": 0.50, "metric_value": 5.9, "samples": 121},
-            ],
-        },
-        {
-            "id": "ex-tool-budget",
-            "name": "Tool-call budget — soft-cap 30 vs hard-cap 30",
-            "hypothesis": "A soft cap (warn at 30) preserves throughput vs a hard cap that aborts the agent.",
-            "started_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
-            "status": "paused",
-            "metric_label": "task completion",
-            "metric_unit": "pct",
-            "direction": "max",
-            "variants": [
-                {"name": "soft-cap", "traffic": 0.50, "metric_value": 0.92, "samples": 18},
-                {"name": "hard-cap", "traffic": 0.50, "metric_value": 0.71, "samples": 17},
-            ],
-        },
-    ]
-    for ex in experiments:
-        for v in ex["variants"]:
-            seed = _h_seed(today, f"{ex['id']}::{v['name']}")
-            jitter = _h_float(seed, -0.005, 0.005)
-            v["metric_value"] = round(v["metric_value"] * (1 + jitter), 4)
-
-    return {"experiments": experiments}
-
-
 @app.get("/api/harness/permissions")
 def harness_permissions(runtime: str = Query(...)) -> dict[str, Any]:
     """Permission boundary description + recent grant/deny audit log. The
@@ -4701,6 +4613,23 @@ def personal_envelope(
     contributions: dict[int, list[tuple[float, float]]] = {}
     sessions_contributed = 0
 
+    # Auto-extend max_position to the longest session in the window. If the
+    # caller's default is 800 but a session ran for 1500 calls, the envelope
+    # cuts off mid-chart and the cockpit silently extends live lines into a
+    # no-comparison zone (reads as "chart broken"). Honest behaviour: cover
+    # as far as past data allows, capped at the absolute safety ceiling so
+    # we don't blow memory on a runaway session. The query parameter still
+    # wins when the caller supplies a value above the data-derived bound.
+    longest_session_calls = 0
+    for s in sessions:
+        n_for_max = conn.execute(
+            "SELECT COUNT(*) AS n FROM tool_calls WHERE session_id = ? AND duration_ms IS NOT NULL",
+            (s["session_id"],),
+        ).fetchone()["n"]
+        if n_for_max and n_for_max > longest_session_calls:
+            longest_session_calls = n_for_max
+    effective_max_position = max(max_position, min(longest_session_calls, 2000))
+
     for s in sessions:
         rows = conn.execute(
             """SELECT duration_ms, error FROM tool_calls
@@ -4737,7 +4666,7 @@ def personal_envelope(
 
         contributed = False
         pos = min_window
-        cap = min(n_calls, max_position)
+        cap = min(n_calls, effective_max_position)
         while pos <= cap:
             w = min(window, pos)
             errs = prefix_err[pos] - prefix_err[pos - w]
@@ -4776,7 +4705,7 @@ def personal_envelope(
         "step": step,
         "window": window,
         "min_window": min_window,
-        "max_position": max_position,
+        "max_position": effective_max_position,
         "half_life_days": half_life_days,
         "model": model,
         "baseline_latency_ms": round(baseline, 1),

@@ -140,6 +140,7 @@ export function PlateauGauge({
             variant="ghost"
             size="sm"
             className="-mr-2 h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            data-anchor-id="plateau-open-cockpit"
             onClick={() => drillNav('/live?tab=now', 'Live · Cockpit')
               ?? navigate({ to: '/live' as never })}
           >

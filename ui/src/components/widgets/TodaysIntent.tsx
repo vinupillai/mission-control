@@ -1,10 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
-import { AlertTriangle, ArrowUpRight, Flame, Pin, Sparkles } from 'lucide-react';
+import { useMemo } from 'react';
+import { AlertTriangle, ArrowUpRight, Flame, Sparkles } from 'lucide-react';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { usePreference } from '@/lib/preferences';
 import { useByProject, useByTool, useSummary } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
 import { formatPercent, formatCount, formatCountUnit } from '@/lib/format';
@@ -18,27 +15,27 @@ type Suggestion = {
   drillLabel: string;
 };
 
-/** Owl's-lens redesign — answers "what's the highest-leverage thing to do
- *  right now?" Combines an editable intent line (kept) with one or two
- *  data-grounded action chips that point to the specific item that needs
- *  attention today. */
+/**
+ * Today's suggested actions — promoted to primary content. The previous
+ * "What are you trying to do today?" scratch-pad was a write-only field
+ * (no analysis ever read it back), so it got dropped in favour of these
+ * data-grounded suggestion cards: highest-leverage thing to do *right
+ * now*, computed from real numbers.
+ *
+ * Each suggestion is a card with an icon, a one-line label, a one-line
+ * detail (numbers + threshold), and a drill destination that opens the
+ * specific entity it names.
+ *
+ * When no suggestions fire (clean run, healthy cache, balanced project
+ * mix), the component renders nothing — it's a signal-only surface, not
+ * a perpetual placeholder.
+ */
 export function TodaysIntent() {
   const drillNav = useDrillNav();
-  const [today, setToday] = usePreference('today');
-  const [draft, setDraft] = useState(today.intent);
   const summary = useSummary('today');
   const projects = useByProject('today', 5);
   const tools = useByTool('today', 8);
 
-  // Push prefs only when user pauses typing.
-  useEffect(() => {
-    if (draft === today.intent) return;
-    const id = window.setTimeout(() => setToday({ intent: draft }), 400);
-    return () => window.clearTimeout(id);
-  }, [draft, today.intent, setToday]);
-
-  // Compute the top 1-2 highest-leverage suggestions for *today* — grounded
-  // in real numbers, with a destination drill that matches the named entity.
   const suggestions: Suggestion[] = useMemo(() => {
     const out: Suggestion[] = [];
     const cacheRate = summary.data?.cache_hit_rate ?? 0;
@@ -76,7 +73,7 @@ export function TodaysIntent() {
 
     // Project dominance — drill to the heavy project.
     const topProject = projects.data?.items[0];
-    if (out.length === 0 && topProject && topProject.share >= 0.6) {
+    if (out.length < 2 && topProject && topProject.share >= 0.6) {
       out.push({
         icon: Flame,
         tone: 'info',
@@ -90,65 +87,57 @@ export function TodaysIntent() {
     return out.slice(0, 2);
   }, [summary.data, projects.data, tools.data]);
 
+  if (suggestions.length === 0) return null;
+
   return (
     <Card>
-      <CardContent className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
-        <div className="flex flex-1 items-center gap-3">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="flex h-5 w-5 cursor-help items-center justify-center">
-                <Pin className="h-3.5 w-3.5 text-chart-1" />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-xs text-[11px]">
-              Pinned for today only. Reset at local midnight. Use it as a
-              one-line objective the dashboard can hold you to.
-            </TooltipContent>
-          </Tooltip>
-          <Input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value.slice(0, 240))}
-            placeholder="What are you trying to do today?"
-            className="border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-          />
-          <span className="num text-[10px] text-muted-foreground tabular-nums">
-            {draft.length}/240
+      <CardContent className="p-4">
+        <div className="mb-3 flex items-baseline gap-2">
+          <Sparkles className="h-4 w-4 self-center text-chart-1" />
+          <h3 className="text-sm font-semibold tracking-tight">
+            Suggested for today
+          </h3>
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            data-grounded
           </span>
         </div>
-
-        {suggestions.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 md:border-l md:pl-3">
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Suggested
-            </span>
-            {suggestions.map((s, i) => {
-              const Icon = s.icon;
-              return (
-                <Tooltip key={i}>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => drillNav(s.to, s.drillLabel)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:bg-accent/40',
-                        s.tone === 'warn' && 'border-chart-5/40 text-chart-5',
-                        s.tone === 'good' && 'border-chart-2/40 text-chart-2',
-                        s.tone === 'info' && 'border-chart-1/40 text-chart-1',
-                      )}
-                    >
-                      <Icon className="h-3 w-3" />
-                      {s.label}
-                      <ArrowUpRight className="h-3 w-3" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="text-[11px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {suggestions.map((s, i) => {
+            const Icon = s.icon;
+            return (
+              <button
+                key={i}
+                type="button"
+                data-anchor-id={`today-intent-${i}`}
+                onClick={() => drillNav(s.to, s.drillLabel)}
+                className={cn(
+                  'group flex items-start gap-3 rounded-md border bg-muted/20 px-3 py-2.5 text-left transition-colors hover:bg-accent/40',
+                  s.tone === 'warn' && 'border-chart-5/30',
+                  s.tone === 'good' && 'border-chart-2/30',
+                  s.tone === 'info' && 'border-chart-1/30',
+                )}
+              >
+                <span
+                  className={cn(
+                    'mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md',
+                    s.tone === 'warn' && 'bg-chart-5/15 text-chart-5',
+                    s.tone === 'good' && 'bg-chart-2/15 text-chart-2',
+                    s.tone === 'info' && 'bg-chart-1/15 text-chart-1',
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{s.label}</div>
+                  <div className="num mt-0.5 text-[11px] text-muted-foreground">
                     {s.detail}
-                  </TooltipContent>
-                </Tooltip>
-              );
-            })}
-          </div>
-        )}
+                  </div>
+                </div>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
+              </button>
+            );
+          })}
+        </div>
       </CardContent>
     </Card>
   );

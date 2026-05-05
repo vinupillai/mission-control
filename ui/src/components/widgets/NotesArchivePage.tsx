@@ -80,6 +80,7 @@ export function NotesArchivePage() {
               <button
                 key={n.id}
                 type="button"
+                data-anchor-id={`note-${n.id}`}
                 onClick={() => drillNav(`/notes/${n.id}`, `Note · ${n.title}`)}
                 className="block w-full rounded-md border bg-card/40 p-4 text-left transition-colors hover:border-foreground/30 hover:bg-accent/20"
               >

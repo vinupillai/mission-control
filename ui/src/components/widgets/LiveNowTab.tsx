@@ -1,76 +1,191 @@
 import { useMemo } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import {
-  Activity, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning,
+  Activity, AlertTriangle, ArrowUpRight, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning,
   Clock, Cpu, Folder, Radio, Terminal,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { ChartLegend } from '@/components/charts/ChartLegend';
-import { useActivity, useLiveSessions } from '@/hooks/useApi';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAttention, useByTool, useCacheInsights, useLiveSessions, usePendingDecisions, useSummary } from '@/hooks/useApi';
 import { LiveCockpitChart } from '@/components/widgets/LiveCockpitChart';
 import { cn } from '@/lib/utils';
 import {
-  formatCount, formatCountUnit, formatDuration, formatPercentRaw,
+  formatCount, formatCountUnit, formatDuration, formatPercent, formatPercentRaw,
   formatRelativeTime, formatTokens, shortCwd,
 } from '@/lib/format';
-import type { ActivityCell, LiveSession } from '@/lib/api';
+import type { AttentionItem, LiveSession, PendingDecision } from '@/lib/api';
 
-const STRIP_LEGEND = [
-  { kind: 'low'  as const, label: 'idle' },
-  { kind: 'mid'  as const, label: 'active' },
-  { kind: 'high' as const, label: 'busy' },
-  { kind: 'peak' as const, label: 'burst' },
-  { kind: 'errors' as const, label: 'errors' },
-  { kind: 'now'  as const, label: 'now' },
-];
-
-/** /live?tab=now — what is happening *this minute*. Hero = 60-second
- *  waveform polling at 1s. Below = pulse-style live session tiles that
- *  carry richer dimensions than LiveSessionCard (elapsed time, recent
- *  tool tape, model-tier badge). */
+/** /live?tab=now — what needs your attention right now.
+ *  Hero = AttentionPanel (sessions/system items wanting action).
+ *  Mid = LiveCockpitChart (efficiency vs personal envelope, per session).
+ *  Below = per-session pulse tiles (richer than LiveSessionCard on Today). */
 export function LiveNowTab() {
   return (
     <div className="space-y-6">
-      <SecondStrip />
+      <AttentionPanel />
       <LiveCockpitChart />
       <LiveSessionPulse />
     </div>
   );
 }
 
-// ─── Hero ───────────────────────────────────────────────────────────────────
+// ─── Hero — Attention panel ────────────────────────────────────────────────
 //
-// 60 second-cells. Each cell renders as a dot whose vertical position rides
-// the call-count, and whose ring-pulse marks the "now" tick. Errors flash a
-// red halo. This is a deliberate departure from TimelineStrip's bar paradigm
-// — same data shape, but the visual reads as a heart-rate trace rather than
-// a histogram.
+// Replaces the old 60-second waveform. The waveform showed "is anything
+// happening" — a question the per-session pulse tiles below already answer
+// in attributable detail. The panel answers "what needs me" — sorted rows
+// of sessions / system items that warrant action, each with a one-click
+// destination. Quiet state by design: empty when nothing is wrong.
 
-function SecondStrip() {
-  const { data, isLoading, isFetching } = useActivity({
-    granularity: 'second',
-    buckets: 60,
-    bucketSeconds: 1,
-  });
+const STALL_THRESHOLD_MS = 5 * 60 * 1000;
+const CTX_FILL_THRESHOLD = 0.85;
 
-  const cells = data?.cells ?? [];
-  const max = Math.max(data?.max_tool_calls ?? 0, 1);
-  const summary = data?.summary;
+type Severity = 'critical' | 'warn' | 'info';
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warn: 1, info: 2 };
 
-  // The "centre line" sits at 50% of the trace area; calls push the dot up
-  // toward the top, errors splay it across the full vertical range.
-  const trace = useMemo(() => {
-    return cells.map((c) => {
-      const intensity = c.tool_calls / max;
-      // y = 0 at top, 100 at bottom (CSS-friendly). Idle hovers low; bursts
-      // climb. Empty cells flatline along the baseline.
-      const y = c.tool_calls === 0 ? 86 : Math.max(8, 90 - intensity * 80);
-      return { c, y, intensity };
+type AttentionRow = {
+  id: string;
+  severity: Severity;
+  reason: string;
+  detail?: string;
+  /** Sort tiebreak — most-recent timestamp wins within a severity tier. */
+  sortMs: number;
+  cta: { label: string; to: string; isHubSwitch?: boolean };
+  /** Optional urgency meter (0..100) — rendered as a thin bar under the
+   *  row. Migrated from the deleted Decisions tab so the user can still
+   *  read "how stale is this?" at a glance. */
+  meterPct?: number;
+  meterTone?: 'fresh' | 'warm' | 'stale';
+};
+
+const SEV_ICON: Record<Severity, typeof AlertTriangle> = {
+  critical: AlertTriangle,
+  warn:     Clock,
+  info:     Activity,
+};
+const SEV_TONE: Record<Severity, string> = {
+  critical: 'border-destructive/40 bg-destructive/10 text-destructive',
+  warn:     'border-chart-1/40 bg-chart-1/10 text-chart-1',
+  info:     'border-border/60 bg-muted/15 text-muted-foreground',
+};
+
+function AttentionPanel() {
+  const navigate = useNavigate();
+  const drillNav = useDrillNav();
+  const { data: liveData, isLoading: loadingLive } = useLiveSessions();
+  const { data: pendingData } = usePendingDecisions();
+  const { data: attentionData } = useAttention();
+  // Top error-bearing tool — used to make a generic `errors` system item
+  // resolve to a specific tool drill instead of dumping the user on signals.
+  const { data: byToolData } = useByTool('today', 8);
+  const topErrTool = (byToolData?.items ?? [])
+    .filter((t) => t.errors > 0)
+    .sort((a, b) => b.errors - a.errors)[0]?.tool_name ?? null;
+  // Cache regression + today error-rate signals — migrated from the deleted
+  // Signals tab. They can't be expressed as a per-session row (they're
+  // workspace-wide), so they ride alongside the system attention items.
+  const { data: cacheData } = useCacheInsights('7d');
+  const { data: todayData } = useSummary('today');
+
+  const sessions = liveData?.items ?? [];
+  const liveCount = sessions.length;
+  const pending = pendingData?.items ?? [];
+  const sysItems = (attentionData?.items ?? []).filter((a) => a.severity !== 'info');
+
+  const rows = useMemo<AttentionRow[]>(() => {
+    const out: AttentionRow[] = [];
+    const now = Date.now();
+    const sessionById = new Map(sessions.map((s) => [s.session_id, s]));
+
+    // Per-session reasons. One row per attention-worthy session — pick the
+    // worst single reason so a session never appears twice in the panel.
+    for (const s of sessions) {
+      const reason = pickSessionReason(s, pending, now);
+      if (!reason) continue;
+      out.push(reason);
+    }
+
+    // Pending decisions whose session_id isn't currently live (or is null).
+    // These still need a human reply — surface them even when the agent
+    // process exited.
+    for (const d of pending) {
+      if (d.session_id && sessionById.has(d.session_id)) continue;
+      const ageMs = now - parseTs(d.created_at);
+      const { pct, tone } = decisionUrgency(ageMs);
+      out.push({
+        id: `decision:${d.id}`,
+        severity: 'critical',
+        reason: `Pending decision · ${formatDuration(ageMs)}`,
+        detail: d.prompt ? truncate(d.prompt, 80) : undefined,
+        sortMs: parseTs(d.created_at),
+        cta: { label: 'Answer', to: `/decision/${d.id}` },
+        meterPct: pct,
+        meterTone: tone,
+      });
+    }
+
+    // System-level attention items.
+    for (const a of sysItems) {
+      out.push({
+        id: `sys:${a.kind}:${a.message.slice(0, 40)}`,
+        severity: a.severity,
+        reason: titleCase(a.kind),
+        detail: a.message,
+        sortMs: now,  // server items don't carry a timestamp; rank as "just now"
+        cta: resolveSystemCta(a, topErrTool),
+      });
+    }
+
+    // Cache regression — today vs trailing 7d average. Only fires when the
+    // gap is meaningful (≥5pp) and today is below target. Migrated from
+    // the deleted Signals tab.
+    if (cacheData?.summary) {
+      const t = cacheData.summary.today_hit_rate;
+      const avg = cacheData.summary.overall_hit_rate;
+      const target = cacheData.summary.target_hit_rate;
+      if (t > 0 && avg > 0 && t < avg - 0.05 && t < target) {
+        out.push({
+          id: 'sys:cache-regression',
+          severity: 'warn',
+          reason: `Cache hit ${formatPercent(t)} today`,
+          detail: `Down from trailing ${formatPercent(avg)} · target ${formatPercent(target)}. Stable system prompts will recover the rate.`,
+          sortMs: now,
+          cta: { label: 'Open cache', to: '/context?tab=cache', isHubSwitch: true },
+        });
+      }
+    }
+
+    // Today's error rate — fleet-wide, complementary to per-tool counts.
+    // Migrated from the deleted Signals tab.
+    if (todayData) {
+      const calls = todayData.tool_calls;
+      const errs = todayData.errors;
+      if (calls > 50 && errs / calls >= 0.1) {
+        out.push({
+          id: 'sys:error-rate',
+          severity: errs / calls >= 0.2 ? 'critical' : 'warn',
+          reason: `Error rate ${formatPercent(errs / calls)} today`,
+          detail: `${formatCount(errs)} errors across ${formatCount(calls)} tool calls — investigate the offending tools.`,
+          sortMs: now,
+          cta: topErrTool
+            ? { label: `Open ${topErrTool}`, to: `/tool-detail/${encodeURIComponent(topErrTool)}` }
+            : { label: 'Open settings', to: '/settings', isHubSwitch: true },
+        });
+      }
+    }
+
+    out.sort((a, b) => {
+      const sev = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+      return sev !== 0 ? sev : b.sortMs - a.sortMs;
     });
-  }, [cells, max]);
+    return out;
+  }, [sessions, pending, sysItems, topErrTool, cacheData, todayData]);
+
+  const visible = rows.slice(0, 10);
+  const overflow = Math.max(0, rows.length - visible.length);
 
   return (
     <Card className="overflow-hidden border-chart-2/40">
@@ -81,170 +196,194 @@ function SecondStrip() {
               <span className="relative inline-flex h-2 w-2">
                 <span className={cn(
                   'absolute inset-0 rounded-full',
-                  isFetching ? 'animate-ping bg-chart-2' : 'bg-chart-2/60',
+                  liveCount > 0 ? 'animate-ping bg-chart-2' : 'bg-muted-foreground/40',
                 )} />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-chart-2" />
+                <span className={cn(
+                  'relative inline-flex h-2 w-2 rounded-full',
+                  liveCount > 0 ? 'bg-chart-2' : 'bg-muted-foreground/40',
+                )} />
               </span>
-              Last 60 seconds
-              <span className="text-[10px] font-normal text-muted-foreground">
-                · 1s cells · refreshes 1s
-              </span>
+              Wants your attention
             </CardTitle>
             <CardDescription className="text-xs">
-              Tool-call waveform. Each dot is a second; height tracks call density;
-              red halos mark errors.
+              Live sessions or system items needing action — ranked, capped at 10. Quiet when there's nothing to do.
             </CardDescription>
           </div>
-          {summary && !isLoading && (
-            <div className="flex items-baseline gap-4 text-[11px] text-muted-foreground">
-              <span className="num">
-                <span className="text-base font-semibold text-foreground">
-                  {formatCount(summary.tool_calls)}
-                </span>{' '}
-                calls
-              </span>
-              <span className="num">
-                <span className="text-base font-semibold text-foreground">
-                  {formatCount(summary.sessions)}
-                </span>{' '}
-                {summary.sessions === 1 ? 'session' : 'sessions'}
-              </span>
-              <span className={cn(
-                'num',
-                summary.errors > 0 ? 'text-destructive' : 'text-muted-foreground',
-              )}>
-                <span className="text-base font-semibold">
-                  {formatCount(summary.errors)}
-                </span>{' '}
-                err
-              </span>
-              <span className="num">
-                <span className="text-base font-semibold text-foreground">
-                  {summary.peak}
-                </span>{' '}
-                peak
-              </span>
-            </div>
-          )}
+          <div className="num text-[11px] text-muted-foreground">
+            <span className="text-base font-semibold text-foreground">
+              {formatCount(rows.length)}
+            </span>{' '}
+            of {formatCountUnit(liveCount, 'live session')}
+          </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {isLoading ? (
-          <Skeleton className="h-36 w-full" />
+      <CardContent className="space-y-2">
+        {loadingLive ? (
+          <Skeleton className="h-24 w-full" />
+        ) : visible.length === 0 ? (
+          <div className="rounded-md border border-border/60 bg-muted/10 px-4 py-6 text-center">
+            <p className="text-sm font-medium">No sessions need attention right now.</p>
+            <p className="text-xs text-muted-foreground">
+              {liveCount === 0
+                ? 'No live sessions.'
+                : `${formatCountUnit(liveCount, 'session')} running cleanly.`}
+            </p>
+          </div>
         ) : (
-          <TooltipProvider delayDuration={80}>
-            <div className="relative h-36 rounded-md border border-border/60 bg-gradient-to-b from-card to-muted/40 p-2">
-              {/* baseline */}
-              <div className="pointer-events-none absolute inset-x-2 bottom-[12%] h-px bg-border/50" aria-hidden />
-              {/* trace svg connecting dots */}
-              <svg
-                aria-hidden
-                className="pointer-events-none absolute inset-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)]"
-                preserveAspectRatio="none"
-                viewBox="0 0 100 100"
-              >
-                <polyline
-                  fill="none"
-                  stroke="hsl(var(--chart-2))"
-                  strokeOpacity="0.45"
-                  strokeWidth="0.4"
-                  points={trace
-                    .map((t, i) => {
-                      const x = (i / Math.max(trace.length - 1, 1)) * 100;
-                      return `${x.toFixed(2)},${t.y.toFixed(2)}`;
-                    })
-                    .join(' ')}
-                />
-              </svg>
-              {/* dots */}
-              <div className="relative flex h-full items-stretch gap-[1px]">
-                {trace.map((t, i) => (
-                  <Dot key={t.c.ts + i} cell={t.c} y={t.y} intensity={t.intensity} />
-                ))}
-              </div>
-            </div>
-          </TooltipProvider>
+          <ul className="space-y-1.5">
+            {visible.map((r) => (
+              <AttentionRowItem
+                key={r.id}
+                row={r}
+                onClick={() => {
+                  if (r.cta.isHubSwitch) navigate({ to: r.cta.to as never });
+                  else drillNav(r.cta.to, r.cta.label);
+                }}
+              />
+            ))}
+            {overflow > 0 && (
+              <li className="px-1 pt-1 text-[10px] text-muted-foreground">
+                + {formatCount(overflow)} more attention {overflow === 1 ? 'item' : 'items'}
+              </li>
+            )}
+          </ul>
         )}
-        <div className="flex items-center justify-between">
-          <div className="num text-[10px] text-muted-foreground">
-            {cells[0] && <>−60s · {label(cells[0].label)}</>}
-          </div>
-          <div className="num text-[10px] text-foreground">
-            {cells[cells.length - 1] && <>now · {label(cells[cells.length - 1].label)}</>}
-          </div>
-        </div>
-        <ChartLegend items={STRIP_LEGEND} />
       </CardContent>
     </Card>
   );
 }
 
-function Dot({ cell, y, intensity }: { cell: ActivityCell; y: number; intensity: number }) {
-  const tone = cell.errors > 0
-    ? 'bg-destructive ring-destructive/50'
-    : intensity === 0
-      ? 'bg-muted-foreground/30 ring-transparent'
-      : intensity < 0.34
-        ? 'bg-chart-2/55 ring-chart-2/30'
-        : intensity < 0.67
-          ? 'bg-chart-2 ring-chart-2/50'
-          : intensity < 1
-            ? 'bg-chart-1 ring-chart-1/50'
-            : 'bg-chart-5 ring-chart-5/60';
-  const size = cell.errors > 0
-    ? 'h-2 w-2'
-    : intensity === 0
-      ? 'h-1 w-1'
-      : intensity < 0.5
-        ? 'h-1.5 w-1.5'
-        : 'h-2 w-2';
-
+function AttentionRowItem({ row, onClick }: { row: AttentionRow; onClick: () => void }) {
+  const Icon = SEV_ICON[row.severity];
+  const meterBar = row.meterTone === 'fresh' ? 'bg-chart-2'
+    : row.meterTone === 'warm' ? 'bg-chart-1'
+    : row.meterTone === 'stale' ? 'bg-chart-5'
+    : 'bg-muted-foreground/40';
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          className="relative flex flex-1 cursor-default items-start justify-center"
-          style={{ paddingTop: `${y}%` }}
-          aria-label={`${cell.label} · ${cell.tool_calls} calls`}
-        >
-          <span
-            className={cn(
-              'rounded-full ring-2 transition-all',
-              tone,
-              size,
-              cell.is_now && 'ring-4 ring-chart-5/40 shadow-[0_0_8px_hsl(var(--chart-5))]',
-            )}
-            aria-hidden
-          />
-          {cell.is_now && (
-            <span
-              aria-hidden
-              className="absolute h-3 w-3 animate-ping rounded-full bg-chart-5/40"
-              style={{ marginTop: '-2px' }}
-            />
+    <li>
+      <button
+        type="button"
+        data-anchor-id={`attention-${row.id}`}
+        onClick={onClick}
+        className={cn(
+          'group flex w-full min-w-0 items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted/30',
+          SEV_TONE[row.severity],
+        )}
+      >
+        <Icon className="h-4 w-4 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-medium text-foreground">{row.reason}</div>
+          {row.detail && (
+            <div className="truncate text-[11px] text-muted-foreground">{row.detail}</div>
           )}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top">
-        <div className="space-y-0.5 text-[11px]">
-          <div className="font-medium num">{label(cell.label)}</div>
-          <div className="num text-muted-foreground">
-            {formatCountUnit(cell.tool_calls, 'call')} · {formatCountUnit(cell.sessions, 'session')}
-            {cell.errors > 0 && (
-              <span className="text-destructive"> · {formatCountUnit(cell.errors, 'err', 'errs')}</span>
-            )}
-          </div>
+          {row.meterPct != null && (
+            <div className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn('h-full rounded-full transition-[width]', meterBar)}
+                style={{ width: `${row.meterPct}%` }}
+                aria-hidden
+              />
+            </div>
+          )}
         </div>
-      </TooltipContent>
-    </Tooltip>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/40 bg-card/60 px-2 py-1 text-[10px] font-medium text-foreground transition-colors group-hover:border-foreground/40">
+          {row.cta.label}
+          <ArrowUpRight className="h-3 w-3" />
+        </span>
+      </button>
+    </li>
   );
 }
 
-function label(iso: string): string {
-  // 'YYYY-MM-DDTHH:MM:SS' → 'HH:MM:SS'
-  const t = iso.split('T')[1];
-  return t ?? iso;
+// 30-minute ceiling for the urgency meter — same threshold the deleted
+// Decisions tab used. Past 30m a row is fully "stale" on the meter; the
+// numeric age in `detail` continues to grow.
+const URGENCY_CEILING_MS = 30 * 60 * 1000;
+
+function decisionUrgency(ageMs: number): { pct: number; tone: 'fresh' | 'warm' | 'stale' } {
+  const pct = Math.min(100, (ageMs / URGENCY_CEILING_MS) * 100);
+  const tone = ageMs < 2 * 60_000 ? 'fresh' : ageMs < 10 * 60_000 ? 'warm' : 'stale';
+  return { pct, tone };
+}
+
+function pickSessionReason(
+  s: LiveSession,
+  pending: PendingDecision[],
+  now: number,
+): AttentionRow | null {
+  // Worst-first cascade. A session emits at most one row.
+  const decision = pending.find((d) => d.session_id === s.session_id);
+  if (decision) {
+    const ageMs = now - parseTs(decision.created_at);
+    const { pct, tone } = decisionUrgency(ageMs);
+    return {
+      id: `sess:${s.session_id}:decision`,
+      severity: 'critical',
+      reason: `${s.project ?? 'session'} · decision waiting · ${formatDuration(ageMs)}`,
+      detail: decision.prompt ? truncate(decision.prompt, 80) : 'Awaiting your reply',
+      sortMs: parseTs(decision.created_at),
+      cta: { label: 'Answer', to: `/decision/${decision.id}` },
+      meterPct: pct,
+      meterTone: tone,
+    };
+  }
+  if (s.context_fill_pct != null && s.context_fill_pct >= CTX_FILL_THRESHOLD) {
+    return {
+      id: `sess:${s.session_id}:ctx`,
+      severity: 'warn',
+      reason: `${s.project ?? 'session'} · context near full`,
+      detail: `${formatPercent(s.context_fill_pct)} of window · ${formatTokens(s.current_input_tokens ?? 0)} in flight`,
+      sortMs: parseTs(s.last_activity),
+      cta: { label: 'Open session', to: `/session/${s.session_id}` },
+    };
+  }
+  const lastMs = parseTs(s.last_activity);
+  const idleMs = now - lastMs;
+  if (idleMs > STALL_THRESHOLD_MS && s.tools_recent === 0) {
+    // Stall meter — start filling once past the threshold, full at +25 min.
+    const stallExtraMs = idleMs - STALL_THRESHOLD_MS;
+    const { pct, tone } = decisionUrgency(stallExtraMs);
+    return {
+      id: `sess:${s.session_id}:stall`,
+      severity: 'info',
+      reason: `${s.project ?? 'session'} · stalled`,
+      detail: `last tool ${formatRelativeTime(s.last_activity)} · ${formatDuration(idleMs)} idle`,
+      sortMs: lastMs,
+      cta: { label: 'Open session', to: `/session/${s.session_id}` },
+      meterPct: pct,
+      meterTone: tone,
+    };
+  }
+  return null;
+}
+
+function resolveSystemCta(
+  item: AttentionItem,
+  topErrTool: string | null,
+): AttentionRow['cta'] {
+  if (item.kind === 'errors' && topErrTool) {
+    return { label: `Open ${topErrTool}`, to: `/tool-detail/${encodeURIComponent(topErrTool)}` };
+  }
+  if (item.kind === 'stale') {
+    return { label: 'Open settings', to: '/settings', isHubSwitch: true };
+  }
+  // No specific drill — the AttentionPanel itself is already the
+  // canonical surface for these system items, so don't synthesise a CTA
+  // that just points back at the panel the user is currently reading.
+  return { label: 'Open settings', to: '/settings', isHubSwitch: true };
+}
+
+function parseTs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+function truncate(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+function titleCase(s: string): string {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 // ─── Live session pulse cards ──────────────────────────────────────────────
@@ -335,6 +474,7 @@ function PulseTile({ s, onClick }: { s: LiveSession; onClick: () => void }) {
   return (
     <button
       type="button"
+      data-anchor-id={`live-pulse-${s.session_id}`}
       onClick={onClick}
       className={cn(
         'group flex flex-col gap-3 rounded-md border bg-card px-4 py-3 text-left transition-all',

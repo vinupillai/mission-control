@@ -134,6 +134,7 @@ function CataloguedView({
         <Button
           variant="outline"
           size="sm"
+          data-anchor-id="technique-open-anchor-tool"
           onClick={() => drillNav(
             `/tool-detail/${encodeURIComponent(technique.anchor_tool!)}`,
             `Tool · ${technique.anchor_tool}`,
@@ -201,6 +202,7 @@ function LearningView({
                 variant="outline"
                 size="sm"
                 className="num h-7 text-[11px]"
+                data-anchor-id={`technique-session-${sid}`}
                 onClick={() => drillNav(`/session/${sid}`, `Session · ${sid.slice(0, 6)}`)}
               >
                 {sid.slice(0, 8)}

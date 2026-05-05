@@ -393,6 +393,7 @@ function ByProjectCard({ items }: { items: CacheInsights['by_project'] }) {
       `/project/${encodeURIComponent(p.project)}`,
       `Project · ${p.project}`,
     ),
+    anchorId: `rank-project-${p.project}`,
   }));
   // Worst eligible project for the takeaway — meaningful only when a real gap
   // exists between best and worst at non-trivial volume.
@@ -515,6 +516,7 @@ function Recommendations({
                   {r.cta && (
                     <button
                       type="button"
+                      data-anchor-id={`cache-rec-${i}`}
                       onClick={() => r.cta && drillNav(r.cta.to, r.cta.drillLabel)}
                       className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-chart-1 hover:underline focus:outline-none focus:underline"
                     >

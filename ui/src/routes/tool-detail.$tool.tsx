@@ -1,8 +1,11 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { RouteStub } from '@/components/shell/RouteStub';
+import { createFileRoute, useParams } from '@tanstack/react-router';
+import { ToolDetailPage } from '@/components/widgets/ToolDetailPage';
+
+function Component() {
+  const { tool } = useParams({ from: '/tool-detail/$tool' });
+  return <ToolDetailPage toolName={tool} />;
+}
 
 export const Route = createFileRoute('/tool-detail/$tool')({
-  component: () => (
-    <RouteStub path="/tool-detail/$tool" label="Tool detail" blurb="p50 / p95 / p99 distributions + retry semantics" />
-  ),
+  component: Component,
 });

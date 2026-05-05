@@ -222,6 +222,7 @@ function TechniqueCard({ it }: { it: CatalogueItem }) {
     <Card
       role="link"
       tabIndex={0}
+      data-anchor-id={`technique-${it.slug}`}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') open(); }}
       className="group cursor-pointer transition-colors hover:border-chart-1/40 focus-visible:border-chart-1/40 focus-visible:outline-none"

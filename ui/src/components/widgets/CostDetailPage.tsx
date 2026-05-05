@@ -56,6 +56,7 @@ export function CostDetailPage() {
     share: p.share,
     badge: `${formatTokens(p.tokens)}`,
     onClick: () => drillNav(`/project/${p.project}`, `Project · ${p.project}`),
+    anchorId: `rank-project-${p.project}`,
   }));
 
   const sessionItems: RankItem[] = (topSessions.data?.items ?? []).map((s) => ({
@@ -64,6 +65,7 @@ export function CostDetailPage() {
     share: total > 0 ? s.cost_usd / total : 0,
     badge: `${formatTokens(s.total_tokens)}`,
     onClick: () => drillNav(`/session/${s.session_id}`, `Session · ${s.session_id.slice(0, 6)}`),
+    anchorId: `rank-session-${s.session_id}`,
   }));
 
   const isLoading = usage.isLoading || projects.isLoading;

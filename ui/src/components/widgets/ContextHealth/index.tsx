@@ -6,7 +6,7 @@ import { LeakHero } from './LeakHero';
 import { CompositionStream } from './CompositionStream';
 import { AmortizationCard } from './AmortizationCard';
 import { ProjectGradesCard } from './ProjectGradesCard';
-import { SessionBubblePlot } from './SessionBubblePlot';
+import { SessionLeakTape } from './SessionLeakTape';
 import { ResetEventTimeline } from './ResetEventTimeline';
 import { Recommendations } from './Recommendations';
 import { LoadingState } from '../charter/loading-states';
@@ -35,7 +35,7 @@ export function ContextHealthTab() {
             <AmortizationCard data={data} />
             <ProjectGradesCard data={data} />
           </div>
-          <SessionBubblePlot data={data} />
+          <SessionLeakTape data={data} />
           <ResetEventTimeline data={data} />
           <Recommendations data={data} />
         </>

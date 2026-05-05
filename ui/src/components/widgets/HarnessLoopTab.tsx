@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Repeat } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,7 +9,6 @@ import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
-import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
@@ -58,10 +57,6 @@ export function HarnessLoopTab() {
     if (drill.kind === 'long-loop') setLongLoopDrillOpen(true);
   });
 
-  const primitives = useMemo(
-    () => (charter?.primitives ?? []).filter((p) => p.component === 'agent-loop'),
-    [charter],
-  );
   const allPrimitives = charter?.primitives ?? [];
   const sessions = sessionsData?.items ?? [];
 
@@ -221,11 +216,6 @@ export function HarnessLoopTab() {
                 { kind: 'mid',  label: 'normal session' },
               ]}
             />
-            {!loadingSessions ? (
-              <Takeaway>
-                {prematureWrapTakeaway(loopStats.prematureRate, loopStats.sampledSessions)}
-              </Takeaway>
-            ) : null}
           </CardContent>
         </Card>
 
@@ -260,7 +250,7 @@ export function HarnessLoopTab() {
       </div>
 
       {/* Loop stats — operational body */}
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-3">
         <StatBox
           kicker="Median iterations"
           value={formatCount(loopStats.medianIters)}
@@ -278,41 +268,7 @@ export function HarnessLoopTab() {
           tone={loopStats.prematureRate > PREMATURE_WRAP_THRESHOLD ? 'destructive' : 'positive'}
           sub="sessions with no tool calls"
         />
-        <StatBox
-          kicker="Loop primitives"
-          value={formatCount(primitives.length)}
-          tone="muted"
-          sub="mapped to Component 1"
-        />
       </div>
-
-      {/* Primitives ranked */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Loop primitives</CardTitle>
-          <CardDescription className="text-xs">
-            Doctrine-mapped primitives that regulate the agent loop · ranked by leverage
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingCharter ? (
-            <LoadingState label="Loading loop primitives…" height="h-32" />
-          ) : primitives.length === 0 ? (
-            <p className="text-[11px] italic text-muted-foreground">
-              No primitives mapped to <code>component: agent-loop</code> in <code>harness-doctrine-map.yml</code> yet.
-              Extend the YAML to surface investments here.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {[...primitives]
-                .sort((a, b) => b.leverage - a.leverage)
-                .map((p) => (
-                  <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
-                ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
 
       {action && applyTarget ? (
         <ActionConfirmSheet
@@ -567,8 +523,28 @@ function IterationTrendChart({ points }: { points: DailyPoint[] }) {
   const linePath = (pick: (p: DailyPoint) => number) =>
     points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(pick(p))}`).join(' ');
 
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hoverX, setHoverX] = useState<number | null>(null);
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Iteration p50/p95 trend">
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full"
+      role="img"
+      aria-label="Iteration p50/p95 trend"
+      style={{ cursor: 'crosshair' }}
+      onMouseMove={(e) => {
+        const svg = svgRef.current;
+        if (!svg) return;
+        const rect = svg.getBoundingClientRect();
+        const xPx = e.clientX - rect.left;
+        const xVbInner = (xPx / rect.width) * W - PAD.left;
+        if (xVbInner < 0 || xVbInner > plotW) { setHoverX(null); return; }
+        setHoverX(xVbInner);
+      }}
+      onMouseLeave={() => setHoverX(null)}
+    >
       <g transform={`translate(${PAD.left}, ${PAD.top})`}>
         {ticks.map((t, i) => {
           const y = yAt(t);
@@ -614,6 +590,19 @@ function IterationTrendChart({ points }: { points: DailyPoint[] }) {
           </Tooltip>
         ))}
 
+        {/* Hover crosshair — uniform with FillChart, cockpit, degradation
+            curve, and cumulative cost trajectory. The per-point dots above
+            still drive the precise per-day tooltip. */}
+        {hoverX != null && (
+          <line
+            x1={hoverX} x2={hoverX} y1={0} y2={plotH}
+            className="stroke-foreground/45"
+            strokeWidth={1}
+            strokeDasharray="2 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
+
         <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
 
         {/* X axis: first / last labels only — keeps it readable. */}
@@ -630,17 +619,6 @@ function IterationTrendChart({ points }: { points: DailyPoint[] }) {
       </g>
     </svg>
   );
-}
-
-// ─── Takeaway lines ────────────────────────────────────────────────────────
-
-function prematureWrapTakeaway(rate: number, n: number): string {
-  if (n === 0) return 'No 30d sessions to score yet — premature-wrap detection waits on data.';
-  const pct = formatPercentRaw(rate * 100);
-  if (rate > PREMATURE_WRAP_THRESHOLD) {
-    return `${pct} of sessions ended with 0 tool calls — above the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold suggests a context-anxiety hook is wrapping the loop early.`;
-  }
-  return `${pct} of sessions ended with 0 tool calls — premature-wrap rate is healthy below the ${formatPercentRaw(PREMATURE_WRAP_THRESHOLD * 100)} threshold.`;
 }
 
 /** Trim a CTA label so it fits the 6-line button without wrapping. */

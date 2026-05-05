@@ -192,6 +192,7 @@ export function CellSheet({
 
             <button
               type="button"
+              data-anchor-id={`charter-cell-${component}-${axisVal}`}
               onClick={() =>
                 drillNav(
                   `/harness/charter/${component}/${axisVal}`,

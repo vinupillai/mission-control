@@ -198,6 +198,7 @@ export function ComposePage() {
                     variant="ghost"
                     size="sm"
                     className="h-7 text-[11px]"
+                    data-anchor-id={`compose-session-${t.session_id}`}
                     onClick={() => drillNav(`/session/${t.session_id}`, `Session · ${t.session_id!.slice(0, 6)}`)}
                   >
                     open <ArrowUpRight className="ml-1 h-3 w-3" />

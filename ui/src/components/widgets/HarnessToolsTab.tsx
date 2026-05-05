@@ -10,7 +10,7 @@ import { primitiveToActionRequest } from '@/components/widgets/charter/primitive
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/charter/findPrimitive';
-import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
+import { DrillSheet } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
 import { pushReturnContext } from '@/lib/return-context';
@@ -30,7 +30,6 @@ export function HarnessToolsTab() {
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: byTool, isLoading: loadingTools } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
-  const [selectedTool, setSelectedTool] = useState<ToolRow | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('calls');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
@@ -159,12 +158,11 @@ export function HarnessToolsTab() {
   const [deadToolsOpen, setDeadToolsOpen] = useState(false);
   const deadTools = useMemo(() => tools.filter((t) => t.calls === 0), [tools]);
 
-  // Re-open the drill the user came from when ?restore=<key> is present.
+  // Re-open the dead-tools sheet when ?restore=<key> is present. Per-tool
+  // drills now go straight to /tool-detail/$tool, so there's no sheet to
+  // restore in the 'tool' kind branch.
   useRestoreDrill((drill) => {
-    if (drill.kind === 'tool') {
-      const t = tools.find((x) => x.tool_name === drill.id);
-      if (t) setSelectedTool(t);
-    } else if (drill.kind === 'dead-tools') {
+    if (drill.kind === 'dead-tools') {
       setDeadToolsOpen(true);
     }
   });
@@ -226,10 +224,7 @@ export function HarnessToolsTab() {
               sortKey={sortKey}
               sortDir={sortDir}
               onSort={onSort}
-              onRowClick={(toolName) => {
-                const row = tools.find((t) => t.tool_name === toolName);
-                if (row) setSelectedTool(row);
-              }}
+              onRowClick={(toolName) => drillToToolDetail(toolName, 'Tools')}
             />
           )}
           <Takeaway>{takeawayLine}</Takeaway>
@@ -291,18 +286,6 @@ export function HarnessToolsTab() {
         />
       ) : null}
 
-      <ToolDrill
-        tool={selectedTool}
-        tools={tools}
-        primitives={primitives}
-        allPrimitives={allPrimitives}
-        onClose={() => setSelectedTool(null)}
-        onApply={(p) => {
-          setSelectedTool(null);
-          setApplyTarget(p);
-        }}
-      />
-
       <DeadToolsDrill
         open={deadToolsOpen}
         onClose={() => setDeadToolsOpen(false)}
@@ -313,189 +296,6 @@ export function HarnessToolsTab() {
 }
 
 // ─── Tool drill sheet ──────────────────────────────────────────────────────
-
-function ToolDrill({
-  tool, tools, primitives, allPrimitives, onClose, onApply,
-}: {
-  tool: ToolRow | null;
-  tools: ToolRow[];
-  primitives: CharterPrimitive[];
-  allPrimitives: CharterPrimitive[];
-  onClose: () => void;
-  onApply: (p: CharterPrimitive) => void;
-}) {
-  const sections = useMemo<DrillSection[]>(() => {
-    if (!tool) return [];
-    const errorRate = tool.calls > 0 ? tool.errors / tool.calls : 0;
-
-    // Fleet averages for the comparison section. avg_ms can be null on tools
-    // without latency samples — treat as zero to keep the bar honest.
-    const fleetCalls   = tools.reduce((s, t) => s + t.calls, 0);
-    const fleetErrors  = tools.reduce((s, t) => s + t.errors, 0);
-    const fleetAvgMs   = tools.length > 0
-      ? tools.reduce((s, t) => s + (t.avg_ms ?? 0), 0) / tools.length
-      : 0;
-    const fleetErrRate = fleetCalls > 0 ? fleetErrors / fleetCalls : 0;
-    const avgCallsPerTool = tools.length > 0 ? fleetCalls / tools.length : 0;
-
-    // Primitives whose patterns reference this tool, plus any tools-component
-    // primitives — first match per group, capped at 3 to keep the sheet light.
-    const lcTool = tool.tool_name.toLowerCase();
-    const related: CharterPrimitive[] = [];
-    const seen = new Set<string>();
-    for (const p of allPrimitives) {
-      const matches = (p.patterns ?? []).some((pid) => pid.toLowerCase().includes(lcTool));
-      if (matches && !seen.has(p.id)) {
-        related.push(p);
-        seen.add(p.id);
-      }
-    }
-    for (const p of primitives) {
-      if (related.length >= 3) break;
-      if (!seen.has(p.id)) {
-        related.push(p);
-        seen.add(p.id);
-      }
-    }
-
-    return [
-      {
-        title: '30-day stats',
-        body: (
-          <div className="grid grid-cols-2 gap-3">
-            <StatBox kicker="Calls" value={formatCount(tool.calls)} tone="primary" />
-            <StatBox
-              kicker="Errors"
-              value={formatCount(tool.errors)}
-              tone={errorRate > 0.05 ? 'destructive' : errorRate > 0.01 ? 'warn' : 'positive'}
-              sub={formatPercentRaw(errorRate * 100)}
-            />
-            <StatBox kicker="Avg ms"  value={formatDuration(tool.avg_ms)} sub="per call" />
-            <StatBox kicker="Share"   value={formatPercentRaw(tool.share * 100)} sub="of fleet calls" tone="muted" />
-          </div>
-        ),
-      },
-      {
-        title: 'This tool vs fleet average',
-        body: (
-          <div className="space-y-2">
-            <ComparisonBar
-              label="Calls"
-              tool={tool.calls}
-              fleet={avgCallsPerTool}
-              format={(v) => formatCount(Math.round(v))}
-            />
-            <ComparisonBar
-              label="Error rate"
-              tool={errorRate * 100}
-              fleet={fleetErrRate * 100}
-              format={(v) => formatPercentRaw(v)}
-            />
-            <ComparisonBar
-              label="Avg ms"
-              tool={tool.avg_ms ?? 0}
-              fleet={fleetAvgMs}
-              format={(v) => `${v.toFixed(0)} ms`}
-            />
-          </div>
-        ),
-      },
-      {
-        title: 'Related charter primitives',
-        body: related.length === 0 ? (
-          <p className="text-[11px] italic text-muted-foreground">
-            No charter primitives map directly to this tool yet.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {related.map((p) => (
-              <li
-                key={p.id}
-                className="flex items-start justify-between gap-3 rounded-md border bg-muted/10 p-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    {p.component} × {p.control_type} · {p.action.kind}
-                  </div>
-                  <div className="truncate text-xs font-medium">{p.title}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onApply(p)}
-                  className="shrink-0 rounded-md border border-chart-1/30 bg-chart-1/10 px-2 py-1 text-[10px] font-medium text-chart-1 hover:bg-chart-1/20"
-                >
-                  Install →
-                </button>
-              </li>
-            ))}
-          </ul>
-        ),
-      },
-    ];
-  }, [tool, tools, primitives, allPrimitives, onApply]);
-
-  // Highest-leverage tools primitive — used as the sheet's primary CTA when
-  // the user wants a "just do something" install button.
-  const topPrimitive = useMemo(() => {
-    if (primitives.length === 0) return null;
-    return [...primitives].sort((a, b) => b.leverage - a.leverage)[0];
-  }, [primitives]);
-
-  if (!tool) return null;
-
-  return (
-    <DrillSheet
-      open={true}
-      onOpenChange={(o) => { if (!o) onClose(); }}
-      kicker="Tool detail · 30d"
-      title={tool.tool_name}
-      description={`${formatCount(tool.calls)} calls · ${formatCount(tool.errors)} errors · ${formatDuration(tool.avg_ms)} avg`}
-      sections={sections}
-      primaryCta={topPrimitive ? {
-        label: `Apply ${truncateLabel(topPrimitive.title)}`,
-        onClick: () => onApply(topPrimitive),
-      } : undefined}
-      drillTo={{
-        label: 'Open tool detail',
-        to: `/tool-detail/${encodeURIComponent(tool.tool_name)}`,
-      }}
-      returnLabel={`Tool · ${tool.tool_name}`}
-      returnTo={'/harness?tab=tools'}
-      returnDrill={{ kind: 'tool', id: tool.tool_name }}
-    />
-  );
-}
-
-function ComparisonBar({
-  label, tool, fleet, format,
-}: {
-  label: string;
-  tool: number;
-  fleet: number;
-  format: (v: number) => string;
-}) {
-  const max = Math.max(tool, fleet, 1);
-  const toolPct  = (tool / max) * 100;
-  const fleetPct = (fleet / max) * 100;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground">
-        <span>{label}</span>
-        <span className="num normal-case tracking-normal text-foreground/80">
-          {format(tool)} <span className="text-muted-foreground">vs fleet {format(fleet)}</span>
-        </span>
-      </div>
-      <div className="space-y-1">
-        <div className="h-2 w-full overflow-hidden rounded bg-muted/30">
-          <div className="h-2 rounded bg-chart-1" style={{ width: `${toolPct}%` }} aria-label={`${label} tool`} />
-        </div>
-        <div className="h-2 w-full overflow-hidden rounded bg-muted/30">
-          <div className="h-2 rounded bg-muted-foreground/40" style={{ width: `${fleetPct}%` }} aria-label={`${label} fleet`} />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // ─── Dead tools drill (in place, no navigation) ───────────────────────────
 

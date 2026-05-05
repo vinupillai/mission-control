@@ -73,6 +73,7 @@ export function LibraryNotesTab() {
             </p>
             <button
               type="button"
+              data-anchor-id="notes-open-archive"
               onClick={() => drillNav('/notes-archive', 'Notes archive')}
               className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground transition-colors hover:text-chart-1"
             >
@@ -102,6 +103,7 @@ export function LibraryNotesTab() {
             Latest dispatch:{' '}
             <button
               type="button"
+              data-anchor-id={`notes-latest-${newest.id}`}
               onClick={() => drillNav(`/notes/${newest.id}`, `Note · ${newest.title}`)}
               className="font-semibold not-italic text-foreground underline-offset-2 hover:underline"
             >
@@ -174,6 +176,7 @@ function NoteEntry({
         {note.related_session_id && (
           <button
             type="button"
+            data-anchor-id={`note-session-${note.related_session_id}`}
             onClick={() =>
               drillNav(
                 `/session/${note.related_session_id}`,
@@ -188,6 +191,7 @@ function NoteEntry({
         )}
         <button
           type="button"
+          data-anchor-id={`note-${note.id}`}
           onClick={() => drillNav(`/notes/${note.id}`, `Note · ${note.title}`)}
           className={cn(
             'inline-flex items-center gap-1 font-medium text-foreground hover:text-chart-1',

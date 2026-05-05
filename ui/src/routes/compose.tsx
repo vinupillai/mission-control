@@ -1,8 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { RouteStub } from '@/components/shell/RouteStub';
+import { ComposePage } from '@/components/widgets/ComposePage';
 
 export const Route = createFileRoute('/compose')({
-  component: () => (
-    <RouteStub path="/compose" label="Compose" blurb="Task queue composer" />
-  ),
+  component: ComposePage,
 });

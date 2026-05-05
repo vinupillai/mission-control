@@ -160,6 +160,7 @@ export function LeakHero({ data }: { data: ContextHealth }) {
                   <li key={sess.session_id}>
                     <button
                       type="button"
+                      data-anchor-id={`leak-hero-session-${sess.session_id}`}
                       onClick={() => drillNav(
                         `/session/${sess.session_id}`,
                         `Session · ${sess.project ?? sess.session_id.slice(0, 6)}`,

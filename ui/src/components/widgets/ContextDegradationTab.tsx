@@ -1,11 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowRight, TrendingDown, TrendingUp, AlertTriangle, Sparkles } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useContextDegradation } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ChartLegend, type LegendItem } from '@/components/charts/ChartLegend';
 import { StatBox } from './StatBox';
 import { Takeaway } from './charter/Takeaway';
 import { LoadingState } from './charter/loading-states';
@@ -45,10 +43,7 @@ export function ContextDegradationTab() {
         <>
           <Hero data={data} />
           <CurveCard data={data} />
-          <div className="grid gap-6 lg:grid-cols-2">
-            <BinTable data={data} />
-            <Recommendations data={data} />
-          </div>
+          <Recommendations data={data} />
         </>
       )}
     </div>
@@ -173,28 +168,33 @@ const PAD_R = 56;
 const PAD_T = 24;
 const PAD_B = 36;
 
-type Hover = { idx: number; x: number; topY: number };
-
-const LEGEND: LegendItem[] = [
-  { kind: 'peak',   label: 'error rate (left axis)' },
-  { kind: 'high',   label: 'avg tool latency (right axis)' },
-  { kind: 'mid',    label: 'retry rate (left axis)' },
-  { kind: 'errors', label: 'sample-light bin (<20)' },
-];
+type SeriesKey = 'error' | 'retry' | 'latency';
+const SERIES_META: Record<SeriesKey, { label: string; color: string; axis: 'left' | 'right' }> = {
+  error:   { label: 'error rate',  color: 'hsl(var(--chart-5))', axis: 'left'  },
+  retry:   { label: 'retry rate',  color: 'hsl(var(--chart-2))', axis: 'left'  },
+  latency: { label: 'avg latency', color: 'hsl(var(--chart-1))', axis: 'right' },
+};
+// Confidence threshold — bins below this sample count render with reduced
+// dot opacity so low-evidence points read as quiet. (Sample count is still
+// disclosed in the chip / hover; we just don't dedicate a strip to it.)
+const SAMPLE_THRESHOLD = 20;
 
 function CurveCard({ data }: { data: ContextDegradation }) {
-  const [hover, setHover] = useState<Hover | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [visible, setVisible] = useState<Set<SeriesKey>>(
+    new Set(['error', 'retry', 'latency']),
+  );
 
   const built = useMemo(() => {
     const innerW = W - PAD_L - PAD_R;
     const innerH = H - PAD_T - PAD_B;
     const stepX  = data.bins.length > 1 ? innerW / (data.bins.length - 1) : 0;
     const xAt    = (i: number) => PAD_L + i * stepX;
-
-    // Left axis: error & retry rate, 0..max(error_rate, 0.10).
-    const maxErr = Math.max(0.1, ...data.bins.map((b) => b.error_rate), ...data.bins.map((b) => b.retry_rate));
+    // Left axis: error & retry rate, 0..max(error_rate, retry_rate, baseline, 0.10).
+    const baselineErr = data.summary.early_fill_error_rate ?? 0;
+    const maxErr = Math.max(0.1, baselineErr * 1.2, ...data.bins.map((b) => b.error_rate), ...data.bins.map((b) => b.retry_rate));
     const yErr   = (v: number) => PAD_T + (1 - v / maxErr) * innerH;
-
     // Right axis: latency in ms, 0..max(avg_duration_ms, 1).
     const maxLat = Math.max(1, ...data.bins.map((b) => b.avg_duration_ms));
     const yLat   = (v: number) => PAD_T + (1 - v / maxLat) * innerH;
@@ -203,151 +203,452 @@ function CurveCard({ data }: { data: ContextDegradation }) {
     const retPath = pathFor(data.bins.map((b, i) => ({ x: xAt(i), y: yErr(b.retry_rate) })));
     const latPath = pathFor(data.bins.map((b, i) => ({ x: xAt(i), y: yLat(b.avg_duration_ms) })));
 
-    return { xAt, yErr, yLat, maxErr, maxLat, errPath, retPath, latPath, innerH };
+    // Degradation zone — closed polygon between the error_rate curve and the
+    // baseline, restricted to bins where the curve is at or above baseline.
+    // Bins below baseline (recovery / outliers) fall back to a flat segment
+    // along the baseline so the polygon stays closed without claiming
+    // degradation that isn't there.
+    const degradePath = (() => {
+      if (data.bins.length === 0 || baselineErr <= 0) return null;
+      const top: string[] = [];
+      const bot: string[] = [];
+      data.bins.forEach((b, i) => {
+        const x = xAt(i);
+        const yC = yErr(Math.max(b.error_rate, baselineErr));  // never below baseline
+        const yB = yErr(baselineErr);
+        top.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${yC.toFixed(1)}`);
+        bot.unshift(`L${x.toFixed(1)},${yB.toFixed(1)}`);
+      });
+      return `${top.join(' ')} ${bot.join(' ')} Z`;
+    })();
+
+    return { xAt, yErr, yLat, baselineErr, maxErr, maxLat, errPath, retPath, latPath, degradePath, innerH };
   }, [data]);
 
   const baseline = PAD_T + built.innerH;
   const yTicksErr = [0, 0.25, 0.5, 0.75, 1].map((f) => f * built.maxErr);
   const yTicksLat = [0, 0.25, 0.5, 0.75, 1].map((f) => f * built.maxLat);
 
+  // Bin under cursor (or null when not hovering). Drives chip live values
+  // and per-series intersection dots.
+  const hoveredBin = hoverIdx != null ? data.bins[hoverIdx] : null;
+  const peakErrorIdx = useMemo(() => {
+    let best = -1; let v = -1;
+    for (let i = 0; i < data.bins.length; i++) {
+      if (data.bins[i].samples >= SAMPLE_THRESHOLD && data.bins[i].error_rate > v) {
+        v = data.bins[i].error_rate; best = i;
+      }
+    }
+    return best;
+  }, [data.bins]);
+
+  function svgIdxFromEvent(e: React.MouseEvent<SVGSVGElement>): number | null {
+    const svg = svgRef.current;
+    if (!svg || data.bins.length === 0) return null;
+    const rect = svg.getBoundingClientRect();
+    const ratio = W / rect.width;
+    const vbX = (e.clientX - rect.left) * ratio;
+    if (vbX < PAD_L || vbX > W - PAD_R) return null;
+    const innerW = W - PAD_L - PAD_R;
+    const stepX = data.bins.length > 1 ? innerW / (data.bins.length - 1) : 0;
+    if (stepX === 0) return 0;
+    const raw = (vbX - PAD_L) / stepX;
+    return Math.max(0, Math.min(data.bins.length - 1, Math.round(raw)));
+  }
+
   return (
     <Card>
       <CardHeader className="pb-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <div>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="min-w-0">
             <CardTitle className="text-sm">Error rate · latency · retry rate vs. context fill</CardTitle>
             <CardDescription className="text-xs">
-              Each point is one fill bin (10% wide); hover any column for the full bin breakdown
+              Each point is one fill bin (10% wide) · hover any column to read all four series at that bin · click a chip to hide its series
             </CardDescription>
           </div>
           {data.summary.total_samples === 0 && (
             <span className="text-xs text-muted-foreground">No assistant turns with tool_use in range.</span>
           )}
         </div>
+        {/* Series chips with live values — same visual rhythm as the FillChart
+            on /replay. Each chip toggles its series' visibility on click; the
+            sub-line shows the value at the hover position so the user reads
+            the chart by eye + by number simultaneously.
+
+            The "vs baseline" pill is a non-toggle that surfaces the gap
+            between the hovered bin's error rate and the user's personal
+            low-fill baseline — the screen-specific signal that answers "is
+            this real degradation or just my agent being noisy?". */}
+        <div className="mt-2 flex flex-wrap gap-x-2 gap-y-2">
+          <SeriesChip
+            seriesKey="error" visible={visible}
+            onToggle={() => toggle(setVisible, 'error')}
+            value={hoveredBin ? formatPercent(hoveredBin.error_rate) : '—'}
+          />
+          <SeriesChip
+            seriesKey="retry" visible={visible}
+            onToggle={() => toggle(setVisible, 'retry')}
+            value={hoveredBin ? formatPercent(hoveredBin.retry_rate) : '—'}
+          />
+          <SeriesChip
+            seriesKey="latency" visible={visible}
+            onToggle={() => toggle(setVisible, 'latency')}
+            value={hoveredBin ? formatDuration(hoveredBin.avg_duration_ms) : '—'}
+          />
+          {/* Baseline-delta pill — read-only. Shows the personal-baseline
+              error rate (early-fill) and, when hovering, the gap between
+              the hovered bin and that baseline in absolute percentage points. */}
+          {data.summary.early_fill_error_rate != null && (
+            <BaselineChip
+              baseline={data.summary.early_fill_error_rate}
+              hoveredBin={hoveredBin}
+            />
+          )}
+          <div className="num ml-auto text-[10px] text-muted-foreground">
+            {hoveredBin
+              ? <>fill <span className="text-foreground">{hoveredBin.fill_lo}–{hoveredBin.fill_hi}%</span> · {formatCount(hoveredBin.samples)} samples</>
+              : <>hover for live values</>}
+          </div>
+        </div>
       </CardHeader>
       <CardContent>
-        <div className="relative">
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            preserveAspectRatio="none"
-            className="h-72 w-full overflow-visible"
-            role="img"
-            aria-label="Long-context degradation curve"
+        <div className="relative h-72">
+          {/* Left-axis labels (HTML overlay — SVG with preserveAspectRatio='none'
+              warps text). Range: 0 → maxErr in 0/25/50/75/100% steps. */}
+          <div
+            className="pointer-events-none absolute z-10 select-none"
+            style={{
+              top: `${(PAD_T / H) * 100}%`,
+              bottom: `${(PAD_B / H) * 100}%`,
+              left: 0,
+              width: `${(PAD_L / W) * 100}%`,
+            }}
           >
-            {/* Left axis — error rate */}
-            <line x1={PAD_L} x2={PAD_L} y1={PAD_T} y2={baseline} stroke="hsl(var(--border))" />
             {yTicksErr.map((v, i) => (
-              <g key={`l${i}`}>
-                <line
-                  x1={PAD_L} x2={W - PAD_R}
-                  y1={built.yErr(v)} y2={built.yErr(v)}
-                  stroke="hsl(var(--border))" strokeWidth={1} strokeDasharray="2 4" opacity={0.3}
-                />
-                <text x={PAD_L - 6} y={built.yErr(v) + 3} textAnchor="end" className="fill-muted-foreground num text-[9px]">
-                  {(v * 100).toFixed(0)}%
-                </text>
-              </g>
+              <div
+                key={i}
+                className="num absolute -translate-y-1/2 whitespace-nowrap pr-1.5 text-right text-[10px] text-muted-foreground"
+                style={{ top: `${(1 - v / built.maxErr) * 100}%`, right: 0 }}
+              >
+                {(v * 100).toFixed(0)}%
+              </div>
             ))}
+          </div>
 
-            {/* Right axis — latency */}
-            <line x1={W - PAD_R} x2={W - PAD_R} y1={PAD_T} y2={baseline} stroke="hsl(var(--border))" />
+          {/* Right-axis labels — same overlay treatment, latency in ms. */}
+          <div
+            className="pointer-events-none absolute z-10 select-none"
+            style={{
+              top: `${(PAD_T / H) * 100}%`,
+              bottom: `${(PAD_B / H) * 100}%`,
+              right: 0,
+              width: `${(PAD_R / W) * 100}%`,
+            }}
+          >
             {yTicksLat.map((v, i) => (
-              <text
-                key={`r${i}`}
-                x={W - PAD_R + 6} y={built.yLat(v) + 3}
-                className="fill-muted-foreground num text-[9px]"
+              <div
+                key={i}
+                className="num absolute -translate-y-1/2 whitespace-nowrap pl-1.5 text-left text-[10px] text-muted-foreground"
+                style={{ top: `${(1 - v / built.maxLat) * 100}%`, left: 0 }}
               >
                 {formatDuration(v)}
-              </text>
+              </div>
             ))}
+          </div>
 
-            {/* X-axis labels */}
-            <line x1={PAD_L} x2={W - PAD_R} y1={baseline} y2={baseline} stroke="hsl(var(--border))" />
+          {/* X-axis bin labels — every bin's fill range. HTML so it doesn't
+              warp with preserveAspectRatio. */}
+          <div
+            className="pointer-events-none absolute z-10 flex select-none justify-between"
+            style={{
+              top: `${((PAD_T + built.innerH + 4) / H) * 100}%`,
+              left: `${(PAD_L / W) * 100}%`,
+              right: `${(PAD_R / W) * 100}%`,
+            }}
+          >
             {data.bins.map((b, i) => (
-              <text
-                key={`x${i}`}
-                x={built.xAt(i)} y={baseline + 14}
-                textAnchor="middle"
-                className="fill-muted-foreground num text-[9px]"
+              <span
+                key={i}
+                className={cn(
+                  'num text-[9px] text-muted-foreground',
+                  hoverIdx === i && 'font-medium text-foreground',
+                )}
               >
                 {b.fill_lo}-{b.fill_hi}
-              </text>
+              </span>
             ))}
-            <text x={(PAD_L + W - PAD_R) / 2} y={H - 4} textAnchor="middle" className="fill-muted-foreground text-[10px]">
-              context fill (% of model max)
-            </text>
+          </div>
 
-            {/* Curves */}
-            <path d={built.latPath} stroke="hsl(var(--chart-1))" strokeWidth={1.6} fill="none" strokeLinecap="round" opacity={0.85} />
-            <path d={built.retPath} stroke="hsl(var(--chart-2))" strokeWidth={1.4} fill="none" strokeLinecap="round" strokeDasharray="4 3" opacity={0.85} />
-            <path d={built.errPath} stroke="hsl(var(--chart-5))" strokeWidth={2} fill="none" strokeLinecap="round" />
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            className="h-full w-full overflow-visible"
+            style={{ cursor: 'crosshair' }}
+            role="img"
+            aria-label="Long-context degradation curve"
+            onMouseMove={(e) => {
+              const idx = svgIdxFromEvent(e);
+              if (idx !== hoverIdx) setHoverIdx(idx);
+            }}
+            onMouseLeave={() => setHoverIdx(null)}
+          >
+            {/* Left axis spine */}
+            <line x1={PAD_L} x2={PAD_L} y1={PAD_T} y2={baseline} stroke="hsl(var(--border))" vectorEffect="non-scaling-stroke" />
+            {/* Y gridlines */}
+            {yTicksErr.map((v, i) => (
+              <line key={`gl${i}`}
+                x1={PAD_L} x2={W - PAD_R}
+                y1={built.yErr(v)} y2={built.yErr(v)}
+                stroke="hsl(var(--border))" strokeWidth={1} strokeDasharray="2 4" opacity={0.3}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {/* Right axis spine */}
+            <line x1={W - PAD_R} x2={W - PAD_R} y1={PAD_T} y2={baseline} stroke="hsl(var(--border))" vectorEffect="non-scaling-stroke" />
 
-            {/* Markers */}
+            {/* Personal baseline — the user's early-fill error rate. Every
+                point on the curve above this line IS the degradation. Below =
+                better than baseline. The shaded zone immediately after this
+                emphasises the gap. */}
+            {visible.has('error') && built.baselineErr > 0 && (
+              <g>
+                {/* Shaded degradation zone — fill between curve and baseline,
+                    only where curve > baseline. Sits behind the curve so the
+                    line stays prominent. */}
+                {built.degradePath && (
+                  <path
+                    d={built.degradePath}
+                    fill={SERIES_META.error.color}
+                    fillOpacity={0.08}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+                {/* Baseline line itself — chart-3 (distinct from chart-2
+                    used by retry rate, and chart-5 used by error). Reads
+                    as "reference state, neutral hue". Dotted to distinguish
+                    from the curves. */}
+                <line
+                  x1={PAD_L} x2={W - PAD_R}
+                  y1={built.yErr(built.baselineErr)} y2={built.yErr(built.baselineErr)}
+                  stroke="hsl(var(--chart-3))"
+                  strokeWidth={1.25}
+                  strokeDasharray="3 4"
+                  opacity={0.85}
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            )}
+
+            {/* X-axis spine */}
+            <line x1={PAD_L} x2={W - PAD_R} y1={baseline} y2={baseline} stroke="hsl(var(--border))" vectorEffect="non-scaling-stroke" />
+
+            {/* Curves — render in reverse stacking order so error (most-load-bearing)
+                paints on top. Each gated by visibility chip state. */}
+            {visible.has('latency') && (
+              <path d={built.latPath} stroke={SERIES_META.latency.color} strokeWidth={1.6} fill="none" strokeLinecap="round" opacity={0.85} vectorEffect="non-scaling-stroke" />
+            )}
+            {visible.has('retry') && (
+              <path d={built.retPath} stroke={SERIES_META.retry.color} strokeWidth={1.4} fill="none" strokeLinecap="round" strokeDasharray="4 3" opacity={0.85} vectorEffect="non-scaling-stroke" />
+            )}
+            {visible.has('error') && (
+              <path d={built.errPath} stroke={SERIES_META.error.color} strokeWidth={2} fill="none" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            )}
+
+            {/* Per-bin marker dots — opacity proportional to sample count
+                so visually thin bins read as low-confidence without needing
+                the dashed-outline trick. */}
             {data.bins.map((b, i) => {
+              if (b.samples === 0) return null;
               const x = built.xAt(i);
-              const yE = built.yErr(b.error_rate);
-              const yL = built.yLat(b.avg_duration_ms);
-              const lite = b.samples > 0 && b.samples < 20;
+              const conf = Math.min(1, b.samples / SAMPLE_THRESHOLD);
+              const opacity = 0.35 + conf * 0.65;
               return (
                 <g key={`m${i}`}>
-                  {b.samples > 0 && (
-                    <>
-                      <circle cx={x} cy={yE} r={3.2} fill={lite ? 'hsl(var(--background))' : 'hsl(var(--chart-5))'} stroke="hsl(var(--chart-5))" strokeWidth={lite ? 1.6 : 0} />
-                      <circle cx={x} cy={yL} r={2.6} fill="hsl(var(--chart-1))" />
-                    </>
+                  {visible.has('error') && (
+                    <circle cx={x} cy={built.yErr(b.error_rate)} r={3.2}
+                      fill={SERIES_META.error.color} opacity={opacity}
+                      vectorEffect="non-scaling-stroke" />
+                  )}
+                  {visible.has('latency') && (
+                    <circle cx={x} cy={built.yLat(b.avg_duration_ms)} r={2.6}
+                      fill={SERIES_META.latency.color} opacity={opacity}
+                      vectorEffect="non-scaling-stroke" />
+                  )}
+                  {visible.has('retry') && (
+                    <circle cx={x} cy={built.yErr(b.retry_rate)} r={2.2}
+                      fill={SERIES_META.retry.color} opacity={opacity * 0.85}
+                      vectorEffect="non-scaling-stroke" />
                   )}
                 </g>
               );
             })}
 
-            {/* Hover crosshair + invisible hit targets */}
-            {hover && (
+            {/* Peak-error annotation — points the eye at the worst-error bin
+                with full confidence (≥20 samples). Renders only when there
+                is one such bin and the error series is visible. */}
+            {visible.has('error') && peakErrorIdx >= 0 && (() => {
+              const b = data.bins[peakErrorIdx];
+              const x = built.xAt(peakErrorIdx);
+              const yE = built.yErr(b.error_rate);
+              return (
+                <g>
+                  <circle cx={x} cy={yE} r={6} fill="none"
+                    stroke={SERIES_META.error.color} strokeWidth={1}
+                    strokeDasharray="2 2" opacity={0.7}
+                    vectorEffect="non-scaling-stroke" />
+                </g>
+              );
+            })()}
+
+            {/* Hover crosshair — single vertical dashed line through the chart.
+                Driven by onMouseMove on the SVG (no rect hit-zones — same
+                pattern as FillChart). */}
+            {hoverIdx != null && (
               <line
-                x1={hover.x} x2={hover.x}
+                x1={built.xAt(hoverIdx)} x2={built.xAt(hoverIdx)}
                 y1={PAD_T} y2={baseline}
                 stroke="hsl(var(--foreground))"
                 strokeWidth={1}
-                strokeDasharray="2 3"
-                opacity={0.4}
+                strokeDasharray="3 3"
+                opacity={0.55}
+                vectorEffect="non-scaling-stroke"
               />
             )}
-            {data.bins.map((b, i) => {
-              const x = built.xAt(i);
-              const halfW = (W - PAD_L - PAD_R) / Math.max(data.bins.length - 1, 1) / 2;
-              const yE = built.yErr(b.error_rate);
+
+            {/* Per-series intersection rings at the hover position — a small
+                ring above each visible series's value at that bin. */}
+            {hoverIdx != null && hoveredBin && hoveredBin.samples > 0 && (() => {
+              const x = built.xAt(hoverIdx);
               return (
-                <Tooltip key={`hit${i}`}>
-                  <TooltipTrigger asChild>
-                    <rect
-                      x={x - halfW} y={PAD_T}
-                      width={halfW * 2} height={built.innerH}
-                      fill="transparent"
-                      onMouseEnter={() => setHover({ idx: i, x, topY: yE })}
-                      onMouseLeave={() => setHover(null)}
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="text-[11px]">
-                    <div className="font-medium">Fill {b.fill_lo}-{b.fill_hi}%</div>
-                    <div className="num text-muted-foreground">
-                      error {formatPercent(b.error_rate)} · retry {formatPercent(b.retry_rate)}
-                    </div>
-                    <div className="num text-muted-foreground">
-                      avg latency {formatDuration(b.avg_duration_ms)}
-                    </div>
-                    <div className="num text-muted-foreground">
-                      {formatCount(b.samples)} sample{b.samples === 1 ? '' : 's'}
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
+                <g>
+                  {visible.has('error') && (
+                    <circle cx={x} cy={built.yErr(hoveredBin.error_rate)} r={5}
+                      fill="none" stroke={SERIES_META.error.color}
+                      strokeWidth={1.5}
+                      vectorEffect="non-scaling-stroke" />
+                  )}
+                  {visible.has('retry') && (
+                    <circle cx={x} cy={built.yErr(hoveredBin.retry_rate)} r={4}
+                      fill="none" stroke={SERIES_META.retry.color}
+                      strokeWidth={1.5}
+                      vectorEffect="non-scaling-stroke" />
+                  )}
+                  {visible.has('latency') && (
+                    <circle cx={x} cy={built.yLat(hoveredBin.avg_duration_ms)} r={4.5}
+                      fill="none" stroke={SERIES_META.latency.color}
+                      strokeWidth={1.5}
+                      vectorEffect="non-scaling-stroke" />
+                  )}
+                </g>
               );
-            })}
+            })()}
           </svg>
         </div>
-        <ChartLegend items={LEGEND} className="mt-2 justify-end" />
+
+        {/* Below-chart hint — surfaces the peak-error bin in plain language so
+            users who just glance at the chart still get the actionable read.
+            Only renders when there's a real peak with ≥20 samples (so we
+            don't promote noise). */}
+        {peakErrorIdx >= 0 && (() => {
+          const b = data.bins[peakErrorIdx];
+          return (
+            <div className="num mt-2 text-[10px] text-muted-foreground">
+              Peak error rate at fill <span className="text-foreground">{b.fill_lo}–{b.fill_hi}%</span> ·{' '}
+              <span className="text-foreground">{formatPercent(b.error_rate)}</span> ({formatCount(b.samples)} samples)
+            </div>
+          );
+        })()}
+
         <CurveTakeaway data={data} />
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Baseline-delta chip. Shows the personal baseline (early-fill error rate)
+ * and, on hover, the absolute percentage-point gap between the hovered bin
+ * and that baseline. The screen-specific signal: degradation = how much
+ * worse this bin is than the user's own low-fill baseline. Tone shifts to
+ * destructive when the gap exceeds 5pp so the eye catches real regressions.
+ */
+function BaselineChip({
+  baseline, hoveredBin,
+}: {
+  baseline: number;
+  hoveredBin: { error_rate: number } | null;
+}) {
+  const gap = hoveredBin ? hoveredBin.error_rate - baseline : null;
+  const gapPp = gap != null ? gap * 100 : null;
+  const tone =
+    gapPp == null              ? 'muted' :
+    gapPp >= 5                 ? 'destructive' :
+    gapPp >= 1                 ? 'warn' :
+    gapPp <= -1                ? 'positive' :
+                                 'muted';
+  const toneClass = {
+    muted:       'text-muted-foreground',
+    warn:        'text-chart-1',
+    destructive: 'text-destructive',
+    positive:    'text-chart-2',
+  }[tone];
+  return (
+    <div className="flex flex-col items-stretch gap-0.5">
+      <div className="inline-flex items-center gap-1.5 rounded-md border border-chart-3/40 bg-chart-3/5 px-2 py-1 text-[10px]">
+        <span className="h-2 w-2 rounded-sm bg-chart-3/70" />
+        <span className="capitalize text-muted-foreground">baseline</span>
+        <span className="num text-chart-3">{formatPercent(baseline)}</span>
+      </div>
+      <div className={cn('num pl-2.5 text-[9px] tabular-nums', toneClass)}>
+        {gapPp == null
+          ? <span className="text-muted-foreground">vs hover bin</span>
+          : <>{gapPp >= 0 ? '+' : ''}{gapPp.toFixed(1)}pp vs baseline</>}
+      </div>
+    </div>
+  );
+}
+
+function SeriesChip({
+  seriesKey, visible, onToggle, value,
+}: {
+  seriesKey: SeriesKey;
+  visible: Set<SeriesKey>;
+  onToggle: () => void;
+  value: string;
+}) {
+  const meta = SERIES_META[seriesKey];
+  const active = visible.has(seriesKey);
+  return (
+    <div className="flex flex-col items-stretch gap-0.5">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={active}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] transition-colors',
+          active
+            ? 'border-foreground/20 bg-card hover:bg-accent/40'
+            : 'border-dashed opacity-50 hover:opacity-100',
+        )}
+      >
+        <span className="h-2 w-2 rounded-sm" style={{ background: meta.color }} />
+        <span className="capitalize">{meta.label}</span>
+      </button>
+      <div className="num pl-2.5 text-[9px] tabular-nums text-muted-foreground">
+        <span className="text-foreground">{value}</span>
+      </div>
+    </div>
+  );
+}
+
+function toggle<T>(setter: (fn: (s: Set<T>) => Set<T>) => void, value: T): void {
+  setter((cur) => {
+    const next = new Set(cur);
+    if (next.has(value)) next.delete(value);
+    else next.add(value);
+    return next;
+  });
 }
 
 function CurveTakeaway({ data }: { data: ContextDegradation }) {
@@ -377,52 +678,6 @@ function CurveTakeaway({ data }: { data: ContextDegradation }) {
       <span className="num">{slowest.fill_lo}-{slowest.fill_hi}%</span> at{' '}
       <span className="num">{formatDuration(slowest.avg_duration_ms)}</span>.
     </Takeaway>
-  );
-}
-
-// ─── Bin table — supporting detail ────────────────────────────────────────
-
-function BinTable({ data }: { data: ContextDegradation }) {
-  const peak = [...data.bins].sort((a, b) => b.error_rate - a.error_rate)[0];
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm">Per-bin breakdown</CardTitle>
-        <CardDescription className="text-xs">
-          Worst bin: {peak ? `${peak.fill_lo}-${peak.fill_hi}%` : '—'} at {formatPercent(peak?.error_rate ?? 0)} error rate
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ul className="divide-y divide-border/60">
-          {data.bins.map((b) => {
-            const heat = Math.min(1, b.error_rate / Math.max(0.1, data.summary.late_fill_error_rate * 1.5 || 0.1));
-            return (
-              <li key={b.fill_pct} className="grid grid-cols-[60px_1fr_auto] items-center gap-3 py-1.5 text-[12px]">
-                <span className="num text-muted-foreground">{b.fill_lo}-{b.fill_hi}%</span>
-                <div className="flex h-3 w-full overflow-hidden rounded-sm bg-muted/30 ring-1 ring-border">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <div
-                        className="h-full bg-chart-5"
-                        style={{ width: `${heat * 100}%`, opacity: 0.35 + heat * 0.5 }}
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="text-[11px]">
-                      <div className="num">
-                        error {formatPercent(b.error_rate)} · retry {formatPercent(b.retry_rate)} · {formatDuration(b.avg_duration_ms)}
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-                <span className="num text-right text-muted-foreground tabular-nums">
-                  {b.samples ? formatCount(b.samples) : '—'}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </CardContent>
-    </Card>
   );
 }
 

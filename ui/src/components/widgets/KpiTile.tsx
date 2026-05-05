@@ -15,13 +15,21 @@ export type KpiTileProps = {
   /** Treat negative delta as positive (e.g. cost going down is good). */
   deltaInvert?: boolean;
   subtitle?: string;
-  spark: number[];
+  /** Optional. When omitted or empty, the tile suppresses the spark + legend
+   *  block entirely — useful for stat-only tiles where the underlying series
+   *  doesn't exist (e.g. percentile-latency tiles whose 14-day trend would be
+   *  call-counts, which is misleading). */
+  spark?: number[];
   sparkLegend?: string;
   /** Hover content explaining the value — peak / trough / mean over the spark window. */
   hoverHint?: React.ReactNode;
   /** When set, the whole tile becomes a drill button preserving return-context. */
   drillTo?: string;
   drillLabel?: string;
+  /** Stable id for back-anchor return — set on the rendered element as
+   *  `data-anchor-id` so SmartBack can pulse this tile on return.
+   *  Convention: `kpi-${kebab-cased-label}` (e.g. `kpi-tokens-today`). */
+  anchorId?: string;
   className?: string;
 };
 
@@ -43,15 +51,19 @@ export function KpiTile({
   hoverHint,
   drillTo,
   drillLabel,
+  anchorId,
   className,
 }: KpiTileProps) {
   const drillNav = useDrillNav();
   const positive = delta == null ? null : deltaInvert ? delta < 0 : delta > 0;
   const drillable = !!drillTo;
 
+  const sparkValues = spark ?? [];
+  const hasSpark = sparkValues.length > 0;
+
   // Auto-derive a hover hint from the spark when the caller didn't pass one
   // — peak / trough / mean across the visible window.
-  const computedHint = hoverHint ?? deriveSparkHint(spark);
+  const computedHint = hoverHint ?? (hasSpark ? deriveSparkHint(sparkValues) : null);
 
   const body = (
     <CardContent className="flex flex-1 flex-col gap-1.5 pt-1">
@@ -74,11 +86,14 @@ export function KpiTile({
         {subtitle ?? '\u00A0'}
       </div>
 
-      {/* Sparkline + legend pinned to the bottom — uniform anchor across tiles. */}
-      <div className="mt-auto space-y-1.5 pt-1">
-        <Sparkline values={spark} className="text-primary" />
-        <ChartLegend items={[{ kind: 'series', label: sparkLegend }]} />
-      </div>
+      {/* Sparkline + legend pinned to the bottom — uniform anchor across tiles.
+          Suppressed when no spark series is provided. */}
+      {hasSpark ? (
+        <div className="mt-auto space-y-1.5 pt-1">
+          <Sparkline values={sparkValues} className="text-primary" />
+          <ChartLegend items={[{ kind: 'series', label: sparkLegend }]} />
+        </div>
+      ) : null}
     </CardContent>
   );
 
@@ -89,6 +104,7 @@ export function KpiTile({
         drillable && 'group cursor-pointer transition-colors hover:border-foreground/30 hover:bg-accent/20',
         className,
       )}
+      data-anchor-id={anchorId}
       onClick={drillable ? () => drillNav(drillTo!, drillLabel ?? label) : undefined}
       role={drillable ? 'button' : undefined}
       tabIndex={drillable ? 0 : undefined}

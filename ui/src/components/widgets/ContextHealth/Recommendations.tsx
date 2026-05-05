@@ -127,6 +127,7 @@ export function Recommendations({ data }: { data: ContextHealth }) {
                   {r.cta && (
                     <button
                       type="button"
+                      data-anchor-id={`context-rec-${i}`}
                       onClick={() => r.cta && drillNav(r.cta.to, r.cta.drillLabel)}
                       className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-chart-1 hover:underline focus:outline-none focus:underline"
                     >

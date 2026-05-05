@@ -221,6 +221,7 @@ function LearningCard({ it }: { it: LearningItem }) {
     <Card
       role="link"
       tabIndex={0}
+      data-anchor-id={`learning-${it.id}`}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') open(); }}
       className={cn(
@@ -282,6 +283,7 @@ function LearningCard({ it }: { it: LearningItem }) {
           {firstSession && (
             <button
               type="button"
+              data-anchor-id={`learning-session-${firstSession}`}
               onClick={(e) => {
                 e.stopPropagation();
                 drillNav(

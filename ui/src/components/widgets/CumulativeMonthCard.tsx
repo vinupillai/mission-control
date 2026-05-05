@@ -1,11 +1,10 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { useCumulative } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { StatBox } from './StatBox';
 import { cn } from '@/lib/utils';
 import { formatCost } from '@/lib/format';
 import type { CumulativeResponse, ForecastMilestone } from '@/lib/api';
@@ -54,20 +53,12 @@ export function CumulativeMonthCard({ className }: { className?: string }) {
       <CardContent className="flex flex-1 flex-col gap-3">
         <ProjectionChart data={data} />
 
-        <div className="grid grid-cols-2 gap-3">
-          <StatBox
-            kicker="At today's rate"
-            value={formatCost(todayTotal - data.past_30d_total)}
-            sub={`${formatCost(data.today_cost)}/day · next 30d`}
-            tone="peak"
-          />
-          <StatBox
-            kicker="At 30-day avg"
-            value={formatCost(trailingTotal - data.past_30d_total)}
-            sub={`${formatCost(data.trailing_avg_cost)}/day · next 30d`}
-            tone="positive"
-          />
-        </div>
+        {/* The two forecast endpoints are already the right edge of the
+            dashed lines on the chart above. Surfacing them as a number
+            range (low → high) plus a daily-rate context line is more
+            information per row than two homogeneous StatBoxes that
+            restate the chart endpoints at different rates. */}
+        <ForecastSummary data={data} todayTotal={todayTotal} trailingTotal={trailingTotal} />
 
         <div className="mt-auto flex items-center justify-between gap-2">
           <MethodNote data={data} />
@@ -84,6 +75,55 @@ export function CumulativeMonthCard({ className }: { className?: string }) {
   );
 }
 
+// ─── Forecast summary — daily rate + next-30d range ────────────────────────
+
+function ForecastSummary({
+  data, todayTotal, trailingTotal,
+}: {
+  data: CumulativeResponse;
+  todayTotal: number;
+  trailingTotal: number;
+}) {
+  const todayDaily   = data.today_cost;
+  const trailingDaily = data.trailing_avg_cost;
+  const dailyDeltaPct = trailingDaily > 0
+    ? ((todayDaily / trailingDaily) - 1) * 100
+    : null;
+  const todayProj    = todayTotal - data.past_30d_total;
+  const trailingProj = trailingTotal - data.past_30d_total;
+  const lo = Math.min(todayProj, trailingProj);
+  const hi = Math.max(todayProj, trailingProj);
+  return (
+    <div className="grid grid-cols-1 gap-1 rounded-md border bg-muted/15 px-3 py-2 text-[11px] sm:grid-cols-2">
+      <div className="flex items-baseline justify-between gap-2 sm:justify-start">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Daily rate</span>
+        <span className="num">
+          today <span className="text-foreground">{formatCost(todayDaily)}</span>
+          {' · '}30d avg <span className="text-foreground">{formatCost(trailingDaily)}</span>
+          {dailyDeltaPct != null && Math.abs(dailyDeltaPct) >= 1 && (
+            <span
+              className={cn(
+                'ml-1.5 num',
+                dailyDeltaPct > 0 ? 'text-rose-400' : 'text-emerald-400',
+              )}
+            >
+              {dailyDeltaPct > 0 ? '↑' : '↓'}{Math.abs(dailyDeltaPct).toFixed(0)}%
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="flex items-baseline justify-between gap-2 sm:justify-end">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Next 30d</span>
+        <span className="num">
+          <span className="text-chart-2">{formatCost(lo)}</span>
+          <span className="mx-1.5 text-muted-foreground">→</span>
+          <span className="text-chart-5">{formatCost(hi)}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // ─── Chart ──────────────────────────────────────────────────────────────────
 
 const W = 600;
@@ -96,6 +136,8 @@ const TOTAL_DAYS = 60;             // -30..0..+30
 const MILESTONE_X_OFFSETS = [5, 10, 15, 30] as const;
 
 function ProjectionChart({ data }: { data: CumulativeResponse }) {
+  const [hoverX, setHoverX] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const built = useMemo(() => {
     const innerW = W - PAD_L - PAD_R;
     const innerH = H - PAD_T - PAD_B;
@@ -149,11 +191,23 @@ function ProjectionChart({ data }: { data: CumulativeResponse }) {
   return (
     <div className="relative h-44 w-full">
       <svg
+        ref={svgRef}
         role="img"
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
         className="h-full w-full overflow-visible"
+        style={{ cursor: 'crosshair' }}
         aria-label={`Rolling 30-day cost trajectory + 30-day forecast · max ${formatCost(built.yMax)}`}
+        onMouseMove={(e) => {
+          const svg = svgRef.current;
+          if (!svg) return;
+          const rect = svg.getBoundingClientRect();
+          const xPx = e.clientX - rect.left;
+          const xVb = (xPx / rect.width) * W;
+          if (xVb < PAD_L || xVb > W - PAD_R) { setHoverX(null); return; }
+          setHoverX(xVb);
+        }}
+        onMouseLeave={() => setHoverX(null)}
       >
         {/* Regular x-axis ticks at every 10 days from -30 → +30 */}
         {[-30, -20, -10, 10, 20, 30].map((d) => (
@@ -206,6 +260,17 @@ function ProjectionChart({ data }: { data: CumulativeResponse }) {
         <path d={built.todayPath} stroke="hsl(var(--chart-5))" strokeWidth={1.4} strokeDasharray="4 3" fill="none" strokeLinecap="round" />
         <path d={built.trailPath} stroke="hsl(var(--chart-2))" strokeWidth={1.4} strokeDasharray="2 3" fill="none" strokeLinecap="round" />
 
+        {/* Hover crosshair — uniform pattern shared with FillChart, the
+            cockpit, the degradation curve, and the loop trend. Existing
+            per-point dots still carry their own tooltips for precise reads. */}
+        {hoverX != null && (
+          <line
+            x1={hoverX} x2={hoverX}
+            y1={PAD_T} y2={H - PAD_B}
+            stroke="hsl(var(--foreground))" strokeWidth={1} strokeDasharray="2 3" opacity={0.45}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
 
       {/* Today dot — overlay so it can carry its own Radix Tooltip */}

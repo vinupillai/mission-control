@@ -868,26 +868,6 @@ export type HarnessCohortPreview = {
   daily: { date: string; sessions: number; tokens: number; cost_usd: number }[];
 };
 
-export type HarnessExperiment = {
-  id: string;
-  name: string;
-  hypothesis: string;
-  started_at: string;
-  status: 'running' | 'paused' | 'completed';
-  metric_label: string;
-  metric_unit: 'pct' | 'usd' | 'count';
-  /** Explicit direction — UI never infers winner from the metric label. */
-  direction: 'min' | 'max';
-  variants: {
-    name: string;
-    traffic: number;          // 0..1
-    metric_value: number;
-    samples: number;
-  }[];
-};
-
-export type HarnessExperimentsResponse = { experiments: HarnessExperiment[] };
-
 export type HarnessPermissionRing = {
   id: 'user' | 'sandbox' | 'kernel';
   label: string;
@@ -1599,7 +1579,6 @@ export const api = {
   harnessDetectors:    () => get<HarnessDetectorsResponse>('/api/harness/detectors'),
   harnessCohort:       (filter: string) =>
     get<HarnessCohortPreview>(`/api/harness/cohorts/preview?filter=${encodeURIComponent(filter)}`),
-  harnessExperiments:  () => get<HarnessExperimentsResponse>('/api/harness/experiments'),
   harnessPermissions:  () => get<HarnessPermissionsResponse>('/api/harness/permissions'),
   harnessCharter:      () => get<CharterResponse>('/api/harness/charter'),
   harnessPractice:     () => get<PracticeResponse>('/api/harness/practice'),

@@ -40,11 +40,8 @@ const ContextHealthTab       = lazy(() => import('@/components/widgets/ContextHe
 const ContextDegradationTab  = lazy(() => import('@/components/widgets/ContextDegradationTab').then((m) => ({ default: m.ContextDegradationTab })));
 const ContextLearnedTab      = lazy(() => import('@/components/widgets/ContextLearnedTab').then((m) => ({ default: m.ContextLearnedTab })));
 const LiveNowTab             = lazy(() => import('@/components/widgets/LiveNowTab').then((m) => ({ default: m.LiveNowTab })));
-const LiveSignalsTab         = lazy(() => import('@/components/widgets/LiveSignalsTab').then((m) => ({ default: m.LiveSignalsTab })));
-const LiveDecisionsTab       = lazy(() => import('@/components/widgets/LiveDecisionsTab').then((m) => ({ default: m.LiveDecisionsTab })));
 const HarnessGraphTab        = lazy(() => import('@/components/widgets/HarnessGraphTab').then((m) => ({ default: m.HarnessGraphTab })));
 const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
-const HarnessExperimentsTab  = lazy(() => import('@/components/widgets/HarnessExperimentsTab').then((m) => ({ default: m.HarnessExperimentsTab })));
 // TODO: Re-import HarnessSkillsTab, HarnessMcpTab as content sources for Extensibility in Dispatch 4.
 // Detectors retired in Dispatch 5; backend endpoint stays for future fold-in
 // to per-component sensor sections.
@@ -57,7 +54,6 @@ const HarnessLoopTab          = lazy(() => import('@/components/widgets/HarnessL
 const HarnessToolsTab         = lazy(() => import('@/components/widgets/HarnessToolsTab').then((m) => ({ default: m.HarnessToolsTab })));
 const HarnessContextTab       = lazy(() => import('@/components/widgets/HarnessContextTab').then((m) => ({ default: m.HarnessContextTab })));
 const HarnessExtensibilityTab = lazy(() => import('@/components/widgets/HarnessExtensibilityTab').then((m) => ({ default: m.HarnessExtensibilityTab })));
-const HarnessPersistenceTab   = lazy(() => import('@/components/widgets/HarnessPersistenceTab').then((m) => ({ default: m.HarnessPersistenceTab })));
 import { HarnessNarrativeBanner } from '@/components/widgets/charter/HarnessNarrativeBanner';
 import { KpiTile } from '@/components/widgets/KpiTile';
 import { AttentionBanner } from '@/components/widgets/AttentionBanner';
@@ -201,6 +197,7 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           spark={last14}
           drillTo="/cost-detail"
           drillLabel="Cost & token detail"
+          anchorId="kpi-tokens-today"
           tooltip={
             <>
               <div className="font-medium">Total tokens billed today</div>
@@ -226,6 +223,7 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           }
           drillTo="/cost-detail"
           drillLabel="Cost detail"
+          anchorId="kpi-cost-today"
           tooltip={
             <>
               <div className="font-medium">Today's spend</div>
@@ -274,6 +272,7 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
           spark={last14Sessions}
           drillTo="/library?tab=history"
           drillLabel="Library · History"
+          anchorId="kpi-sessions-today"
           tooltip={
             <>
               <div className="font-medium">Distinct {agentPronoun} sessions today</div>
@@ -383,12 +382,17 @@ import { useState } from 'react';
 function NavigateOnClick({
   to,
   label,
+  anchorId,
   children,
 }: {
   to: string;
   /** Return-banner label. When omitted, click is a plain navigation (no
    *  return-context push) — used for navigations that aren't drills. */
   label?: string;
+  /** Stable id for back-anchor return. Set on the rendered span as
+   *  `data-anchor-id` so SmartBack can pulse it on return. Optional —
+   *  scroll-only restoration applies when omitted. */
+  anchorId?: string;
   children: React.ReactNode;
 }) {
   const navigate = useNavigate();
@@ -401,6 +405,7 @@ function NavigateOnClick({
     <span
       role="link"
       tabIndex={0}
+      data-anchor-id={anchorId}
       onClick={(e) => {
         e.stopPropagation();
         go();
@@ -480,6 +485,7 @@ function RecentSessionsGrouped({
                   <button
                     key={s.session_id}
                     type="button"
+                    data-anchor-id={`recent-session-${s.session_id}`}
                     onClick={() => onOpen(s.session_id)}
                     className="flex w-full items-center gap-3 px-6 py-2 pl-11 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
                   >
@@ -545,6 +551,23 @@ function TabbedHubShape({
   const search = useSearch({ strict: false }) as { tab?: string };
   const active = (search?.tab as string) || tabs[0]?.value || allTabs[0].value;
 
+  // Flatten when only one tab remains (e.g. /live after Signals + Decisions
+  // were folded into AttentionPanel). Drawing a single-trigger TabsList
+  // wastes vertical space and signals there are alternatives that don't
+  // exist. Render the tab body directly so the hub reads as a focused page.
+  // If a future change re-introduces a sibling tab, this branch falls
+  // through to the multi-tab UI automatically.
+  if (tabs.length <= 1) {
+    const only = tabs[0] ?? allTabs[0];
+    return (
+      <div className="space-y-6">
+        <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
+        {hubKey === 'harness' && <HarnessNarrativeBanner />}
+        {renderTabBody(hubKey, only.value, only.label, only.blurb)}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
@@ -598,8 +621,6 @@ function renderTabBody(
     hubKey === 'context' && tabValue === 'cache'        ? <ContextCacheTab /> :
     hubKey === 'context' && tabValue === 'patterns'     ? <ContextLearnedTab /> :
     hubKey === 'live'    && tabValue === 'now'          ? <LiveNowTab /> :
-    hubKey === 'live'    && tabValue === 'signals'      ? <LiveSignalsTab /> :
-    hubKey === 'live'    && tabValue === 'decisions'    ? <LiveDecisionsTab /> :
     hubKey === 'harness' && tabValue === 'overview'      ? <HarnessOverviewTab /> :
     hubKey === 'harness' && tabValue === 'charter'       ? <HarnessCharterTab /> :
     hubKey === 'harness' && tabValue === 'loop'          ? <HarnessLoopTab /> :
@@ -607,10 +628,8 @@ function renderTabBody(
     hubKey === 'harness' && tabValue === 'permissions'   ? <HarnessPermissionsTab /> :
     hubKey === 'harness' && tabValue === 'context'       ? <HarnessContextTab /> :
     hubKey === 'harness' && tabValue === 'extensibility' ? <HarnessExtensibilityTab /> :
-    hubKey === 'harness' && tabValue === 'persistence'   ? <HarnessPersistenceTab /> :
     hubKey === 'harness' && tabValue === 'subagents'     ? <HarnessSubagentsTab /> :
     hubKey === 'harness' && tabValue === 'graph'         ? <HarnessGraphTab /> :
-    hubKey === 'harness' && tabValue === 'experiments'   ? <HarnessExperimentsTab /> :
     null;
 
   if (lazyNode) {

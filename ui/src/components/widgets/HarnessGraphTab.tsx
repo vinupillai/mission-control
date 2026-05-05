@@ -6,7 +6,6 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
-import { StatBox } from '@/components/widgets/StatBox';
 import { useHarnessGraph } from '@/hooks/useApi';
 import { formatCount, formatCountUnit } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -34,7 +33,7 @@ export function HarnessGraphTab() {
 
   return (
     <div className="space-y-6">
-      <Header range={range} onRange={(v) => setRange({ value: v })} summary={data?.summary} />
+      <Header range={range} onRange={(v) => setRange({ value: v })} />
       {isLoading ? (
         <Skeleton className="h-[560px] w-full rounded-lg" />
       ) : !data || data.nodes.length === 0 ? (
@@ -49,40 +48,33 @@ export function HarnessGraphTab() {
 // ─── Header ─────────────────────────────────────────────────────────────────
 
 function Header({
-  range, onRange, summary,
+  range, onRange,
 }: {
   range: Range;
   onRange: (r: Range) => void;
-  summary?: HarnessGraphResponse['summary'];
 }) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center">
-            <h2 className="text-base font-semibold">Entity graph</h2>
-            <Badge variant="outline" className="ml-2 text-[10px]">Cross-cutting</Badge>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Projects · tools · MCP · models — edges weighted by call count
-          </p>
+    <div className="flex items-center justify-between">
+      <div>
+        <div className="flex items-center">
+          <h2 className="text-base font-semibold">Entity graph</h2>
+          <Badge variant="outline" className="ml-2 text-[10px]">Cross-cutting</Badge>
         </div>
-        <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
-          <TabsList className="h-8">
-            {RANGES.map((r) => (
-              <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
-                {r.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <p className="text-xs text-muted-foreground">
+          Projects · tools · MCP · models — edges weighted by call count. Counts live on their
+          dedicated surfaces (projects on /today, tools on /harness?tab=tools, MCP on
+          /harness?tab=extensibility); this view is for relationships only.
+        </p>
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatBox kicker="Nodes"    value={formatCount(summary?.nodes ?? 0)}    sub={`${formatCountUnit(summary?.edges ?? 0, 'edge')}`} />
-        <StatBox kicker="Projects" value={formatCount(summary?.projects ?? 0)} tone="primary" sub="centre cluster" />
-        <StatBox kicker="Tools"    value={formatCount(summary?.tools ?? 0)}    tone="positive" sub="ring 1 — built-ins" />
-        <StatBox kicker="MCP"      value={formatCount(summary?.mcp ?? 0)}      tone="peak"     sub="ring 2 — extensions" />
-      </div>
+      <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
+        <TabsList className="h-8">
+          {RANGES.map((r) => (
+            <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
+              {r.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
     </div>
   );
 }
@@ -357,6 +349,7 @@ function NodeMark({
     <Tooltip>
       <TooltipTrigger asChild>
         <g
+          data-anchor-id={`graph-node-${node.kind}-${node.id}`}
           onMouseEnter={onEnter}
           onMouseLeave={onLeave}
           onFocus={onEnter}

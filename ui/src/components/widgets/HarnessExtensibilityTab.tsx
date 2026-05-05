@@ -3,9 +3,7 @@ import { ChevronDown, ChevronRight, Puzzle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
-import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
-import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
@@ -96,7 +94,6 @@ export function HarnessExtensibilityTab() {
   }, [primitives, skills, mcp]);
 
   const totalDeployed = TIER_ORDER.reduce((s, t) => s + tiers[t].deployed.length, 0);
-  const totalGap = TIER_ORDER.reduce((s, t) => s + tiers[t].gap.length, 0);
 
   // Takeaway picks the dominant tier by deployed count. Quantified.
   const takeawayLine = useMemo(() => {
@@ -225,60 +222,6 @@ export function HarnessExtensibilityTab() {
             </div>
           )}
           <Takeaway>{takeawayLine}</Takeaway>
-        </CardContent>
-      </Card>
-
-      {/* Stat strip */}
-      <div className="grid gap-3 md:grid-cols-4">
-        <StatBox
-          kicker="Deployed"
-          value={formatCount(totalDeployed)}
-          tone="positive"
-          sub="across all tiers"
-        />
-        <StatBox
-          kicker="Gap"
-          value={formatCount(totalGap)}
-          tone="muted"
-          sub="primitives un-installed"
-        />
-        <StatBox
-          kicker="Skills tracked"
-          value={formatCount(skills?.items?.length ?? 0)}
-          tone="primary"
-          sub="from /api/harness/skills"
-        />
-        <StatBox
-          kicker="MCP servers"
-          value={formatCount(mcp?.servers?.length ?? 0)}
-          sub="active in 30d"
-        />
-      </div>
-
-      {/* Primitives ranked */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Extensibility primitives</CardTitle>
-          <CardDescription className="text-xs">
-            Hooks · skills · plugins · MCP investments · doc-gardening · golden-principles — sorted by leverage
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingCharter ? (
-            <LoadingState label="Loading extensibility primitives…" height="h-32" />
-          ) : primitives.length === 0 ? (
-            <p className="text-[11px] italic text-muted-foreground">
-              No primitives mapped to <code>component: extensibility</code> yet.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {[...primitives]
-                .sort((a, b) => b.leverage - a.leverage)
-                .map((p) => (
-                  <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
-                ))}
-            </ul>
-          )}
         </CardContent>
       </Card>
 

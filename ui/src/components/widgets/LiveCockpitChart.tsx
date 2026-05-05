@@ -871,6 +871,35 @@ function Svg({
       .join(' ');
   }, [envelope, xMax]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Extrapolated tail. When any session has run past the envelope's last
+  // computed position, hold the last reliable p25/p50/p75 values flat from
+  // there to the furthest live position. Rendered faded + dashed so it reads
+  // as "no fresh past evidence here" instead of "your typical session was
+  // also in this band". The honest "past data ends" marker labels the seam.
+  const extrapolated = useMemo(() => {
+    if (!envelope || envelope.positions.length === 0) return null;
+    const lastIdx = envelope.positions.length - 1;
+    const endPos = envelope.positions[lastIdx];
+    let liveMaxPos = endPos;
+    for (const l of lines) {
+      const cp = l.rolling.current_pos
+        ?? l.rolling.positions[l.rolling.positions.length - 1]
+        ?? 0;
+      if (cp > liveMaxPos) liveMaxPos = cp;
+    }
+    if (liveMaxPos <= endPos) return null;
+    const x0 = xAt(endPos);
+    const x1 = xAt(liveMaxPos);
+    const yP25 = yAt(envelope.p25[lastIdx]);
+    const yP50 = yAt(envelope.p50[lastIdx]);
+    const yP75 = yAt(envelope.p75[lastIdx]);
+    return {
+      band: `M${x0.toFixed(1)},${yP75.toFixed(1)} L${x1.toFixed(1)},${yP75.toFixed(1)} L${x1.toFixed(1)},${yP25.toFixed(1)} L${x0.toFixed(1)},${yP25.toFixed(1)} Z`,
+      p50:  `M${x0.toFixed(1)},${yP50.toFixed(1)} L${x1.toFixed(1)},${yP50.toFixed(1)}`,
+      p25:  `M${x0.toFixed(1)},${yP25.toFixed(1)} L${x1.toFixed(1)},${yP25.toFixed(1)}`,
+    };
+  }, [envelope, lines, xMax]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Per-session live path data — split at the partial→full boundary so the
   // warming-up prefix can render dashed/faded while the locked-in suffix is
   // bold + glowing. Each session keeps its own split + head independently.
@@ -948,6 +977,23 @@ function Svg({
   const focusedRolling = focusedLine?.rolling;
   const scoringX = focusedRolling?.scoring_locks_at != null && focusedRolling.scoring_locks_at <= xMax
     ? xAt(focusedRolling.scoring_locks_at)
+    : null;
+
+  // Envelope-cutoff marker. The personal envelope is computed up to the
+  // longest session in the trailing window; if any live session has run
+  // longer than that, the green band stops mid-chart and the live lines
+  // continue into a no-comparison zone. Without a marker that reads as
+  // "the chart broke". With it, the user sees an honest "no past data
+  // beyond this call" boundary.
+  const envelopeEndPos = envelope?.positions?.length
+    ? envelope.positions[envelope.positions.length - 1]
+    : null;
+  const livePastEnvelope = envelopeEndPos != null && lines.some((l) => {
+    const last = l.rolling.current_pos ?? l.rolling.positions[l.rolling.positions.length - 1];
+    return last != null && last > envelopeEndPos;
+  });
+  const envelopeEndX = livePastEnvelope && envelopeEndPos != null && envelopeEndPos < xMax
+    ? xAt(envelopeEndPos)
     : null;
 
   return (
@@ -1047,6 +1093,15 @@ function Svg({
             transition={{ duration: 0.45 }}
           />
         )}
+        {/* Extrapolated band tail — held flat at the last reliable p25/p75,
+            faded so it reads as "uncharted" rather than evidence. */}
+        {extrapolated && (
+          <path
+            d={extrapolated.band}
+            fill="url(#cockpit-band-grad)"
+            opacity={0.35}
+          />
+        )}
         {/* P25 floor — DOTTED, in chart-3 (orange) so the warning line
             doesn't blur into the green envelope. "Don't drop below this." */}
         {envP25Path && (
@@ -1078,6 +1133,31 @@ function Svg({
             transition={{ duration: 0.8, delay: 0.2, ease: 'easeOut' }}
           />
         )}
+        {/* Extrapolated p25 + p50 tails — held flat, dashed + low opacity
+            so the seam at the "past data ends" marker reads as visual
+            uncertainty rather than fresh evidence. */}
+        {extrapolated && (
+          <>
+            <path
+              d={extrapolated.p25}
+              fill="none"
+              stroke="hsl(var(--chart-3))"
+              strokeOpacity={0.35}
+              strokeWidth={1.25}
+              strokeDasharray="1 4"
+              strokeLinecap="round"
+            />
+            <path
+              d={extrapolated.p50}
+              fill="none"
+              stroke="hsl(var(--chart-2))"
+              strokeOpacity={0.4}
+              strokeWidth={1.5}
+              strokeDasharray="3 4"
+              strokeLinecap="round"
+            />
+          </>
+        )}
 
         {/* Score-locks-in marker on x-axis (call = window) */}
         {scoringX != null && (
@@ -1096,6 +1176,31 @@ function Svg({
               fill="hsl(var(--muted-foreground))"
             >
               score locks in
+            </text>
+          </g>
+        )}
+
+        {/* Envelope-cutoff marker — drawn only when at least one session
+            has run past the envelope's last computed position. Tells the
+            user the green band ends here because past data doesn't extend
+            further, not because the chart broke. */}
+        {envelopeEndX != null && (
+          <g>
+            <line
+              x1={envelopeEndX} x2={envelopeEndX}
+              y1={PAD_T} y2={H - PAD_B}
+              stroke="hsl(var(--muted-foreground))"
+              strokeOpacity={0.45}
+              strokeDasharray="3 4"
+              strokeWidth={0.75}
+            />
+            <text
+              x={envelopeEndX - 4} y={PAD_T + 10}
+              fontSize={9.5}
+              textAnchor="end"
+              fill="hsl(var(--muted-foreground))"
+            >
+              past data ends · {envelopeEndPos}
             </text>
           </g>
         )}
@@ -1608,10 +1713,15 @@ function Legend({ lines }: { lines: LiveLine[] }) {
           { kind: 'now',           label: 'now (focused session)' },
         ]}
       />
-      {sessionItems.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">live sessions</span>
-          {lines.map((l) => {
+      {/* Second row — always rendered so the legend layout is identical
+          regardless of whether any session is live. Empty state shows
+          "none right now" so the row reads as quiet, not absent.  */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">live sessions</span>
+        {lines.length === 0 ? (
+          <span className="italic text-muted-foreground/70">none right now</span>
+        ) : (
+          lines.map((l) => {
             // Idle sessions render in muted-foreground (matching their on-chart
             // grey treatment) so the legend doesn't claim a colour the session
             // doesn't actually use right now. Active = full hue.
@@ -1635,17 +1745,17 @@ function Legend({ lines }: { lines: LiveLine[] }) {
                 )}
               </span>
             );
-          })}
-          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-            <svg aria-hidden width={20} height={6} className="block overflow-visible">
-              <line x1={0} y1={3} x2={20} y2={3}
-                stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5}
-                strokeDasharray="3 3" strokeLinecap="round" />
-            </svg>
-            <span>warming up (any session)</span>
-          </span>
-        </div>
-      )}
+          })
+        )}
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <svg aria-hidden width={20} height={6} className="block overflow-visible">
+            <line x1={0} y1={3} x2={20} y2={3}
+              stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5}
+              strokeDasharray="3 3" strokeLinecap="round" />
+          </svg>
+          <span>warming up (any session)</span>
+        </span>
+      </div>
     </div>
   );
 }

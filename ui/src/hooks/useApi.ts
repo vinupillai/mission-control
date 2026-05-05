@@ -524,16 +524,6 @@ export const useHarnessCohort = (filter: string, enabled = true) => {
   });
 };
 
-export const useHarnessExperiments = (enabled = true) => {
-  return useRuntimeQuery({
-    queryKey: ['harness-experiments'],
-    queryFn: api.harnessExperiments,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-    enabled,
-  });
-};
-
 export const useHarnessPermissions = (enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['harness-permissions'],

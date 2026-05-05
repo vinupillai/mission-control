@@ -111,6 +111,7 @@ export function LiveSessionCard({ className }: { className?: string }) {
             <button
               key={s.session_id}
               type="button"
+              data-anchor-id={`live-card-session-${s.session_id}`}
               onClick={() =>
                 drillNav(
                   `/session/${s.session_id}`,
@@ -308,6 +309,7 @@ function LiveSessionsSheet({
                     <button
                       key={s.session_id}
                       type="button"
+                      data-anchor-id={`live-sheet-session-${s.session_id}`}
                       onClick={() => {
                         onOpenChange(false);
                         drillNav(

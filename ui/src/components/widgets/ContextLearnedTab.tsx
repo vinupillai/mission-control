@@ -225,6 +225,7 @@ function PatternCard({ pattern }: { pattern: LearnedPattern }) {
     <Card
       role="button"
       tabIndex={firstSession ? 0 : -1}
+      data-anchor-id={firstSession ? `learned-pattern-${pattern.kind}-${firstSession}` : undefined}
       onClick={firstSession ? onOpen : undefined}
       onKeyDown={(e) => {
         if (firstSession && (e.key === 'Enter' || e.key === ' ')) {

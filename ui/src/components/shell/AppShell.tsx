@@ -4,7 +4,8 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
 import { AppTopBar } from './AppTopBar';
 import { CommandPalette } from '@/components/command/CommandPalette';
-import { ReturnBanner } from '@/components/widgets/charter/ReturnBanner';
+import { GlobalFixSheet } from '@/components/shell/GlobalFixSheet';
+import { useFocusReturn } from '@/lib/use-focus-return';
 
 /**
  * Shell composition:
@@ -18,6 +19,11 @@ import { ReturnBanner } from '@/components/widgets/charter/ReturnBanner';
  */
 export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Read `?focus=<key>` after every route resolution: scroll to the captured
+  // y-position, find the anchor selector, scroll-into-view, pulse it. Mounted
+  // once at AppShell scope so every detail page benefits without per-route
+  // wiring.
+  useFocusReturn();
 
   // ⌘K — sidebar uses ⌘B internally so the namespaces don't collide.
   useEffect(() => {
@@ -39,12 +45,12 @@ export function AppShell() {
         <AppTopBar onOpenPalette={() => setPaletteOpen(true)} />
         <div className="min-w-0 flex-1 overflow-x-hidden px-4 py-6 md:px-6 lg:px-8">
           <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-            <ReturnBanner />
             <Outlet />
           </div>
         </div>
       </SidebarInset>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <GlobalFixSheet />
     </SidebarProvider>
   );
 }

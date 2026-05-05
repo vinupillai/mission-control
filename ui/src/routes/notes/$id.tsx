@@ -1,8 +1,11 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { RouteStub } from '@/components/shell/RouteStub';
+import { createFileRoute, useParams } from '@tanstack/react-router';
+import { NotePage } from '@/components/widgets/NotePage';
+
+function Component() {
+  const { id } = useParams({ from: '/notes/$id' });
+  return <NotePage noteId={id} />;
+}
 
 export const Route = createFileRoute('/notes/$id')({
-  component: () => (
-    <RouteStub path="/notes/$id" label="Note permalink" blurb="Single field-note permalink" />
-  ),
+  component: Component,
 });
