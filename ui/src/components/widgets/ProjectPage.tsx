@@ -4,6 +4,7 @@ import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   ArrowLeft, ArrowUpRight, Coins, FolderGit2, Wrench, Zap,
 } from 'lucide-react';
+import { SmartBack } from '@/components/shell/SmartBack';
 import { useContextHealth, useProject } from '@/hooks/useApi';
 import { aggregateProjects, letterGrade, type ProjectAgg } from '@/components/widgets/ContextHealth/cache-actions';
 import { ProjectCachePlanSection } from '@/components/widgets/ContextHealth/ProjectCachePlanSection';
@@ -117,53 +118,61 @@ function Header({
   const grade = projectAgg ? letterGrade(projectAgg.reuse) : null;
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        back to Today
-      </button>
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="flex items-baseline gap-4">
-          {/* Cache grade — big A/B/C/D/F next to the project name so
-              the user lands on this page already oriented to the
-              grade. The same letter shows on the action-plan section
-              below, but having it here means the rest of the page
-              (trend, tools, cache, sessions) reads in context. */}
+      {/* SmartBack reads `?return=<key>` from the URL and routes back
+          to the originating page (e.g. /context when the user clicked
+          a project tile from the cache grades). Falls back to Today
+          when no return context is present (direct deep-link). The
+          old hardcoded "back to Today" ignored the return trail and
+          always sent the user home. */}
+      <SmartBack fallback={onBack} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* LEFT — project label + name. Restored to the leading slot
+            so the page reads "this is project X" first; the grade is
+            a secondary accent on the right. Earlier we had the grade
+            on the left and it crowded the name. */}
+        <div>
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Project
+          </p>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+            <FolderGit2 className="h-5 w-5 self-center text-chart-1" />
+            <span className="font-mono">{data.project}</span>
+          </h1>
+        </div>
+
+        {/* RIGHT — metadata strip (last active, first seen, models)
+            with the cache-grade accent above. The grade sits flush
+            right so it's an end-of-line accent, not a left-side
+            heading. */}
+        <div className="flex flex-col items-end gap-2">
           {grade ? (
-            <div className="flex flex-col items-center">
+            <div className="flex items-baseline gap-2">
               <span className={cn('num text-5xl font-bold leading-none tracking-tight', grade.tone)}>
                 {grade.letter}
               </span>
-              <span className="num mt-0.5 text-[10px] tabular-nums text-muted-foreground">
-                {projectAgg ? formatPercent(projectAgg.reuse) : ''} reuse
-              </span>
+              <div className="flex flex-col text-right">
+                <span className={cn('num text-[12px] font-semibold tabular-nums', grade.tone)}>
+                  {projectAgg ? formatPercent(projectAgg.reuse) : ''} reuse
+                </span>
+                <span className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                  cache grade
+                </span>
+              </div>
             </div>
           ) : null}
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Project
-            </p>
-            <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-              <FolderGit2 className="h-5 w-5 self-center text-chart-1" />
-              <span className="font-mono">{data.project}</span>
-            </h1>
+          <div className="flex flex-wrap items-baseline justify-end gap-3 text-xs text-muted-foreground">
+            {l.last_active && (
+              <span className="num">last active {formatRelativeTime(l.last_active)}</span>
+            )}
+            {l.first_seen && (
+              <span className="num">first seen {formatRelativeTime(l.first_seen)}</span>
+            )}
+            {l.models.map((m) => (
+              <Badge key={m} variant="outline" className="font-mono text-[10px]">
+                {m.replace('claude-', '')}
+              </Badge>
+            ))}
           </div>
-        </div>
-        <div className="flex flex-wrap items-baseline gap-3 text-xs text-muted-foreground">
-          {l.last_active && (
-            <span className="num">last active {formatRelativeTime(l.last_active)}</span>
-          )}
-          {l.first_seen && (
-            <span className="num">first seen {formatRelativeTime(l.first_seen)}</span>
-          )}
-          {l.models.map((m) => (
-            <Badge key={m} variant="outline" className="font-mono text-[10px]">
-              {m.replace('claude-', '')}
-            </Badge>
-          ))}
         </div>
       </div>
     </div>

@@ -44,10 +44,13 @@ const TOOLTIP_KEYS = ['cache_read', 'cache_create', 'fresh_input', 'output'] as 
 // Stops the tape from blowing up on power users with 100+ sessions.
 const SESSIONS_PER_GROUP = 12;
 
-// How many project groups auto-expand. Top N by total leak so the
-// most-actionable groups are open; the rest collapse to one-line
-// summaries the user can click to expand.
-const AUTO_EXPAND_GROUPS = 3;
+// How many project groups auto-expand. Just the first one (the worst
+// by total leak, since groups are sorted desc by leak) — the rest
+// collapse to one-line summaries the user can click to expand.
+// Earlier we expanded 3, but the page got busy fast on portfolios
+// with many active projects. One open at a time keeps the focus on
+// where the leak is largest.
+const AUTO_EXPAND_GROUPS = 1;
 
 type ProjectGroup = {
   project: string;
