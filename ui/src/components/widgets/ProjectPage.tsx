@@ -236,19 +236,19 @@ function RangeStrip({
             )}
           </div>
 
-          {/* Range row — ALWAYS the same StatBox grid regardless of
-              whether the values match lifetime. The previous fix used
-              two different containers (banner vs grid) of different
-              intrinsic heights, which still caused the daily-spend
-              chart below to jitter on 7d↔30d toggle. Single layout,
-              identical row dimensions in every state. When a value
-              matches lifetime exactly, the StatBox renders the value
-              muted with `matches lifetime` as the sub — no duplicate
-              number drawn loud, no layout shift. */}
+          {/* Range row — same StatBox grid in every state so the
+              daily-spend chart below never shifts on 7d↔30d toggle.
+              Each value is always rendered (7d ⊆ 30d ⊆ lifetime, so
+              the value can only grow as the window widens). The sub
+              line carries the relation: "X% of lifetime" when the
+              window doesn't cover everything, "matches lifetime" when
+              it does. The user originally read em-dash placeholders
+              as "nil" — confusing when 7d showed values; we just
+              always show the real number now. */}
           <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-3">
             <StatBox
               kicker={`${range} · spend`}
-              value={r.cost_usd === l.cost_usd ? '—' : formatCost(r.cost_usd)}
+              value={formatCost(r.cost_usd)}
               sub={
                 r.cost_usd === l.cost_usd
                   ? 'matches lifetime'
@@ -256,11 +256,11 @@ function RangeStrip({
                   ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime`
                   : '—'
               }
-              tone={r.cost_usd === l.cost_usd ? 'muted' : 'primary'}
+              tone="primary"
             />
             <StatBox
               kicker={`${range} · tokens`}
-              value={r.tokens === l.tokens ? '—' : formatTokens(r.tokens)}
+              value={formatTokens(r.tokens)}
               sub={
                 r.tokens === l.tokens
                   ? 'matches lifetime'
@@ -268,11 +268,10 @@ function RangeStrip({
                   ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime`
                   : '—'
               }
-              tone={r.tokens === l.tokens ? 'muted' : 'default'}
             />
             <StatBox
               kicker={`${range} · sessions`}
-              value={r.sessions === l.sessions ? '—' : formatCount(r.sessions)}
+              value={formatCount(r.sessions)}
               sub={
                 r.sessions === l.sessions
                   ? 'matches lifetime'
@@ -280,7 +279,6 @@ function RangeStrip({
                   ? `${r.sessions} of ${l.sessions} lifetime`
                   : '—'
               }
-              tone={r.sessions === l.sessions ? 'muted' : 'default'}
             />
           </div>
 
