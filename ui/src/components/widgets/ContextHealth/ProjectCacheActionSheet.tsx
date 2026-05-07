@@ -6,7 +6,7 @@ import {
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { useDrillNav } from '@/lib/use-drill-nav';
-import { useCacheInsightsLatest } from '@/hooks/useApi';
+import { useCacheInsightsEstimate, useCacheInsightsLatest } from '@/hooks/useApi';
 import { api } from '@/lib/api';
 import { formatCost, formatTokens, formatPercent, formatPercentRaw, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,7 @@ import {
 import type {
   CacheInsightsRecipe,
   CacheInsightsReport,
+  CacheInsightsEstimate,
   ApiError,
 } from '@/lib/api';
 
@@ -46,6 +47,14 @@ export function ProjectCacheActionSheet({
   // LLM-synthesised insights for THIS project. Polls every 5 s while
   // generating; otherwise caches at 30 s staleTime.
   const insightsQuery = useCacheInsightsLatest(open ? project!.project : null);
+  // Per-preset cost estimate so the Generate buttons show concrete
+  // numbers ("$0.06 balanced") instead of generic ranges. Cheap to
+  // compute (pure arithmetic against the rate cache); cached at 5 min.
+  const estimateQuery = useCacheInsightsEstimate(
+    open ? project!.project : null,
+    open ? { sessions: project!.sessions } : null,
+  );
+  const estimate = estimateQuery.data ?? null;
   const llmReport = insightsQuery.data?.report ?? null;
   const llmFresh  = !!insightsQuery.data?.fresh;
   const llmReady  = llmReport?.status === 'ready' && !!llmReport.payload;
@@ -129,6 +138,7 @@ export function ProjectCacheActionSheet({
               generating={generating}
               loading={insightsQuery.isLoading}
               genError={genError}
+              estimate={estimate}
               onGenerate={onGenerate}
             />
 
@@ -186,13 +196,14 @@ export function ProjectCacheActionSheet({
 // ─── LLM Insights panel — primary content when ready ──────────────────────
 
 function InsightsPanel({
-  report, fresh, generating, loading, genError, onGenerate,
+  report, fresh, generating, loading, genError, estimate, onGenerate,
 }: {
   report: CacheInsightsReport | null;
   fresh: boolean;
   generating: boolean;
   loading: boolean;
   genError: string | null;
+  estimate: CacheInsightsEstimate | null;
   onGenerate: (preset?: 'premium' | 'balanced' | 'economy') => void | Promise<void>;
 }) {
   if (loading && !report) {
@@ -233,9 +244,19 @@ function InsightsPanel({
           <Button size="sm" onClick={() => onGenerate('balanced')}>
             <RefreshCw className="mr-1.5 h-3 w-3" />
             Retry · balanced
+            {estimate ? (
+              <span className="num ml-1.5 rounded bg-foreground/15 px-1 py-0.5 text-[10px] tabular-nums">
+                {formatCost(estimate.presets.balanced.cost_usd)}
+              </span>
+            ) : null}
           </Button>
           <Button size="sm" variant="outline" onClick={() => onGenerate('economy')}>
             Retry · economy
+            {estimate ? (
+              <span className="num ml-1.5 rounded bg-foreground/10 px-1 py-0.5 text-[10px] tabular-nums">
+                {formatCost(estimate.presets.economy.cost_usd)}
+              </span>
+            ) : null}
           </Button>
         </div>
       </div>
@@ -322,16 +343,35 @@ function InsightsPanel({
         <Button size="sm" onClick={() => onGenerate('balanced')}>
           <Sparkles className="mr-1.5 h-3 w-3" />
           Generate · balanced
+          {estimate ? (
+            <span className="num ml-1.5 rounded bg-foreground/15 px-1 py-0.5 text-[10px] tabular-nums">
+              {formatCost(estimate.presets.balanced.cost_usd)}
+            </span>
+          ) : null}
         </Button>
         <Button size="sm" variant="outline" onClick={() => onGenerate('premium')}>
-          Generate · premium
+          Premium
+          {estimate ? (
+            <span className="num ml-1.5 rounded bg-foreground/10 px-1 py-0.5 text-[10px] tabular-nums">
+              {formatCost(estimate.presets.premium.cost_usd)}
+            </span>
+          ) : null}
         </Button>
         <Button size="sm" variant="outline" onClick={() => onGenerate('economy')}>
-          Generate · economy
+          Economy
+          {estimate ? (
+            <span className="num ml-1.5 rounded bg-foreground/10 px-1 py-0.5 text-[10px] tabular-nums">
+              {formatCost(estimate.presets.economy.cost_usd)}
+            </span>
+          ) : null}
         </Button>
       </div>
       <p className="mt-2 text-[10px] text-muted-foreground">
-        Balanced: ~$0.05–0.20 · Premium (Opus): ~$0.30–1.00 · Economy (Haiku): ~$0.01–0.05
+        {estimate ? (
+          <>Estimates use {estimate.sampled} session{estimate.sampled === 1 ? '' : 's'} of this project's history. Actual cost may vary ±30%.</>
+        ) : (
+          <>Balanced: ~$0.05–0.20 · Premium (Opus): ~$0.30–1.00 · Economy (Haiku): ~$0.01–0.05</>
+        )}
       </p>
       {genError ? (
         <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/[0.05] px-2 py-1.5 text-[11px] text-destructive">

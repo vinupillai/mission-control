@@ -14,7 +14,6 @@ import { LoadingState } from '../charter/loading-states';
 const RANGES: { value: Range; label: string }[] = [
   { value: '7d',  label: '7 days' },
   { value: '30d', label: '30 days' },
-  { value: '90d', label: '90 days' },
 ];
 
 export function ContextHealthTab() {
@@ -36,7 +35,11 @@ export function ContextHealthTab() {
         <>
           <LeakHero data={data} />
           <CompositionStream data={data} />
-          <div className="grid gap-6 lg:grid-cols-2">
+          {/* Amortization + Grades subscribe to the same row tracks via
+              subgrid (rule 20e) — kicker / description / body (1fr) /
+              footer pin to shared tracks so heights match regardless of
+              how many tiles the grades card renders. */}
+          <div className="grid gap-6 lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr_auto]">
             <AmortizationCard data={data} />
             <ProjectGradesCard data={data} />
           </div>

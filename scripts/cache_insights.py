@@ -480,6 +480,101 @@ def latest_report(runtime: str, project: str) -> dict[str, Any] | None:
     return out
 
 
+def estimate_cost(
+    runtime: str,
+    project: str,
+    aggregates: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Estimate the cost of generating insights for this project under
+    each of the three presets, before the user clicks Generate. Pure
+    arithmetic against the live rate cache + the prompt token estimates
+    we know we'll send (system prompt + per-session metadata + sample
+    prompts + optional CLAUDE.md).
+
+    Returns a `{presets: {balanced, premium, economy}}` map; each entry
+    carries `cost_usd / input_tokens / output_tokens / models` so the
+    UI can render concrete numbers on the preset buttons rather than
+    the generic "$0.05–0.20" range we ship today.
+    """
+    # Estimate input tokens. We don't actually walk the JSONL here —
+    # this needs to be cheap to call repeatedly. Use the session count
+    # to approximate.
+    aggregates = aggregates or {}
+    session_count = int(aggregates.get("sessions") or 0) or _count_sessions(runtime, project)
+    sampled = min(session_count, MAX_SESSIONS_IN_CORPUS)
+
+    # System prompt is fixed (~3.0K tokens at 4 chars/token).
+    SYSTEM_TOKENS = 3_000
+    # Per-session: aggregates row (~80 tok) + 4 prompt samples × 75 tok
+    PER_SESSION_TOKENS = 400
+    # Optional CLAUDE.md (4K cap) — assume present for the estimate.
+    CLAUDE_MD_TOKENS = 1_000
+    # Aggregates block + framing.
+    FRAMING_TOKENS = 400
+
+    input_tokens = SYSTEM_TOKENS + FRAMING_TOKENS + CLAUDE_MD_TOKENS + sampled * PER_SESSION_TOKENS
+
+    # Output: 4K base + thinking budget per (model, effort). Tool-use
+    # output is small (the structured payload), but reasoning tokens
+    # can balloon — we estimate generously so the user isn't surprised.
+    presets: dict[str, Any] = {}
+    import llm_kit  # type: ignore[import-not-found]
+    EFFORT_THINK = {"low": 0, "medium": 4_000, "high": 8_000, "xhigh": 16_000, "max": 32_000}
+
+    for preset_name, stages in llm_kit.MODEL_PRESETS.items():
+        cfg = stages.get("insights") or stages["story"]
+        model = cfg["model"]
+        effort = cfg["effort"]
+        thinking = EFFORT_THINK.get(effort, 4_000)
+        # Output token estimate: 60% of the budget (most calls don't
+        # spend the full thinking budget, but we want a generous read).
+        output_tokens = int(0.6 * (4_000 + thinking))
+        rate_in, rate_out = llm_kit.live_rate_for_alias(model)
+        cost = (input_tokens * rate_in + output_tokens * rate_out) / 1_000_000
+        presets[preset_name] = {
+            "model":         model,
+            "effort":        effort,
+            "input_tokens":  input_tokens,
+            "output_tokens": output_tokens,
+            "cost_usd":      round(cost, 4),
+        }
+
+    return {
+        "project":       project,
+        "session_count": session_count,
+        "sampled":       sampled,
+        "presets":       presets,
+    }
+
+
+def _count_sessions(runtime: str, project: str) -> int:
+    """Just the session count — used by estimate_cost when the caller
+    didn't pass aggregates with the count."""
+    conn = connect()
+    init_schema(conn)
+    n = conn.execute(
+        "SELECT COUNT(*) AS n FROM sessions WHERE runtime = ? AND project = ?",
+        (runtime, project),
+    ).fetchone()["n"]
+    conn.close()
+    return int(n or 0)
+
+
+def in_flight_count(runtime: str) -> int:
+    """How many cache-insights generations are currently running for
+    the active runtime. Drives the sidebar badge — when > 0, the dot
+    pulses to remind the user a synthesis is in progress."""
+    conn = connect()
+    init_schema(conn)
+    ensure_table(conn)
+    n = conn.execute(
+        "SELECT COUNT(*) AS n FROM cache_insights_reports WHERE runtime = ? AND status = 'generating'",
+        (runtime,),
+    ).fetchone()["n"]
+    conn.close()
+    return int(n or 0)
+
+
 def is_fresh(report: dict[str, Any] | None) -> bool:
     """A report is 'fresh' if it's `ready` and was generated within
     `FRESHNESS_HOURS`. UI uses this to decide whether the regenerate

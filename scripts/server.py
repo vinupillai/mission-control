@@ -4654,6 +4654,31 @@ def cache_insights_latest(
     return {"report": rep, "fresh": is_fresh(rep)}
 
 
+@app.post("/api/cache/insights/estimate")
+def cache_insights_estimate(
+    body: dict[str, Any],
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Per-preset cost estimate for one project. Lightweight — pure
+    arithmetic against the live rate cache + the prompt-token shape
+    we know we'll send. The sheet renders the concrete numbers on
+    each preset button before the user clicks Generate."""
+    from cache_insights import estimate_cost
+    project = (body.get("project") or "").strip()
+    if not project:
+        raise HTTPException(status_code=400, detail="project required")
+    aggregates = body.get("aggregates") or {}
+    return estimate_cost(runtime, project, aggregates)
+
+
+@app.get("/api/cache/insights/in-flight")
+def cache_insights_in_flight(runtime: str = Query(...)) -> dict[str, Any]:
+    """How many cache-insights generations are currently running. Drives
+    the sidebar badge — when > 0, the dot pulses to remind the user."""
+    from cache_insights import in_flight_count
+    return {"count": in_flight_count(runtime)}
+
+
 @app.post("/api/cache/insights/generate")
 def cache_insights_generate(
     body: dict[str, Any],

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, ListTree, Sparkles } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatCost, formatTokens, formatPercent, formatPercentRaw } from '@/lib/format';
 import { Takeaway } from '../charter/Takeaway';
@@ -10,7 +11,14 @@ import {
   type ProjectAgg,
 } from './cache-actions';
 import { ProjectCacheActionSheet } from './ProjectCacheActionSheet';
+import { AllProjectsSheet } from './AllProjectsSheet';
 import type { ContextHealth } from '@/lib/api';
+
+/** Above this count, the at-a-glance tile grid stops scaling — switch
+ *  to the AllProjectsSheet list view instead. Tuned so the 3×3 grid
+ *  stays comfortable for the common "few projects" case but the long
+ *  tail (10+ projects) gets a list paradigm that scales to any N. */
+const TILE_GRID_LIMIT = 12;
 
 /**
  * Project cache grades card. Each tile shows a project's cache-reuse
@@ -46,9 +54,11 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
     return head;
   }, [projects, worstSignificant]);
   const [sheetProject, setSheetProject] = useState<ProjectAgg | null>(null);
+  const [allOpen, setAllOpen] = useState(false);
+  const showAllAffordance = projects.length > TILE_GRID_LIMIT;
 
   return (
-    <Card className="flex h-full flex-col">
+    <Card className="lg:row-span-4 lg:[grid-template-rows:subgrid]">
       <CardHeader className="pb-3">
         <div className="flex items-baseline justify-between gap-2">
           <div className="min-w-0">
@@ -90,6 +100,20 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
                 Widen the range above to see your full portfolio.
               </p>
             ) : null}
+            {/* "Show all (N)" — only renders when the portfolio has
+                more projects than the tile grid can comfortably hold.
+                Opens a list-view sheet that scales to any N. */}
+            {showAllAffordance ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-3 h-7 self-start text-[11px] text-muted-foreground hover:text-foreground"
+                onClick={() => setAllOpen(true)}
+              >
+                <ListTree className="mr-1.5 h-3 w-3" />
+                Show all {projects.length} projects
+              </Button>
+            ) : null}
             {worstSignificant ? (
               <StartHerePointer
                 project={worstSignificant}
@@ -103,6 +127,15 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
           </>
         )}
       </CardContent>
+
+      <AllProjectsSheet
+        projects={allOpen ? projects : null}
+        onOpenChange={(o) => { if (!o) setAllOpen(false); }}
+        onSelectProject={(p) => {
+          setAllOpen(false);
+          setSheetProject(p);
+        }}
+      />
 
       <ProjectCacheActionSheet
         project={sheetProject}

@@ -1657,6 +1657,25 @@ export type CacheInsightsGenerateResponse = {
   preset: string;
 };
 
+export type CacheInsightsPresetEstimate = {
+  model:         string;
+  effort:        string;
+  input_tokens:  number;
+  output_tokens: number;
+  cost_usd:      number;
+};
+
+export type CacheInsightsEstimate = {
+  project:       string;
+  session_count: number;
+  sampled:       number;
+  presets: {
+    premium:  CacheInsightsPresetEstimate;
+    balanced: CacheInsightsPresetEstimate;
+    economy:  CacheInsightsPresetEstimate;
+  };
+};
+
 export type EngineerInstallSdkResponse = {
   ok: boolean;
   log: string;
@@ -1978,6 +1997,13 @@ export const api = {
     preset?: EngineerPresetName;
   }) =>
     post<typeof body, CacheInsightsGenerateResponse>('/api/cache/insights/generate', body),
+  cacheInsightsEstimate: (body: {
+    project: string;
+    aggregates: Partial<CacheInsightsAggregates>;
+  }) =>
+    post<typeof body, CacheInsightsEstimate>('/api/cache/insights/estimate', body),
+  cacheInsightsInFlight: () =>
+    get<{ count: number }>('/api/cache/insights/in-flight'),
   charterCell: (component: string, lens: string, axis_val: string) =>
     get<CharterCellDetail>(`/api/harness/charter/cell?component=${encodeURIComponent(component)}&lens=${encodeURIComponent(lens)}&axis_val=${encodeURIComponent(axis_val)}`),
   charterCellDeep: (component: string, lens: string) =>

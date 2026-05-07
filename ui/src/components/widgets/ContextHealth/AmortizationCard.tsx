@@ -33,7 +33,7 @@ export function AmortizationCard({ data }: { data: ContextHealth }) {
   const returnedPct = (returned / max) * 100;
 
   return (
-    <Card className="flex h-full flex-col">
+    <Card className="lg:row-span-4 lg:[grid-template-rows:subgrid]">
       <CardHeader className="pb-3">
         <div className="flex items-baseline justify-between gap-2">
           <div className="min-w-0">

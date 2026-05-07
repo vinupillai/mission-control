@@ -626,6 +626,32 @@ export const useCacheInsightsLatest = (project: string | null) => {
   });
 };
 
+// Per-project, per-preset cost estimate. Cheap to call (pure
+// arithmetic against the rate cache) so we cache aggressively at the
+// project key.
+export const useCacheInsightsEstimate = (
+  project: string | null,
+  aggregates: Partial<import('@/lib/api').CacheInsightsAggregates> | null,
+) => {
+  return useRuntimeQuery({
+    queryKey: ['cache-insights-estimate', project, aggregates?.sessions ?? null],
+    queryFn:  () => api.cacheInsightsEstimate({ project: project!, aggregates: aggregates ?? {} }),
+    enabled:  !!project,
+    staleTime: 5 * 60_000,
+  });
+};
+
+// In-flight cache-insights generations across the active runtime.
+// Drives the sidebar badge — pulses while > 0. Polls at 10 s.
+export const useCacheInsightsInFlight = () => {
+  return useRuntimeQuery({
+    queryKey: ['cache-insights-in-flight'],
+    queryFn:  api.cacheInsightsInFlight,
+    refetchInterval: 10_000,
+    staleTime: 5_000,
+  });
+};
+
 export const useEngineer360Status = (enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['engineer-360-status'],

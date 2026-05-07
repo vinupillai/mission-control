@@ -16,7 +16,7 @@ import {
   UserCircle,
 } from 'lucide-react';
 import { useGlobalCockpitAlert } from '@/hooks/useGlobalCockpitAlert';
-import { useEngineer360Status, useRuntimes } from '@/hooks/useApi';
+import { useCacheInsightsInFlight, useEngineer360Status, useRuntimes } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
 
 // Bell-sticky behaviour: when an alert is firing on a non-Live screen, the
@@ -139,6 +139,12 @@ export function AppSidebar() {
   const e360Pending = e360Status?.pending ?? 0;
   const e360Unviewed = e360Status?.unviewed_ready ?? 0;
 
+  // Cache Insights — same pattern, scoped to /context. Pulses when a
+  // synthesis is running so the user knows to come back when they're
+  // navigating elsewhere.
+  const { data: cacheInsightsInFlight } = useCacheInsightsInFlight();
+  const cacheInsightsPending = cacheInsightsInFlight?.count ?? 0;
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -196,6 +202,9 @@ export function AppSidebar() {
                   : elevatedTop?.severity === 'warn'   ? 'bg-chart-1 text-foreground'
                   : 'bg-muted text-muted-foreground';
                 const showE360Badge = item.path === '/engineer-360' && (e360Pending > 0 || e360Unviewed > 0);
+                // Cache Insights pulses on /context while a generation
+                // runs. Same visual pattern as Engineer 360's pending dot.
+                const showCacheInsightsBadge = item.path === '/context' && cacheInsightsPending > 0;
                 return (
                   <SidebarMenuItem key={item.path}>
                     <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
@@ -215,6 +224,17 @@ export function AppSidebar() {
                                 <span className="num">{e360Unviewed}</span>
                               </span>
                             )}
+                          </span>
+                        )}
+                        {showCacheInsightsBadge && (
+                          <span
+                            className="ml-auto inline-flex items-center gap-1 group-data-[collapsible=icon]:hidden"
+                            title={`${cacheInsightsPending} cache insight${cacheInsightsPending === 1 ? '' : 's'} generating`}
+                          >
+                            <span className="inline-flex items-center gap-1 rounded-full border border-chart-1/40 bg-chart-1/[0.1] px-1.5 py-[1px] text-[10px] font-medium text-chart-1">
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-chart-1" />
+                              <span className="num">{cacheInsightsPending}</span>
+                            </span>
                           </span>
                         )}
                         {showBell && (
