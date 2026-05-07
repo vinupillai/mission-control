@@ -18,6 +18,7 @@ import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { Gauge } from '@/components/charts/Gauge';
 import { StatBox } from '@/components/widgets/StatBox';
 import { TokenCompositionStrip } from '@/components/widgets/SessionComposition';
+import { ErrorBadge } from '@/components/widgets/ErrorBadge';
 import { formatCost, formatDuration, formatCount, formatCountUnit, formatPercent, formatPercentRaw, formatTokens } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { ActivityGranularity } from '@/lib/api';
@@ -249,9 +250,7 @@ function SessionCard({
           </div>
           <div className="mt-1 num text-[11px] text-muted-foreground">
             {formatCount(s.calls)} call{s.calls === 1 ? '' : 's'}
-            {s.errors > 0 && (
-              <span className="ml-1 text-destructive">· {s.errors} err</span>
-            )}
+            <ErrorBadge errors={s.errors} sessionId={s.session_id} className="ml-1" />
             <span className="mx-1.5">·</span>
             {formatPercentRaw(pct)} of bucket · {s.tools.length} tool{s.tools.length === 1 ? '' : 's'}
             {s.total_tokens > 0 ? (

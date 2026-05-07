@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
+import { ErrorBadge } from '@/components/widgets/ErrorBadge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { Gauge } from '@/components/charts/Gauge';
@@ -473,9 +474,7 @@ function ToolMixCard({ data }: { data: ProjectDetail }) {
               <span className="truncate font-mono">{t.tool_name}</span>
               <span className="num ml-auto font-medium">{formatPercent(t.calls / total)}</span>
               <span className="num w-16 text-right text-muted-foreground">{formatCount(t.calls)}</span>
-              {t.errors > 0 && (
-                <span className="num w-12 text-right text-destructive">{formatCount(t.errors)} err</span>
-              )}
+              <ErrorBadge errors={t.errors} toolName={t.tool_name} className="w-12 text-right" prefix={null} />
             </li>
           ))}
         </ul>

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, Wrench } from 'lucide-react';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
@@ -7,13 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Separator } from '@/components/ui/separator';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
-import { Gauge } from '@/components/charts/Gauge';
-import { ChartLegend } from '@/components/charts/ChartLegend';
+import { Sparkline } from '@/components/charts/Sparkline';
 import { KpiTile } from './KpiTile';
 import { RankList, type RankItem } from './RankList';
+import { ErrorBadge } from './ErrorBadge';
 import { SessionCompositionCard } from './SessionComposition';
+import { SessionErrorsSheet } from './SessionErrorsSheet';
 import { SessionTimeline } from './SessionTimeline';
 import { StatBox } from './StatBox';
 import {
@@ -129,9 +130,21 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
         />
       </div>
 
-      {/* Lead with errors when this session has any — same pattern as
-          ToolDetailPage. Errors are the "what should I do here" answer; the
-          timeline / tools / cost are secondary context. */}
+      {/* Row 2 — Context composition is THE highlight. Answers "what kind
+          of session was this?" — the question every arrival path leads
+          with. Promoted above even the errors block: errors are an
+          actionable secondary signal, but composition is the character
+          headline. The errors KPI on the strip already pulls the eye
+          when N > 0; the recent-errors panel below pays off the click. */}
+      {compositionQuery.data && compositionQuery.data.total_events > 0 ? (
+        <SessionCompositionCard data={compositionQuery.data} />
+      ) : null}
+
+      {/* Row 3 — actionable errors detail. Below composition because
+          composition tells you whether this session was the kind of run
+          where errors matter; investigating them in context beats
+          diving in cold. Same pattern as ToolDetailPage — leads with
+          context, then errors. */}
       {s.error_count > 0 && errorsQuery.data && (
         <RecentErrorsCard
           errors={errorsQuery.data.errors}
@@ -139,20 +152,21 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
         />
       )}
 
+      {/* Row 3 — comparative meta. Single thin row that answers "is this
+          session unusual" relative to the fleet. Lightweight; sits
+          comfortably between the character row and the heavy
+          investigation pair. */}
       <RankRow rank={data.rank} sessionTokens={s.total_tokens} sessionCost={s.cost_usd} />
 
-      {compositionQuery.data && compositionQuery.data.total_events > 0 ? (
-        <SessionCompositionCard data={compositionQuery.data} />
-      ) : null}
-
-      <SessionTimeline
-        sessionId={s.session_id}
-        startedAt={s.started_at}
-        endedAt={s.ended_at}
-      />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ToolsCard tools={data.tools} />
+      {/* Row 4 — the primary investigation pair: Tools used + Cost
+          composition. This is what the user came here for in most
+          arrival paths (clicked from a recent-sessions row, a bucket
+          drill, a cost-detail link). Subgrid pins kicker / description /
+          body (1fr) / footer to shared tracks (rule 20e) so the cards
+          share top, centre-line, and bottom regardless of how many
+          tools fired or how dense the cost panel renders. */}
+      <div className="grid gap-6 md:grid-cols-2 md:grid-rows-[auto_auto_1fr_auto]">
+        <ToolsCard sessionId={s.session_id} tools={data.tools} />
         <CostCompositionCard
           input={s.input_tokens}
           output={s.output_tokens}
@@ -163,10 +177,26 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           durationMs={s.duration_ms}
           assistantTurns={s.assistant_turns}
           toolCount={s.tool_count}
+          deltas={data.deltas}
         />
       </div>
 
-      <DailyBreakdownCard daily={data.daily} deltas={data.deltas} />
+      {/* Row 5 — temporal shape across the session. Heavy visual but
+          deeper drill: only matters once the user knows what they're
+          looking at. */}
+      <SessionTimeline
+        sessionId={s.session_id}
+        startedAt={s.started_at}
+        endedAt={s.ended_at}
+      />
+
+      {/* Row 6 — cross-day audit. Often degenerate for single-day
+          sessions, hence demoted below the in-session timeline. */}
+      <DailyBreakdownCard
+        sessionId={s.session_id}
+        daily={data.daily}
+        deltas={data.deltas}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -233,8 +263,9 @@ function SurfaceHeader({
 
 
 function ToolsCard({
-  tools,
+  sessionId, tools,
 }: {
+  sessionId: string;
   tools: {
     tool_name: string; calls: number; errors: number;
     avg_ms: number | null; max_ms: number | null; share: number;
@@ -244,20 +275,24 @@ function ToolsCard({
     label: t.tool_name,
     value: `${formatCount(t.calls)}${t.avg_ms != null ? ` · ${formatDuration(t.avg_ms)}` : ''}`,
     share: t.share,
-    badge: t.errors > 0 ? `${t.errors} err` : undefined,
-    badgeTone: t.errors > 0 ? 'destructive' : 'muted',
+    // Per-tool err badge opens SessionErrorsSheet narrowed to this tool.
+    // CLAUDE.md rule 29 — every err badge is a drill, not decoration.
+    badge: t.errors > 0
+      ? <ErrorBadge errors={t.errors} sessionId={sessionId} toolName={t.tool_name} prefix={null} />
+      : undefined,
   }));
   return (
-    <Card className="flex h-full flex-col">
+    <Card className="md:row-span-4 md:[grid-template-rows:subgrid]">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">Tools used</CardTitle>
         <CardDescription className="text-xs">
           {tools.length} distinct tool{tools.length === 1 ? '' : 's'} · ranked by call count
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex-1">
+      <CardContent className="flex flex-col justify-start">
         <RankList items={items} empty="No tool calls in this session." />
       </CardContent>
+      <div /> {/* footer slot to match Cost card's anatomy — keeps both bottoms aligned */}
     </Card>
   );
 }
@@ -278,11 +313,12 @@ const DEFAULT_PRICING: [number, number, number, number] = [3, 15, 0.3, 3.75];
 
 function CostCompositionCard({
   input, output, cacheRead, cacheCreate, totalCost, model, durationMs,
-  assistantTurns, toolCount,
+  assistantTurns, toolCount, deltas,
 }: {
   input: number; output: number; cacheRead: number; cacheCreate: number;
   totalCost: number; model: string | null; durationMs: number | null;
   assistantTurns: number; toolCount: number;
+  deltas: { date: string; cost_usd: number }[];
 }) {
   const [pIn, pOut, pRead, pCreate] = PRICING[model ?? ''] ?? DEFAULT_PRICING;
   const cIn      = (input        * pIn)     / 1_000_000;
@@ -314,16 +350,30 @@ function CostCompositionCard({
   // been billed as input ($p_in) instead of $p_read; cache_create costs a
   // small premium over input ($p_create > $p_in). Net = read-savings minus
   // create-premium.
-  const cacheSaved = (cacheRead * (pIn - pRead)) / 1_000_000
-                   - (cacheCreate * (pCreate - pIn)) / 1_000_000;
+  const readSavings = (cacheRead * (pIn - pRead)) / 1_000_000;
+  const createPremium = (cacheCreate * (pCreate - pIn)) / 1_000_000;
+  const cacheSaved = readSavings - createPremium;
   const wouldHaveCost = totalCost + cacheSaved;
   const savingsPct = wouldHaveCost > 0 ? (cacheSaved / wouldHaveCost) * 100 : 0;
 
   const costPerTurn = assistantTurns > 0 ? totalCost / assistantTurns : null;
   const costPerTool = toolCount > 0 ? totalCost / toolCount : null;
+  const costPerMtokOut = output > 0 ? (totalCost / output) * 1_000_000 : null;
+
+  // Daily cost array for the burn-rate sparkline. Rolled up by date so a
+  // single day with multiple model rows collapses into one point.
+  const dailyCost = (() => {
+    const map = new Map<string, number>();
+    for (const d of deltas) map.set(d.date, (map.get(d.date) ?? 0) + d.cost_usd);
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v);
+  })();
+  const avgDaily = dailyCost.length > 0 ? totalCost / dailyCost.length : 0;
+  const peakDaily = dailyCost.length > 0 ? Math.max(...dailyCost) : 0;
 
   return (
-    <Card className="flex h-full flex-col">
+    <Card className="md:row-span-4 md:[grid-template-rows:subgrid]">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">Cost composition</CardTitle>
         <CardDescription className="text-xs">
@@ -331,86 +381,224 @@ function CostCompositionCard({
           {ratePerMin != null && ` · ${formatCost(ratePerMin)} / min`}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-1 flex-col items-center gap-4">
+      <CardContent className="flex flex-col gap-5">
+        {/* Donut + legend pair — composition in dollar terms */}
+        <div className="flex flex-col items-center gap-3">
+          <Donut
+            slices={slices}
+            size={140}
+            centerLabel={formatCost(totalCost)}
+            centerSub={`est. ${formatCost(totalEst)}`}
+            centerTooltip={
+              <div className="space-y-0.5 text-[11px]">
+                <div className="font-medium">Cost composition</div>
+                <div className="num text-muted-foreground">
+                  {formatCost(totalCost)} actual · {formatCost(totalEst)} estimated
+                  {model ? ` · ${model.replace('claude-', '')} rates` : ''}
+                </div>
+              </div>
+            }
+          />
+          <ul className="grid w-full grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+            {slices.map((s) => {
+              const pct = totalEst > 0 ? (s.value / totalEst) * 100 : 0;
+              return (
+                <li key={s.label} className="flex items-center gap-1.5">
+                  <span className={`h-2 w-2 rounded-sm ${s.colorClass} bg-current`} />
+                  <span className="truncate">{s.label}</span>
+                  <span className="num ml-auto text-muted-foreground">
+                    {formatPercentRaw(pct)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {/* Cache-savings donut — the counterfactual (no-cache) cost
+            decomposes cleanly into three slices that sum to the total:
+            what you actually paid + what caching saved + the premium
+            cache_create added. Donut > waterfall here because the math
+            is additive (actual + savings + premium = no-cache); a donut
+            makes that relationship visual at a glance, where four
+            sequential bars read as unrelated. */}
+        <CacheSavingsDonut
+          actualCost={totalCost}
+          readSavings={readSavings}
+          createPremium={createPremium}
+          wouldHaveCost={wouldHaveCost}
+          savingsPct={savingsPct}
+        />
+
+        {/* Burn-rate sparkline — cost per active day across the session's
+            lifetime, with avg + peak callouts. Useful for sessions that
+            span multiple days; degenerate but still informative on
+            single-day sessions (one tall bar). */}
+        {dailyCost.length > 0 ? (
+          <div className="space-y-1">
+            <div className="flex items-baseline justify-between text-[11px]">
+              <span className="text-muted-foreground">Burn rate · cost / day</span>
+              <span className="num text-muted-foreground">
+                avg <span className="font-medium text-foreground">{formatCost(avgDaily)}</span> · peak <span className="font-medium text-foreground">{formatCost(peakDaily)}</span>
+              </span>
+            </div>
+            <Sparkline
+              values={dailyCost}
+              width={260}
+              height={36}
+              area
+              className="w-full text-chart-1"
+            />
+          </div>
+        ) : null}
+      </CardContent>
+
+      {/* Footer slot — pinned to the bottom track via subgrid so both
+          cards' bottoms align. Four cells: cache saved, per-turn cost,
+          per-tool cost, $/Mtok output (the efficiency number). */}
+      <div className="grid grid-cols-2 gap-3 px-6 pb-6">
+        <StatBox
+          kicker="Cache saved"
+          value={cacheSaved > 0 ? formatCost(cacheSaved) : '—'}
+          sub={cacheSaved > 0 ? `${formatPercentRaw(savingsPct)} of uncached ${formatCost(wouldHaveCost)}` : 'no cache use'}
+          tone={cacheSaved > 0 ? 'positive' : 'default'}
+        />
+        <StatBox
+          kicker="$ / Mtok output"
+          value={costPerMtokOut != null ? formatCost(costPerMtokOut) : '—'}
+          sub={costPerMtokOut != null ? `${formatTokens(output)} output tokens` : 'no output'}
+          tone="default"
+        />
+        <StatBox
+          kicker="Per assistant turn"
+          value={costPerTurn != null ? formatCost(costPerTurn) : '—'}
+          sub={`${formatCount(assistantTurns)} turn${assistantTurns === 1 ? '' : 's'}`}
+        />
+        <StatBox
+          kicker="Per tool call"
+          value={costPerTool != null ? formatCost(costPerTool) : '—'}
+          sub={`${formatCount(toolCount)} call${toolCount === 1 ? '' : 's'}`}
+        />
+      </div>
+    </Card>
+  );
+}
+
+// Cache-savings donut — three-slice composition of the counterfactual
+// (no-cache) cost: actual + savings + premium = no-cache total. The
+// donut makes the additive relationship obvious in a way the prior
+// waterfall didn't (the four bars read as unrelated; the donut reads
+// as a single pie of "what your cost would have been without caching").
+function CacheSavingsDonut({
+  actualCost, readSavings, createPremium, wouldHaveCost, savingsPct,
+}: {
+  actualCost: number;
+  readSavings: number;
+  createPremium: number;
+  wouldHaveCost: number;
+  savingsPct: number;
+}) {
+  if (wouldHaveCost <= 0) return null;
+  const slices: DonutSlice[] = [
+    {
+      label: 'actual paid',
+      value: actualCost,
+      colorClass: 'text-primary',
+      tooltip: (
+        <div className="space-y-0.5 text-[11px]">
+          <div className="font-medium">Actual paid</div>
+          <div className="num text-muted-foreground">
+            {formatCost(actualCost)} ({formatPercentRaw((actualCost / wouldHaveCost) * 100)} of uncached)
+          </div>
+        </div>
+      ),
+    },
+    {
+      label: 'cache savings',
+      value: readSavings,
+      colorClass: 'text-chart-2',
+      tooltip: (
+        <div className="space-y-0.5 text-[11px]">
+          <div className="font-medium">Cache savings</div>
+          <div className="num text-muted-foreground">
+            − {formatCost(readSavings)} you didn't pay (cache_read tokens)
+          </div>
+        </div>
+      ),
+    },
+  ];
+  if (createPremium > 0) {
+    slices.push({
+      label: 'cache create premium',
+      value: createPremium,
+      colorClass: 'text-chart-1',
+      tooltip: (
+        <div className="space-y-0.5 text-[11px]">
+          <div className="font-medium">Cache create premium</div>
+          <div className="num text-muted-foreground">
+            + {formatCost(createPremium)} extra (cache_create costs more than input)
+          </div>
+        </div>
+      ),
+    });
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between text-[11px]">
+        <span className="text-muted-foreground">Counterfactual</span>
+        <span className="num text-muted-foreground">
+          would have cost <span className="font-medium text-foreground">{formatCost(wouldHaveCost)}</span> uncached
+        </span>
+      </div>
+      <div className="grid grid-cols-[auto_1fr] items-center gap-4">
         <Donut
           slices={slices}
-          size={140}
-          centerLabel={formatCost(totalCost)}
-          centerSub={`est. ${formatCost(totalEst)}`}
+          size={132}
+          centerLabel={formatCost(actualCost)}
+          centerSub={`${formatPercentRaw((actualCost / wouldHaveCost) * 100)} of uncached`}
           centerTooltip={
             <div className="space-y-0.5 text-[11px]">
-              <div className="font-medium">Cost composition</div>
+              <div className="font-medium">Cache impact</div>
               <div className="num text-muted-foreground">
-                {formatCost(totalCost)} actual · {formatCost(totalEst)} estimated
-                {model ? ` · ${model.replace('claude-', '')} rates` : ''}
+                {formatCost(actualCost)} actual + {formatCost(readSavings)} saved
+                {createPremium > 0 ? ` − ${formatCost(createPremium)} premium` : ''}
+                {' '}= {formatCost(wouldHaveCost)} no-cache
               </div>
             </div>
           }
         />
-        <ul className="grid w-full grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-          {slices.map((s) => {
-            const pct = totalEst > 0 ? (s.value / totalEst) * 100 : 0;
-            return (
-              <li key={s.label} className="flex items-center gap-1.5">
-                <span className={`h-2 w-2 rounded-sm ${s.colorClass} bg-current`} />
-                <span className="truncate">{s.label}</span>
-                <span className="num ml-auto text-muted-foreground">
-                  {formatPercentRaw(pct)}
-                </span>
-              </li>
-            );
-          })}
+        <ul className="grid gap-1.5 text-[11px]">
+          <li className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-sm bg-primary" />
+            <span className="text-muted-foreground">Actual paid</span>
+            <span className="num ml-auto font-medium tabular-nums">{formatCost(actualCost)}</span>
+          </li>
+          <li className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-sm bg-chart-2" />
+            <span className="text-muted-foreground">− cache read savings</span>
+            <span className="num ml-auto font-medium tabular-nums text-chart-2">− {formatCost(readSavings)}</span>
+          </li>
+          {createPremium > 0 ? (
+            <li className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-sm bg-chart-1" />
+              <span className="text-muted-foreground">+ cache create premium</span>
+              <span className="num ml-auto font-medium tabular-nums text-chart-1">+ {formatCost(createPremium)}</span>
+            </li>
+          ) : null}
+          <li className="flex items-center gap-2 border-t pt-1.5">
+            <span className="h-2 w-2 rounded-sm bg-muted-foreground/40" />
+            <span className="text-muted-foreground">No-cache total</span>
+            <span className="num ml-auto font-medium tabular-nums">{formatCost(wouldHaveCost)}</span>
+          </li>
         </ul>
-
-        <Separator />
-
-        <div className="grid w-full grid-cols-[auto_1fr] items-center gap-4">
-          <div className="flex flex-col items-center gap-1">
-            <Gauge
-              value={savingsPct / 100}
-              centerLabel={cacheSaved > 0 ? formatPercentRaw(savingsPct) : '0%'}
-              centerSub="cache saved"
-              colorClass="text-chart-2"
-              size={120}
-              tooltip={
-                cacheSaved > 0 ? (
-                  <div className="space-y-0.5 text-[11px]">
-                    <div className="font-medium">Cache savings</div>
-                    <div className="num text-muted-foreground">
-                      {formatPercentRaw(savingsPct)} saved · {formatCost(cacheSaved)} of {formatCost(wouldHaveCost)} (uncached)
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-[11px]">No cache use in this session.</div>
-                )
-              }
-            />
-            <ChartLegend
-              items={[{ kind: 'series', label: 'cache vs no-cache' }]}
-              className="text-chart-2"
-            />
-          </div>
-          <div className="grid gap-3">
-            <StatBox
-              kicker="Saved"
-              value={cacheSaved > 0 ? formatCost(cacheSaved) : '—'}
-              sub={cacheSaved > 0 ? `vs uncached ${formatCost(wouldHaveCost)}` : 'no cache use'}
-              tone={cacheSaved > 0 ? 'positive' : 'default'}
-            />
-            <StatBox
-              kicker="Per assistant turn"
-              value={costPerTurn != null ? formatCost(costPerTurn) : '—'}
-              sub={`${formatCount(assistantTurns)} turn${assistantTurns === 1 ? '' : 's'}`}
-            />
-            <StatBox
-              kicker="Per tool call"
-              value={costPerTool != null ? formatCost(costPerTool) : '—'}
-              sub={`${formatCount(toolCount)} call${toolCount === 1 ? '' : 's'}`}
-            />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      {savingsPct > 0 ? (
+        <p className="text-[10.5px] text-chart-2">
+          Caching saved <span className="num font-semibold">{formatPercentRaw(savingsPct)}</span> — you paid <span className="num font-semibold">{formatPercentRaw(100 - savingsPct)}</span> of the no-cache cost.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -486,8 +674,9 @@ function bandLabel(r: { rank: number; total: number }): string {
 }
 
 function DailyBreakdownCard({
-  daily, deltas,
+  sessionId, daily, deltas,
 }: {
+  sessionId: string;
   daily: { date: string; calls: number; errors: number }[];
   deltas: {
     date: string; model: string;
@@ -539,7 +728,7 @@ function DailyBreakdownCard({
           {rows.length} active day{rows.length === 1 ? '' : 's'} · calls, errors, tokens, cost per day
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-2.5">
+      <CardContent className="space-y-3">
         {rows.map((r) => {
           const dt = new Date(r.date + 'T00:00:00');
           const dayName = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -547,35 +736,87 @@ function DailyBreakdownCard({
           return (
             <div
               key={r.date}
-              className="grid grid-cols-1 items-center gap-2 rounded-md border bg-card/40 p-3 sm:grid-cols-[140px_1fr_auto]"
+              className="grid items-stretch gap-3 rounded-md border bg-card/40 p-3 md:grid-cols-[140px_1fr]"
             >
-              <div className="num text-xs">
-                <div className="text-foreground">{dayName}</div>
+              {/* Date column — left rail; stays narrow */}
+              <div className="num flex flex-col justify-center text-xs">
+                <div className="font-medium text-foreground">{dayName}</div>
                 <div className="text-muted-foreground">{r.date}</div>
               </div>
 
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="text-muted-foreground">tool calls</span>
-                <span className="num">
-                  {formatCount(r.calls)}
-                  {r.errors > 0 && (
-                    <span className="ml-1 text-destructive">· {r.errors} err</span>
-                  )}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-end gap-0.5 text-xs num min-w-[120px]">
-                <span className="text-foreground font-medium">{formatTokens(r.tokens)}</span>
-                <span className="text-muted-foreground">{formatCost(r.cost)}</span>
-                {r.billable > 0 && (
-                  <span className="text-muted-foreground">cache {formatPercent(cacheHit)}</span>
+              {/* Metric grid — 4 StatBoxes (calls, tokens, cost, cache).
+                  Errors render as a destructive-toned StatBox if > 0,
+                  otherwise the calls box absorbs the slot. The errors
+                  StatBox is a button that opens SessionErrorsSheet. */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {r.errors > 0 ? (
+                  <DailyErrorButton
+                    sessionId={sessionId}
+                    calls={r.calls}
+                    errors={r.errors}
+                  />
+                ) : (
+                  <StatBox kicker="Tool calls" value={formatCount(r.calls)} sub="0 errors" />
                 )}
+                <StatBox
+                  kicker="Tokens"
+                  value={formatTokens(r.tokens)}
+                  sub={`${r.models.size} model${r.models.size === 1 ? '' : 's'}`}
+                />
+                <StatBox kicker="Cost" value={formatCost(r.cost)} sub="day total" />
+                <StatBox
+                  kicker="Cache hit"
+                  value={r.billable > 0 ? formatPercent(cacheHit) : '—'}
+                  sub={r.billable > 0 ? `${formatTokens(r.cacheRead)} read` : 'no billable input'}
+                  tone={r.billable > 0 && cacheHit >= 0.8 ? 'positive' : 'default'}
+                />
               </div>
             </div>
           );
         })}
       </CardContent>
     </Card>
+  );
+}
+
+// Tool-call StatBox that doubles as a "click to see errors" launcher.
+// The err count opens the SessionErrorsSheet — no more dead-end "5 err"
+// text per CLAUDE.md rule 29 (UI feedback is rule-level: drill in
+// everywhere, not just on this surface). The shared <ErrorBadge>
+// component covers other surfaces; here we render a full StatBox-as-
+// button because the daily row is dense enough that a separate badge
+// would read as noise.
+function DailyErrorButton({
+  sessionId, calls, errors,
+}: {
+  sessionId: string;
+  calls: number;
+  errors: number;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Open ${errors} error${errors === 1 ? '' : 's'} for this day`}
+        className="rounded-md border border-destructive/40 bg-destructive/[0.04] p-2 text-left transition hover:border-destructive/60 hover:bg-destructive/[0.08]"
+      >
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-destructive">
+          Errors
+        </div>
+        <div className="num text-base font-semibold text-destructive tabular-nums">
+          {formatCount(errors)}
+        </div>
+        <div className="num text-[10.5px] text-muted-foreground">
+          of {formatCount(calls)} call{calls === 1 ? '' : 's'} · drill →
+        </div>
+      </button>
+      <SessionErrorsSheet
+        sessionId={open ? sessionId : null}
+        onOpenChange={(o) => { if (!o) setOpen(false); }}
+      />
+    </>
   );
 }
 

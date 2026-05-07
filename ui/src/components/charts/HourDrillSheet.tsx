@@ -15,6 +15,7 @@ import { Separator } from '@/components/ui/separator';
 import { MiniBars } from '@/components/charts/MiniBars';
 import { ChartLegend, INTENSITY_LEGEND } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { ErrorBadge } from '@/components/widgets/ErrorBadge';
 import {
   formatCount, formatCountUnit, formatDuration, formatPercent, formatPercentRaw,
 } from '@/lib/format';
@@ -182,7 +183,7 @@ function ToolsSection({
               <span className="truncate font-mono text-[12px]">{t.tool_name}</span>
               <span className="num text-xs text-muted-foreground">
                 {formatCountUnit(t.calls, 'call')} · {formatPercentRaw(pct)}
-                {t.errors > 0 && <span className="ml-1 text-destructive">· {t.errors} err</span>}
+                <ErrorBadge errors={t.errors} toolName={t.tool_name} className="ml-1" />
                 {t.avg_ms != null && (
                   <span className="ml-1.5 text-muted-foreground/70">· avg {formatDuration(t.avg_ms)}</span>
                 )}
@@ -234,7 +235,7 @@ function SessionsSection({
               <div className="mt-1 flex items-center justify-between text-xs">
                 <span className="num text-muted-foreground">
                   {formatCount(s.calls)} call{s.calls === 1 ? '' : 's'}
-                  {s.errors > 0 && <span className="ml-1 text-destructive">· {s.errors} err</span>}
+                  <ErrorBadge errors={s.errors} sessionId={s.session_id} className="ml-1" />
                 </span>
                 <span className="num text-muted-foreground">{formatPercentRaw(pct)}</span>
               </div>
