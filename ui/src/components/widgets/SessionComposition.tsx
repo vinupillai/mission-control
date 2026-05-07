@@ -93,6 +93,69 @@ export function SessionCompositionCard({ data }: { data: SessionComposition }) {
   );
 }
 
+// ─── Thin role-event strip — slide-card glimpse (lazy-loaded) ─────────────
+//
+// Same colour scheme + first-appearance ordering as the full
+// SessionCompositionCard, but in a compact strip layout fit for the
+// slide-card. Used by BucketDrillSheet's SessionCard once the user
+// expands the card and the role-event composition has been fetched.
+
+export function RoleCompositionStrip({
+  data, className,
+}: {
+  data: SessionComposition;
+  className?: string;
+}) {
+  const total = Object.values(data.counts).reduce((s, n) => s + (n ?? 0), 0);
+  if (total === 0) {
+    return (
+      <div className={cn('text-[10px] text-muted-foreground', className)}>
+        no event composition
+      </div>
+    );
+  }
+  const ordered = (() => {
+    const seen = new Set<ReplayEventKind>(data.kind_order);
+    const trail = REPLAY_KINDS.filter((k) => !seen.has(k));
+    return [...data.kind_order, ...trail].map((k) => ({
+      kind:  k,
+      count: data.counts[k] ?? 0,
+      share: total > 0 ? (data.counts[k] ?? 0) / total : 0,
+    }));
+  })();
+
+  return (
+    <div className={cn('space-y-1', className)}>
+      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted ring-1 ring-border/40">
+        {ordered.map((c) =>
+          c.share > 0 ? (
+            <div
+              key={c.kind}
+              className="h-full"
+              style={{ width: `${c.share * 100}%`, background: REPLAY_KIND_HSL[c.kind] }}
+              title={`${REPLAY_KIND_LABEL[c.kind]} · ${(c.share * 100).toFixed(1)}%`}
+            />
+          ) : null,
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-muted-foreground">
+        {ordered.map((c) => {
+          if (c.share <= 0) return null;
+          return (
+            <span key={c.kind} className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span aria-hidden className="h-1.5 w-1.5 rounded-sm" style={{ background: REPLAY_KIND_HSL[c.kind] }} />
+              <span>{REPLAY_KIND_LABEL[c.kind]}</span>
+              <span className="num font-medium tabular-nums text-foreground/80">
+                {(c.share * 100).toFixed(0)}%
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ─── Thin token-composition strip — slide-card glimpse ─────────────────────
 //
 // Drops onto BucketDrillSheet's SessionCard. The slide card list can have

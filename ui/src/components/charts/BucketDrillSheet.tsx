@@ -17,8 +17,9 @@ import { Separator } from '@/components/ui/separator';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { Gauge } from '@/components/charts/Gauge';
 import { StatBox } from '@/components/widgets/StatBox';
-import { TokenCompositionStrip } from '@/components/widgets/SessionComposition';
+import { RoleCompositionStrip, TokenCompositionStrip } from '@/components/widgets/SessionComposition';
 import { ErrorBadge } from '@/components/widgets/ErrorBadge';
+import { useSessionComposition } from '@/hooks/useApi';
 import { formatCost, formatDuration, formatCount, formatCountUnit, formatPercent, formatPercentRaw, formatTokens } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { ActivityGranularity } from '@/lib/api';
@@ -248,31 +249,35 @@ function SessionCard({
               </Badge>
             )}
           </div>
-          <div className="mt-1 num text-[11px] text-muted-foreground">
-            {formatCount(s.calls)} call{s.calls === 1 ? '' : 's'}
-            <ErrorBadge errors={s.errors} sessionId={s.session_id} className="ml-1" />
-            <span className="mx-1.5">·</span>
-            {formatPercentRaw(pct)} of bucket · {s.tools.length} tool{s.tools.length === 1 ? '' : 's'}
+          {/* Meta line — segments wrap atomically (each in
+              whitespace-nowrap) so a wrap can only happen at a `·`
+              separator. Without this, narrow card widths broke between
+              "4.90" and "M tok" mid-number, which read as a layout bug. */}
+          <div className="mt-1 num flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-muted-foreground">
+            <span className="whitespace-nowrap">
+              {formatCount(s.calls)} call{s.calls === 1 ? '' : 's'}
+            </span>
+            {s.errors > 0 ? (
+              <span className="whitespace-nowrap">
+                · <ErrorBadge errors={s.errors} sessionId={s.session_id} prefix={null} />
+              </span>
+            ) : null}
+            <span className="whitespace-nowrap">· {formatPercentRaw(pct)} of bucket</span>
+            <span className="whitespace-nowrap">· {s.tools.length} tool{s.tools.length === 1 ? '' : 's'}</span>
             {s.total_tokens > 0 ? (
               <>
-                <span className="mx-1.5">·</span>
-                {formatTokens(s.total_tokens)} tok · {formatCost(s.cost_usd)}
+                <span className="whitespace-nowrap">· {formatTokens(s.total_tokens)} tok</span>
+                <span className="whitespace-nowrap">· {formatCost(s.cost_usd)}</span>
               </>
             ) : null}
           </div>
-          {/* Token-composition glimpse — where the session's tokens went by
-              category (input / cache_read / cache_create / output). The
-              full role-event composition lives on /session/{id}; this is
-              the slide-card preview the user clicks through from. */}
-          {s.total_tokens > 0 ? (
-            <TokenCompositionStrip
-              className="mt-2"
-              input={s.input_tokens}
-              output={s.output_tokens}
-              cacheRead={s.cache_read_tokens}
-              cacheCreate={s.cache_create_tokens}
-            />
-          ) : null}
+          {/* Composition glimpse — when the card is collapsed we render
+              the cheap token-share strip (data already on the row). When
+              expanded, we lazy-fetch role-event composition via
+              /api/sessions/{id}/composition and swap to the richer view.
+              Lazy fetch keeps the slide open responsive when the bucket
+              has many sessions; only one fires at a time per expand. */}
+          <CompositionGlimpse session={s} expanded={isOpen} />
         </div>
       </button>
 
@@ -336,6 +341,38 @@ function SessionCard({
       </AnimatePresence>
     </div>
   );
+}
+
+/** Composition glimpse on the slide-card. When the card is collapsed
+ *  we render the cheap token-share strip (input / cache_read /
+ *  cache_create / output) since those numbers already live on the
+ *  session row — zero extra fetches. When the user expands the card we
+ *  lazy-fetch the role-event composition (user / assistant / thinking
+ *  / tool_use / tool_result / system) and swap to that strip — the
+ *  richer view, but only paid for on-demand. Only one card is
+ *  typically expanded at a time, so the JSONL parse cost stays bounded. */
+function CompositionGlimpse({ session, expanded }: { session: SessionRow; expanded: boolean }) {
+  const composition = useSessionComposition(expanded ? session.session_id : null);
+
+  // While expanded but composition is still loading, keep the token
+  // strip visible so the card doesn't visibly empty out mid-expand.
+  const showRoleStrip = expanded && composition.data && composition.data.total_events > 0;
+
+  if (showRoleStrip) {
+    return <RoleCompositionStrip className="mt-2" data={composition.data!} />;
+  }
+  if (session.total_tokens > 0) {
+    return (
+      <TokenCompositionStrip
+        className="mt-2"
+        input={session.input_tokens}
+        output={session.output_tokens}
+        cacheRead={session.cache_read_tokens}
+        cacheCreate={session.cache_create_tokens}
+      />
+    );
+  }
+  return null;
 }
 
 /** Tool-mix donut + error-rate gauge for an expanded session in the bucket drill.
