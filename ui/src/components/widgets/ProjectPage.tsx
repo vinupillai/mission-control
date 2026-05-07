@@ -4,7 +4,9 @@ import { useDrillNav } from '@/lib/use-drill-nav';
 import {
   ArrowLeft, ArrowUpRight, Coins, FolderGit2, Wrench, Zap,
 } from 'lucide-react';
-import { useProject } from '@/hooks/useApi';
+import { useContextHealth, useProject } from '@/hooks/useApi';
+import { aggregateProjects, letterGrade, type ProjectAgg } from '@/components/widgets/ContextHealth/cache-actions';
+import { ProjectCachePlanSection } from '@/components/widgets/ContextHealth/ProjectCachePlanSection';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -37,6 +39,17 @@ export function ProjectPage({ slug }: { slug: string }) {
   const drillNav = useDrillNav();
   const [{ value: range }, setRange] = usePreference('range.project');
   const { data, isLoading, error } = useProject(slug, range);
+  // Cache aggregates for this project — feed the new
+  // ProjectCachePlanSection (the action plan that used to live in the
+  // grades-card slider sheet, now hosted on the project page).
+  // ContextHealth fetches a 30d window across ALL projects; we filter
+  // client-side to this slug.
+  const { data: contextHealth } = useContextHealth('30d');
+  const projectAgg = useMemo<ProjectAgg | null>(() => {
+    if (!contextHealth) return null;
+    const aggs = aggregateProjects(contextHealth.sessions);
+    return aggs.find((p) => p.project === slug) ?? null;
+  }, [contextHealth, slug]);
 
   if (isLoading || !data) {
     if (error) {
@@ -63,7 +76,7 @@ export function ProjectPage({ slug }: { slug: string }) {
 
   return (
     <div className="space-y-6">
-      <Header data={data} onBack={() => navigate({ to: '/' })} />
+      <Header data={data} projectAgg={projectAgg} onBack={() => navigate({ to: '/' })} />
       <RangeStrip data={data} range={range} onRange={(v) => setRange({ value: v })} />
 
       <DailyTrendCard data={data} />
@@ -72,6 +85,13 @@ export function ProjectPage({ slug }: { slug: string }) {
         <ToolMixCard data={data} />
         <CacheCard data={data} />
       </div>
+
+      {/* Cache action plan — moved from the slider sheet on /context.
+          Lives here because the project page is where the user does
+          deep work; surfacing the plan inline (not in a popover)
+          keeps Generate + recipes + sessions table all in one
+          scrollable workspace. */}
+      {projectAgg ? <ProjectCachePlanSection project={projectAgg} /> : null}
 
       <SessionsCard
         data={data}
@@ -86,8 +106,15 @@ export function ProjectPage({ slug }: { slug: string }) {
 // One status row only — lifetime totals (sessions / tokens / cost) live in
 // the StatBox row below; the header itself stays narrative.
 
-function Header({ data, onBack }: { data: ProjectDetail; onBack: () => void }) {
+function Header({
+  data, projectAgg, onBack,
+}: {
+  data: ProjectDetail;
+  projectAgg: ProjectAgg | null;
+  onBack: () => void;
+}) {
   const l = data.lifetime;
+  const grade = projectAgg ? letterGrade(projectAgg.reuse) : null;
   return (
     <div className="space-y-3">
       <button
@@ -99,14 +126,31 @@ function Header({ data, onBack }: { data: ProjectDetail; onBack: () => void }) {
         back to Today
       </button>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            Project
-          </p>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            <FolderGit2 className="h-5 w-5 self-center text-chart-1" />
-            <span className="font-mono">{data.project}</span>
-          </h1>
+        <div className="flex items-baseline gap-4">
+          {/* Cache grade — big A/B/C/D/F next to the project name so
+              the user lands on this page already oriented to the
+              grade. The same letter shows on the action-plan section
+              below, but having it here means the rest of the page
+              (trend, tools, cache, sessions) reads in context. */}
+          {grade ? (
+            <div className="flex flex-col items-center">
+              <span className={cn('num text-5xl font-bold leading-none tracking-tight', grade.tone)}>
+                {grade.letter}
+              </span>
+              <span className="num mt-0.5 text-[10px] tabular-nums text-muted-foreground">
+                {projectAgg ? formatPercent(projectAgg.reuse) : ''} reuse
+              </span>
+            </div>
+          ) : null}
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+              Project
+            </p>
+            <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+              <FolderGit2 className="h-5 w-5 self-center text-chart-1" />
+              <span className="font-mono">{data.project}</span>
+            </h1>
+          </div>
         </div>
         <div className="flex flex-wrap items-baseline gap-3 text-xs text-muted-foreground">
           {l.last_active && (

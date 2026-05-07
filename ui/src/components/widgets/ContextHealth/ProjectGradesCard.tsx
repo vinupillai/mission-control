@@ -3,6 +3,7 @@ import { ArrowRight, ListTree, Sparkles } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { formatCost, formatTokens, formatPercent, formatPercentRaw } from '@/lib/format';
 import { Takeaway } from '../charter/Takeaway';
 import {
@@ -10,7 +11,6 @@ import {
   letterGrade,
   type ProjectAgg,
 } from './cache-actions';
-import { ProjectCacheActionSheet } from './ProjectCacheActionSheet';
 import { AllProjectsSheet } from './AllProjectsSheet';
 import type { ContextHealth } from '@/lib/api';
 
@@ -53,9 +53,19 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
     }
     return head;
   }, [projects, worstSignificant]);
-  const [sheetProject, setSheetProject] = useState<ProjectAgg | null>(null);
+  const drillNav = useDrillNav();
   const [allOpen, setAllOpen] = useState(false);
   const showAllAffordance = projects.length > TILE_GRID_LIMIT;
+  // Tile / pointer / row clicks now navigate to /project/{slug} where
+  // the cache action plan lives — replaced the prior slider sheet
+  // because the project page is the canonical home for deep work.
+  const openProject = (p: ProjectAgg) => {
+    if (p.project === '(no project)') return;
+    drillNav(
+      `/project/${encodeURIComponent(p.project)}#cache-plan`,
+      `Project · ${p.project}`,
+    );
+  };
 
   return (
     <Card className="lg:row-span-4 lg:[grid-template-rows:subgrid]">
@@ -87,7 +97,7 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
                 <ProjectTile
                   key={p.project}
                   project={p}
-                  onOpen={() => setSheetProject(p)}
+                  onOpen={() => openProject(p)}
                 />
               ))}
             </div>
@@ -117,7 +127,7 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
             {worstSignificant ? (
               <StartHerePointer
                 project={worstSignificant}
-                onOpen={() => setSheetProject(worstSignificant)}
+                onOpen={() => openProject(worstSignificant)}
               />
             ) : avgReuse >= 0.95 ? (
               <Takeaway>
@@ -133,13 +143,8 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
         onOpenChange={(o) => { if (!o) setAllOpen(false); }}
         onSelectProject={(p) => {
           setAllOpen(false);
-          setSheetProject(p);
+          openProject(p);
         }}
-      />
-
-      <ProjectCacheActionSheet
-        project={sheetProject}
-        onOpenChange={(o) => { if (!o) setSheetProject(null); }}
       />
     </Card>
   );

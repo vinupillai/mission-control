@@ -9,6 +9,7 @@ import {
   formatCost, formatTokens, formatPercent, formatPercentRaw, formatCountUnit,
 } from '@/lib/format';
 import { Takeaway } from '../charter/Takeaway';
+import { letterGrade } from './cache-actions';
 import type { ContextHealth } from '@/lib/api';
 
 type Session = ContextHealth['sessions'][number];
@@ -37,6 +38,26 @@ const TOOLTIP_KEYS = ['cache_read', 'cache_create', 'fresh_input', 'output'] as 
  * offenders on top regardless of whether anyone crosses the danger
  * thresholds. Click a row to drill.
  */
+// How many sessions to render inside an expanded project group. Beyond
+// this, a "View all in /project/{slug}" link sends the user to the
+// project page where ALL sessions are listed in the SessionsCard.
+// Stops the tape from blowing up on power users with 100+ sessions.
+const SESSIONS_PER_GROUP = 12;
+
+// How many project groups auto-expand. Top N by total leak so the
+// most-actionable groups are open; the rest collapse to one-line
+// summaries the user can click to expand.
+const AUTO_EXPAND_GROUPS = 3;
+
+type ProjectGroup = {
+  project: string;
+  rows:    EnrichedRow[];
+  total_leak: number;
+  total_billable: number;
+  total_cost: number;
+  reuse: number;
+};
+
 export function SessionLeakTape({ data }: { data: ContextHealth }) {
   const drillNav = useDrillNav();
   const sessions = data.sessions;
@@ -44,15 +65,64 @@ export function SessionLeakTape({ data }: { data: ContextHealth }) {
   const [sortKey, setSortKey] = useState<SortKey>('leak_usd');
   const [asc, setAsc] = useState(false);
 
-  const rows = useMemo(() => {
-    const enriched = sessions.map((s) => enrich(s));
-    enriched.sort((a, b) => {
-      const av = a[sortKey];
-      const bv = b[sortKey];
-      return asc ? av - bv : bv - av;
-    });
-    return enriched;
+  // Group by project so the tape stays navigable at 100+ sessions.
+  // Each group is collapsible; top groups by leak auto-expand.
+  const groups = useMemo<ProjectGroup[]>(() => {
+    const map = new Map<string, ProjectGroup>();
+    for (const s of sessions) {
+      const project = s.project ?? '(no project)';
+      const r = enrich(s);
+      const g = map.get(project) ?? {
+        project, rows: [], total_leak: 0, total_billable: 0, total_cost: 0, reuse: 0,
+      };
+      g.rows.push(r);
+      g.total_leak     += s.leak_usd;
+      g.total_billable += s.billable_tokens;
+      g.total_cost     += s.cost_usd;
+      map.set(project, g);
+    }
+    const out = [...map.values()];
+    // Sort rows inside each group by the active sort key
+    for (const g of out) {
+      g.rows.sort((a, b) => {
+        const av = a[sortKey]; const bv = b[sortKey];
+        return asc ? av - bv : bv - av;
+      });
+      let totalRead = 0;
+      for (const r of g.rows) totalRead += r.cache_read_tokens;
+      g.reuse = g.total_billable > 0 ? totalRead / g.total_billable : 0;
+    }
+    // Sort groups by total_leak desc — most-actionable first.
+    out.sort((a, b) => b.total_leak - a.total_leak);
+    return out;
   }, [sessions, sortKey, asc]);
+
+  // Default-expanded groups (top-N by leak). These auto-expand without
+  // any user interaction; the rest stay collapsed.
+  const autoExpanded = useMemo(() => {
+    const set = new Set<string>();
+    for (const g of groups.slice(0, AUTO_EXPAND_GROUPS)) set.add(g.project);
+    return set;
+  }, [groups]);
+  // Manually-toggled groups — flips the default. If a group is
+  // auto-expanded and the user toggles it, it ends up collapsed.
+  // If a group is auto-collapsed and the user toggles, it ends up
+  // expanded. Tracking the toggle (not the absolute state) keeps the
+  // auto-expand rule live as `groups` changes (e.g. when sessions
+  // refresh).
+  const [toggled, setToggled] = useState<Set<string>>(() => new Set());
+  const isExpanded = (project: string) => {
+    const isAuto = autoExpanded.has(project);
+    return toggled.has(project) ? !isAuto : isAuto;
+  };
+  const toggleGroup = (project: string) => {
+    setToggled((prev) => {
+      const next = new Set(prev);
+      if (next.has(project)) next.delete(project);
+      else next.add(project);
+      return next;
+    });
+  };
 
   const tokensMax = useMemo(
     () => Math.max(1, ...sessions.map((s) => s.total_tokens)),
@@ -100,16 +170,27 @@ export function SessionLeakTape({ data }: { data: ContextHealth }) {
               </div>
             </div>
 
-            <ul className="space-y-1">
-              {rows.map((r) => (
-                <SessionRow
-                  key={r.session_id}
-                  row={r}
+            {/* Grouped by project — each project is a collapsible group
+                with a header showing summary stats. Top groups by leak
+                auto-expand; the rest collapse to one-line summaries.
+                Scales to 100s of sessions across many projects without
+                blowing up the card's vertical footprint. */}
+            <ul className="space-y-2">
+              {groups.map((g) => (
+                <ProjectGroupBlock
+                  key={g.project}
+                  group={g}
+                  expanded={isExpanded(g.project)}
+                  onToggle={() => toggleGroup(g.project)}
                   tokensMax={tokensMax}
                   target={target}
-                  onClick={() => drillNav(
+                  onSessionClick={(r) => drillNav(
                     `/session/${r.session_id}`,
                     `Session · ${r.project ?? r.session_id.slice(0, 6)}`,
+                  )}
+                  onProjectClick={() => drillNav(
+                    `/project/${encodeURIComponent(g.project)}`,
+                    `Project · ${g.project}`,
                   )}
                 />
               ))}
@@ -149,6 +230,90 @@ type EnrichedRow = Session & {
   fresh_input_share: number;
   output_share: number;
 };
+
+/** One project group row in the SessionLeakTape. Header is always
+ *  visible (grade · project · session count · total leak); body
+ *  expands to show the top sessions in this project, capped at
+ *  SESSIONS_PER_GROUP with a "View all in /project/{slug}" link to
+ *  the project page when more sessions exist. */
+function ProjectGroupBlock({
+  group, expanded, onToggle, tokensMax, target, onSessionClick, onProjectClick,
+}: {
+  group: ProjectGroup;
+  expanded: boolean;
+  onToggle: () => void;
+  tokensMax: number;
+  target: number;
+  onSessionClick: (r: EnrichedRow) => void;
+  onProjectClick: () => void;
+}) {
+  const grade = letterGrade(group.reuse);
+  const visible = expanded ? group.rows.slice(0, SESSIONS_PER_GROUP) : [];
+  const hidden  = Math.max(0, group.rows.length - SESSIONS_PER_GROUP);
+  const isPlaceholder = group.project === '(no project)';
+  return (
+    <li className="overflow-hidden rounded-md border bg-card">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className={cn(
+          'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-accent/30',
+          grade.tier <= 3 && 'border-l-[3px] border-chart-5/60',
+        )}
+      >
+        <span className={cn('num text-xl font-bold leading-none tracking-tight w-8 shrink-0', grade.tone)}>
+          {grade.letter}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2">
+            <span className={cn('truncate text-[12.5px] font-medium', isPlaceholder && 'italic text-muted-foreground')}>
+              {isPlaceholder ? group.project : <span className="font-mono">{group.project}</span>}
+            </span>
+            <span className="num text-[10.5px] text-muted-foreground">
+              {formatPercent(group.reuse)} reuse
+            </span>
+          </div>
+          <div className="num mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[10px] text-muted-foreground">
+            <span className="whitespace-nowrap">{formatCountUnit(group.rows.length, 'session')}</span>
+            <span className="whitespace-nowrap">· {formatTokens(group.total_billable)} billable</span>
+            <span className="whitespace-nowrap">· {formatCost(group.total_cost)}</span>
+            {group.total_leak > 0 ? (
+              <span className="whitespace-nowrap text-chart-5">· {formatCost(group.total_leak)} leak</span>
+            ) : null}
+          </div>
+        </div>
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          {expanded ? 'collapse' : 'expand'}
+        </span>
+      </button>
+      {expanded ? (
+        <div className="border-t bg-muted/10 p-2">
+          <ul className="space-y-1">
+            {visible.map((r) => (
+              <SessionRow
+                key={r.session_id}
+                row={r}
+                tokensMax={tokensMax}
+                target={target}
+                onClick={() => onSessionClick(r)}
+              />
+            ))}
+          </ul>
+          {hidden > 0 && !isPlaceholder ? (
+            <button
+              type="button"
+              onClick={onProjectClick}
+              className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-muted-foreground transition hover:text-foreground"
+            >
+              View all {group.rows.length} sessions in {group.project} →
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
 
 function enrich(s: Session): EnrichedRow {
   const total = Math.max(s.total_tokens, 1);
