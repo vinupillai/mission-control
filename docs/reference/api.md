@@ -55,7 +55,8 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | `GET /api/sessions/by-project?range=&limit=` | Sessions grouped by project |
 | `GET /api/sessions/{id}` | Per-session drill — metadata, per-tool breakdown, daily rollup |
 | `GET /api/sessions/{id}/errors` | Errored tool calls for one session |
-| `GET /api/sessions/{id}/replay?max_events=` | Time-travel events + context-fill |
+| `GET /api/sessions/{id}/replay?max_events=` | Time-travel events + context-fill (`max_events`: 1–20000, default 3000; UI exposes a 3k/5k/10k/20k picker) |
+| `GET /api/sessions/{id}/composition` | Lightweight role-event composition (counts + first-appearance order + total_events + truncated). ~250 bytes regardless of session size; powers `/session/{id}` row-2 highlight and BucketDrillSheet's lazy glimpse. |
 | `GET /api/sessions/live` | In-flight sessions for the cockpit |
 
 ## Activity
@@ -63,7 +64,7 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/activity/timeline?granularity=&buckets=&bucket_seconds=&start_iso=&session_id=` | N-bucket strip |
-| `GET /api/activity/bucket?ts=&granularity=&bucket_seconds=&session_id=` | Drill into a single bucket |
+| `GET /api/activity/bucket?ts=&granularity=&bucket_seconds=&session_id=` | Drill into a single bucket. Each session row carries lifetime totals (`total_tokens`, `cost_usd`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_create_tokens`) so the BucketDrillSheet can render token-composition glimpses without per-row fetches. |
 | `GET /api/activity/hour-of-day?days=` | Hour buckets across N days |
 | `GET /api/activity/hour-detail?hour=&days=` | Single-hour drill (per-day, weekday, top tools, top sessions) |
 | `GET /api/activity/hour-matrix?days=` | Weekday × hour heatmap matrix |

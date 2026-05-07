@@ -26,6 +26,9 @@ A short string declared by a runtime adapter (`sessions`, `skills`, `mcp`, `goal
 ### Capability gating
 The mechanism that hides UI elements when the active runtime doesn't support the underlying concept. Sub-agents tab is hidden on Codex (no `subagents_anthropic_style`); Goals tab is hidden on Claude Code (no `goals_codex_style`). → `15-multi-runtime-seam.md`.
 
+### Cache-savings donut
+The three-slice donut on `/session/{id}`'s Cost composition card. Total = the no-cache counterfactual; slices = actual paid + cache savings (the "minus") + cache create premium (the "plus"). Replaced an earlier 4-row waterfall whose math read as misaligned. Legend mirrors the equation: No-cache total → − savings → + premium → = Actual paid. → `drill-pages.md`.
+
 ### Closing loop
 The pattern: detector observes a defect → emits an action → user clicks Apply → file is written to the substrate → audit row inserted. The loop "closes" because the dashboard doesn't just observe; it acts. → `40-closing-loop.md`.
 
@@ -53,8 +56,14 @@ Human-in-the-loop. A dispatcher-spawned `claude -p` child that runs in `stream` 
 ### Harness
 The system around the model: tools, permissions, sub-agents, persistence, hooks, plugins, the agent loop. Pillar 2 of the dashboard. The `/harness` hub. → `23-screens-harness.md`.
 
+### ErrorBadge pattern
+Every "· N err" badge across the dashboard is a real drill — never decorative. Shared `<ErrorBadge>` component: session-scoped opens `<SessionErrorsSheet>` (optionally narrowed via `toolName`); tool-scoped (no sessionId) navigates to `/tool-detail/{name}`; renders nothing when `errors === 0`. Per CLAUDE.md rule 29 — UI feedback is rule-level. → `drill-pages.md`.
+
 ### Engineer 360°
 The ceremonial-report hub at `/engineer-360`. Reads your past *user prompts only* (no tool calls / responses) over a chosen window, runs them through a map-reduce LLM pipeline (synopsis + story + patterns + forward), and renders the result as a paged magazine diary. Opt-in, on-demand, archived to `~/dna/360-history/`. → `engineer-360.md`.
+
+### Hidden signals
+Engineer 360° report section. Patterns the engineer expresses without naming them — "I noticed you do X" feedback the synthesis derives from the prompt corpus. Optional; rendered only when populated. Sits between Gaps and Innovation seeds in the diary; emerges from the patterns reduce stage. → `engineer-360.md`.
 
 ### Hub
 A top-level navigation surface in the sidebar. Five hubs: Today, Live, Context, Harness, Library. Each hub has its own URL (`/today`, `/live`, etc.) and may host tabs.
@@ -76,6 +85,9 @@ The Engineer 360° generation strategy: an N-way parallel "map" (one synopsis pe
 
 ### Optional SDK
 A provider Python SDK (`anthropic`, `openai`, …) that the Engineer 360° hub depends on but other hubs don't. Deliberately excluded from `scripts/requirements.txt` so Codex-only users don't carry the Anthropic SDK and vice versa. The hub renders a SetupRequiredCard with a one-click **Install now** button when it detects a missing SDK; the server invalidates the importlib cache on success so no restart is needed. → `engineer-360.md`.
+
+### Startup ideas
+Engineer 360° report section. Ventures the engineer could BUILD as a new product, distinct from Innovation seeds (extensions of current work). Each card carries a pitch, the pain, the wedge (why THIS founder), first users, and evidence. Optional; rendered only when populated. Emerges from the forward reduce stage. → `engineer-360.md`.
 
 ### Pillar
 One of two top-level lenses on every session. Pillar 1 = context management (the Today / Live / Context hubs). Pillar 2 = harness engineering (the Harness hub).

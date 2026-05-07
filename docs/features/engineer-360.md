@@ -49,12 +49,14 @@ Pages, in order:
 | Through-lines        | Connections you didn't explicitly draw — overlap between projects, recurring framings                         |
 | Strengths            | What worked well, with provenance                                                                             |
 | Gaps                 | What was hand-wavy or unfinished                                                                              |
-| Innovation seeds     | Adjacent-possible ideas the synthesis surfaced                                                                 |
+| **Hidden signals**   | Patterns you express without naming them — "I noticed you do X" feedback the synthesis surfaces from the corpus, with evidence quotes. Optional; rendered only when populated. |
+| Innovation seeds     | Adjacent-possible ideas the synthesis surfaced — extensions of current work                                   |
+| **Startup ideas**    | Ventures you could BUILD as a new product, distinct from extensions of current work. Each carries a pitch, the pain, the wedge (why THIS founder), first users, and evidence. Optional; rendered only when populated. |
 | Future agenda        | Concrete next-month ledger items                                                                              |
 | Pull quotes          | Verbatim or near-verbatim phrases from your prompts                                                            |
 | Closing              | One-paragraph send-off                                                                                        |
 
-Items per page is **layout-aware**. Spread mode chunks smaller because pages are narrower and descriptions wrap to roughly twice as many lines — atlas is `3 / page` in spread vs `4 / page` in single, and the same shape applies to connections, strengths, gaps, seeds, and quotes. Long descriptions never get clipped at the bottom; they overflow into the next page of the same kind.
+Items per page is **layout-aware**. Spread mode chunks smaller because pages are narrower and descriptions wrap to roughly twice as many lines — atlas is `3 / page` in spread vs `4 / page` in single, and the same shape applies to connections / strengths / gaps / hidden_signals / seeds / startup_ideas / quotes. Long descriptions never get clipped at the bottom; they overflow into the next page of the same kind. Startup ideas chunk smallest (2 / page in single, 1 / page in spread) because each card carries five fields.
 
 ## The pipeline
 

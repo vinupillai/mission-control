@@ -10,17 +10,45 @@ Reached by clicking a row in a hub panel. Each drill uses the project's "return-
 
 ## `/session/{id}` — Session detail
 
-`SessionDetailPage`. Reads `/api/sessions/{id}` (runtime-scoped — returns 404 when the active workspace doesn't own this session id).
+`SessionDetailPage`. Reads `/api/sessions/{id}` plus `/api/sessions/{id}/composition` (runtime-scoped — both return 404 when the active workspace doesn't own this session id).
 
-### Panels
+### Anatomy (top-to-bottom, user-lens ordered)
 
-- **Header** — project, model, started, duration, tokens, cost, tools, errors. Each as `<StatBox>`.
-- **Per-tool breakdown** — ranked-bar of tool calls with error counts.
-- **Daily rollup** — for sessions spanning multiple days, the per-date contribution.
-- **Recent errors** — list with truncated stderr (drill into `<SessionErrorsSheet>` for the full set).
-- **Replay link** — "Open in Replay →" goes to `/replay/{id}`.
+The page is ordered by what arrival paths actually need answered, in order. Errors-or-prescription first; deepest drills last.
 
-Errors expand into the `<SessionErrorsSheet>` — sheet primitive that lists every errored tool call with full error text (truncated to 4 KB at sync time).
+| Row | Panel | Question it answers |
+| :-- | :---- | :------------------ |
+| 1 | Header + KPI tiles (tokens / cost / cache / tool calls) | "What is this session?" |
+| 2 | **Context composition** (`<SessionCompositionCard>`) | **"What kind of session was this?"** — the highlight: stacked role-event bar (User / Assistant / Thinking / Tool Use / Tool Result / System) ordered by first appearance. Promoted above the errors block per UX feedback because composition tells you whether errors matter in context. Reads from the lightweight `/api/sessions/{id}/composition` endpoint (~250 bytes regardless of session size). |
+| 3 | RecentErrors (only when error_count > 0) | "Did anything break?" |
+| 4 | RankRow | "Is this session unusual?" — single thin row, project + global rank by tokens + cost |
+| 5 | **Tools used + Cost composition** (subgrid pair) | **The primary investigation block.** Subgrid-aligned (rule 20e) so kicker / description / body (1fr) / footer pin to shared tracks regardless of how many tools fired. |
+| 6 | SessionTimeline | "What shape did the session have over time?" — bucketed activity strip |
+| 7 | DailyBreakdown | "Day-by-day audit?" — often degenerate for single-day sessions |
+| 8 | Identifiers | Debug metadata (session_id, cwd, git_branch, file paths) |
+
+### Cost composition — the donut + sparkline + footer
+
+Replaces the older single-donut view. Three layers, vertically stacked inside the card:
+
+1. **Cost decomposition donut** — total = actual cost, sliced by output / cache create / input / cache read.
+2. **Cache-savings donut** — three-slice view of the *counterfactual*: actual paid + cache savings (the "minus") + cache create premium (the "plus") = no-cache total. Legend reads top-to-bottom as the equation it represents (No-cache total → − savings → + premium → = Actual paid). Replaced an earlier 4-row waterfall whose math was hard to read.
+3. **Burn-rate sparkline** — cost-per-active-day with avg + peak callouts.
+
+Footer is a 4-cell `<StatBox>` grid: cache saved · $/Mtok output · per assistant turn · per tool call.
+
+### Daily breakdown — drillable
+
+Each row is a 4-column StatBox grid (tool calls / tokens / cost / cache hit). When `errors > 0` the calls cell is replaced by a destructive-toned button ("Errors · N · drill →") that opens `<SessionErrorsSheet>` filtered to that day. No more dead-end `· 5 err` text.
+
+### `<ErrorBadge>` pattern (rule 29)
+
+Every "· N err" badge across the app is now a real drill. Per CLAUDE.md rule 29 (UI feedback is rule-level), the pattern was applied wherever a plain-text err count surfaced — Tools used (per tool, narrows the SessionErrorsSheet to that tool), HourDrillSheet sessions list, BucketDrillSheet's SessionCard, ProjectPage tools list, daily breakdown rows.
+
+The shared `<ErrorBadge errors={n} sessionId={id} toolName={t}>` component:
+- session-scoped → opens `<SessionErrorsSheet>` (with optional toolFilter)
+- tool-scoped (no sessionId) → navigates to `/tool-detail/{name}`
+- renders nothing when `errors === 0`
 
 ## `/replay/{id}` — Time-travel replay
 
@@ -30,13 +58,13 @@ The heaviest surface in the app — sessions with thousands of turns render thou
 
 ### Panels
 
-The page was redesigned around **composition** rather than playback — most users land here from a recent-error row on Tool / Session detail, with the cursor pre-positioned on the failing tool result so the EventDetail shows the error text immediately.
+The page is now strictly about **time-travel** — most users land here from a recent-error row on Tool / Session detail, with the cursor pre-positioned on the failing tool result so the EventDetail shows the error text immediately. The static "context composition" view (where the tokens went by role across the whole session) lives on `/session/{id}` — it's a character profile, not a time-travel concern.
 
-- **Header** — session metadata + event count + back-with-context. Deep links from drills carry `?event=tool_use_id` so a refresh keeps the cursor.
-- **`<ContextCompositionBar>`** — stacked fill across the whole timeline, one column per turn. Bands stack User / Assistant / Thinking / Tool Use / Tool Result / System; the column's height is the input-token count at that turn.
-- **Phase strip** — banded ribbon underneath the fill. Bands mark "exploration" / "execution" / "consolidation" phases inferred from the role mix; useful for spotting a session that never escaped exploration.
+- **Header** — session metadata + event count + max-events picker + back-with-context. Deep links from drills carry `?event=tool_use_id` so a refresh keeps the cursor.
+- **Max-events picker** — segmented control with `3k / 5k / 10k / 20k` next to "Show:". Default is 3k for performance (a 20k-event replay is ~30 MB JSON). Picker changes re-key the React Query and refetch the larger payload; `placeholderData: (prev) => prev` keeps the previous data mounted so the page doesn't flash its skeleton on swap. An inline Loader2 spinner marks the in-flight state.
+- **Fill + timeline card** — input tokens at each assistant turn, with the event-kind timeline strip aligned to the same x-axis. Phase strip below shows "exploration" / "execution" / "consolidation" bands inferred from role mix.
 - **Cost overlay** — toggleable line over the fill chart. Cumulative cost so you can see where the spend went without leaving the page.
-- **Diagnostics panel** — `buildInsights()` runs over the events and surfaces markers: peak fill, retry loops, large tool results, cache breakpoint candidates. Clicking a marker scrubs there.
+- **Diagnostics panel** — `buildInsights()` surfaces markers: peak fill, retry loops, large tool results, cache breakpoint candidates. Clicking a marker scrubs there.
 - **EventDetail** — for the scrubbed turn, shows full role + content + token count + error text (when present). The first thing on screen for error-link landings.
 - **Playback controls** — play / step / speed selector (1× / 2× / 4× / 8× / per-second).
 
