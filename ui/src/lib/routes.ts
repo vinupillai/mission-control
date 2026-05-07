@@ -76,7 +76,6 @@ export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, HubT
     { value: 'health',       label: 'Health',       blurb: 'Excursion attribution + sankey + side-channel' },
     { value: 'degradation',  label: 'Degradation',  blurb: 'Long-context accuracy curves by task type' },
     { value: 'cache',        label: 'Cache',        blurb: 'Hit rate + breakpoint advisor' },
-    { value: 'patterns',     label: 'Learned',      blurb: 'Auto-extracted candidates with sparklines' },
   ],
   harness: [
     { value: 'overview',      label: 'Overview',      blurb: 'Mission Control · vitals + anomalies + narrative + cost + reliability' },

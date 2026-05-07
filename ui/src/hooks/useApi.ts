@@ -407,15 +407,6 @@ export const useContextDegradation = (range: Range = '30d', project?: string) =>
   });
 };
 
-export const useContextPatterns = (range: Range = '30d') => {
-  return useRuntimeQuery({
-    queryKey: ['context-patterns', range],
-    queryFn: () => api.contextPatterns(range),
-    refetchInterval: 5 * 60_000,
-    staleTime: 60_000,
-  });
-};
-
 export function useSessionReplay(id: string | null, maxEvents: number = 3000) {
   return useRuntimeQuery({
     queryKey: ['session-replay', id, maxEvents],

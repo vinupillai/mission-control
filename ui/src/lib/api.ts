@@ -678,43 +678,6 @@ export type ContextDegradation = {
   };
 };
 
-export type LearnedPatternKind = 'sequence' | 'timeofday' | 'error-corr';
-
-export type LearnedPattern = {
-  kind: LearnedPatternKind;
-  id: string;
-  title: string;
-  subtitle: string;
-  evidence_count: number;
-  session_count: number;
-  first_seen: string | null;
-  last_seen: string | null;
-  sparkline_values: number[];
-  sample_sessions: string[];
-  confidence: number;
-  // sequence-only
-  sequence?: string[];
-  // timeofday-only
-  hour_bars?: number[];
-  window_start?: number;
-  window_end?: number;
-  window_share?: number;
-  // error-corr-only
-  rate?: number;
-  fleet_rate?: number;
-  calls?: number;
-  errors?: number;
-};
-
-export type ContextPatterns = {
-  range: Range;
-  start_date: string;
-  end_date: string;
-  date_axis: string[];
-  fleet: { tool_calls: number; errors: number; error_rate: number };
-  patterns: LearnedPattern[];
-};
-
 export type CacheInsights = {
   range: Range;
   start_date: string;
@@ -1938,8 +1901,6 @@ export const api = {
     if (project) qs.set('project', project);
     return get<ContextDegradation>(`/api/context/degradation?${qs}`);
   },
-  contextPatterns: (range: Range = '30d') =>
-    get<ContextPatterns>(`/api/context/patterns?range=${range}`),
   sessionReplay: (id: string, maxEvents: number = 3000) =>
     get<SessionReplay>(`/api/sessions/${encodeURIComponent(id)}/replay?max_events=${maxEvents}`),
   sessionComposition: (id: string) =>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { ArrowRight, ArrowUpRight, TrendingUp, Coins, Zap, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -38,7 +38,6 @@ const LibraryNotesTab        = lazy(() => import('@/components/widgets/LibraryNo
 const ContextCacheTab        = lazy(() => import('@/components/widgets/ContextCacheTab').then((m) => ({ default: m.ContextCacheTab })));
 const ContextHealthTab       = lazy(() => import('@/components/widgets/ContextHealthTab').then((m) => ({ default: m.ContextHealthTab })));
 const ContextDegradationTab  = lazy(() => import('@/components/widgets/ContextDegradationTab').then((m) => ({ default: m.ContextDegradationTab })));
-const ContextLearnedTab      = lazy(() => import('@/components/widgets/ContextLearnedTab').then((m) => ({ default: m.ContextLearnedTab })));
 const LiveNowTab             = lazy(() => import('@/components/widgets/LiveNowTab').then((m) => ({ default: m.LiveNowTab })));
 const HarnessGraphTab        = lazy(() => import('@/components/widgets/HarnessGraphTab').then((m) => ({ default: m.HarnessGraphTab })));
 const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
@@ -82,6 +81,19 @@ type RouteStubProps = {
   label: string;
   blurb?: string;
   hub?: Hub;
+};
+
+/** Bookmarks pointing at retired tabs land on the sibling that covers
+ *  the same concern. Keyed `${hub}:${tab}` so a single flat lookup
+ *  resolves both the source hub and the source tab.
+ *
+ *  Pattern-surface consolidation (2026-05-08): Context > Learned and
+ *  Library > Learnings were deleted as cost-misaligned. Both redirect
+ *  to /library?tab=patterns (PatternsBriefing — the surviving pattern
+ *  home with cost-aligned `cache_bust` + `stuck_loop` kinds).
+ */
+const STALE_TAB_REDIRECTS: Record<string, { to: string; search?: Record<string, string> }> = {
+  'context:patterns':  { to: '/library', search: { tab: 'patterns' } },
 };
 
 /**
@@ -551,6 +563,27 @@ function TabbedHubShape({
   const search = useSearch({ strict: false }) as { tab?: string };
   const active = (search?.tab as string) || tabs[0]?.value || allTabs[0].value;
 
+  // Stale-tab redirects — bookmarks for tabs we've removed land on the
+  // surviving sibling that covers the same concern. Each entry pairs
+  // (hub, tab) → (path, search). Pattern-surface consolidation
+  // (2026-05-08): Context > Learned and Library > Learnings both
+  // redirect to /library?tab=patterns (PatternsBriefing, the cost-
+  // aligned pattern home). Add new redirects here when surfaces are
+  // retired so users never hit a TabFallback skeleton from an old URL.
+  useEffect(() => {
+    const requested = search?.tab;
+    if (!requested) return;
+    const known = allTabs.some((t) => t.value === requested);
+    if (known) return;
+    const target = STALE_TAB_REDIRECTS[`${hubKey}:${requested}`];
+    if (target) {
+      navigate({ to: target.to as never, search: target.search as never, replace: true });
+    } else {
+      // Generic fallback: switch to the first available tab without changing hub.
+      navigate({ search: { tab: tabs[0]?.value ?? allTabs[0].value } as never, replace: true });
+    }
+  }, [search?.tab, hubKey, allTabs, tabs, navigate]);
+
   // Flatten when only one tab remains (e.g. /live after Signals + Decisions
   // were folded into AttentionPanel). Drawing a single-trigger TabsList
   // wastes vertical space and signals there are alternatives that don't
@@ -619,7 +652,6 @@ function renderTabBody(
     hubKey === 'context' && tabValue === 'health'       ? <ContextHealthTab /> :
     hubKey === 'context' && tabValue === 'degradation'  ? <ContextDegradationTab /> :
     hubKey === 'context' && tabValue === 'cache'        ? <ContextCacheTab /> :
-    hubKey === 'context' && tabValue === 'patterns'     ? <ContextLearnedTab /> :
     hubKey === 'live'    && tabValue === 'now'          ? <LiveNowTab /> :
     hubKey === 'harness' && tabValue === 'overview'      ? <HarnessOverviewTab /> :
     hubKey === 'harness' && tabValue === 'charter'       ? <HarnessCharterTab /> :
