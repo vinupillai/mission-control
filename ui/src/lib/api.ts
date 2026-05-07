@@ -1016,32 +1016,6 @@ export type CatalogueResponse = {
   };
 };
 
-export type LearningSource = 'seeded' | 'extracted';
-
-export type LearningItem = {
-  id: string;
-  title: string;
-  kind: string;
-  tier: 'proposed';
-  evidence_count: number;
-  first_seen: string | null;
-  last_seen: string | null;
-  anchor_tool: string;
-  related_session_ids: string[];
-  confidence: number;
-  proposed_at: string | null;
-  source: LearningSource;
-};
-
-export type LearningsResponse = {
-  items: LearningItem[];
-  counts: {
-    all: number;
-    seeded: number;
-    extracted: number;
-  };
-};
-
 export type FieldNote = {
   id: string;
   title: string;
@@ -1970,7 +1944,6 @@ export const api = {
   charterCellDeep: (component: string, lens: string) =>
     get<CharterCellDeep>(`/api/harness/charter/cell/${encodeURIComponent(component)}/${encodeURIComponent(lens)}`),
   libraryCatalogue: () => get<CatalogueResponse>('/api/library/catalogue'),
-  libraryLearnings: () => get<LearningsResponse>('/api/library/learnings'),
   libraryNotes:     () => get<NotesResponse>('/api/library/notes'),
   // Closing-loop substrate
   createSkill:      (body: CreateSkillRequest) =>
@@ -2003,13 +1976,6 @@ export const api = {
    *  request carries `?runtime=` automatically. */
   uninstallAction: (actionId: number) =>
     post<{ action_id: number }, { ok: boolean }>('/api/actions/uninstall', { action_id: actionId }),
-  /** Promote a learning candidate to the catalogue. Same `withRuntime()`
-   *  injection as every other write — cross-runtime promotions never leak. */
-  promoteLearning: (id: string) =>
-    post<Record<string, never>, { ok: boolean }>(
-      `/api/library/promote/${encodeURIComponent(id)}`,
-      {},
-    ),
   patternsIntelligence: (range: PatternRange = '30d') =>
     get<PatternsIntelligenceResponse>(`/api/patterns/intelligence?range=${range}`),
   runtimes: () => get<RuntimesResponse>(`/api/runtimes`),

@@ -698,16 +698,6 @@ export const useLibraryCatalogue = (enabled = true) => {
   });
 };
 
-export const useLibraryLearnings = (enabled = true) => {
-  return useRuntimeQuery({
-    queryKey: ['library-learnings'],
-    queryFn: api.libraryLearnings,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-    enabled,
-  });
-};
-
 export const useLibraryNotes = (enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['library-notes'],

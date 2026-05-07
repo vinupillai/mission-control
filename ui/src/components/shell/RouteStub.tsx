@@ -33,7 +33,6 @@ const LibraryAggregatesTab = lazy(() =>
 // them lazily trims the initial dashboard bundle by >40%. The skeleton heights
 // roughly match each tab's first paint so layout doesn't jolt.
 const LibraryCatalogueTab    = lazy(() => import('@/components/widgets/LibraryCatalogueTab').then((m) => ({ default: m.LibraryCatalogueTab })));
-const LibraryLearningsTab    = lazy(() => import('@/components/widgets/LibraryLearningsTab').then((m) => ({ default: m.LibraryLearningsTab })));
 const LibraryNotesTab        = lazy(() => import('@/components/widgets/LibraryNotesTab').then((m) => ({ default: m.LibraryNotesTab })));
 const ContextCacheTab        = lazy(() => import('@/components/widgets/ContextCacheTab').then((m) => ({ default: m.ContextCacheTab })));
 const ContextHealthTab       = lazy(() => import('@/components/widgets/ContextHealthTab').then((m) => ({ default: m.ContextHealthTab })));
@@ -94,6 +93,7 @@ type RouteStubProps = {
  */
 const STALE_TAB_REDIRECTS: Record<string, { to: string; search?: Record<string, string> }> = {
   'context:patterns':  { to: '/library', search: { tab: 'patterns' } },
+  'library:learnings': { to: '/library', search: { tab: 'patterns' } },
 };
 
 /**
@@ -646,7 +646,6 @@ function renderTabBody(
     hubKey === 'library' && tabValue === 'patterns'     ? <LibraryPatternsBriefing /> :
     hubKey === 'library' && tabValue === 'aggregates'   ? <LibraryAggregatesTab /> :
     hubKey === 'library' && tabValue === 'catalogue'    ? <LibraryCatalogueTab /> :
-    hubKey === 'library' && tabValue === 'learnings'    ? <LibraryLearningsTab /> :
     hubKey === 'library' && tabValue === 'notes'        ? <LibraryNotesTab /> :
     hubKey === 'library' && tabValue === 'cohorts'      ? <HarnessCohortsTab /> :
     hubKey === 'context' && tabValue === 'health'       ? <ContextHealthTab /> :

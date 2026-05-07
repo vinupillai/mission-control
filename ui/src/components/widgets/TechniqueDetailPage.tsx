@@ -2,7 +2,7 @@ import { ArrowUpRight, Lightbulb, Wrench } from 'lucide-react';
 import { SmartBack } from '@/components/shell/SmartBack';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
-import { useLibraryCatalogue, useLibraryLearnings } from '@/hooks/useApi';
+import { useLibraryCatalogue } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -16,20 +16,15 @@ export function TechniqueDetailPage({ slug }: { slug: string }) {
   const router = useRouter();
   const drillNav = useDrillNav();
   const cat = useLibraryCatalogue();
-  const learn = useLibraryLearnings();
 
   const goBack = () => {
     if (window.history.length > 1) router.history.back();
     else navigate({ to: '/library', search: { tab: 'catalogue' } as never });
   };
 
-  // The slug param can refer to either a catalogue technique (slug) or a
-  // learning/proposal (id) — Library's "open" buttons drill to the same URL
-  // shape regardless. Probe both lists.
   const technique = cat.data?.items.find((t) => t.slug === slug);
-  const learning  = learn.data?.items.find((l) => l.id === slug);
 
-  if (cat.isLoading || learn.isLoading) {
+  if (cat.isLoading) {
     return (
       <div className="space-y-4">
         <SmartBack fallback={goBack} />
@@ -40,7 +35,7 @@ export function TechniqueDetailPage({ slug }: { slug: string }) {
     );
   }
 
-  if (!technique && !learning) {
+  if (!technique) {
     return (
       <div className="space-y-4">
         <SmartBack fallback={goBack} />
@@ -48,7 +43,7 @@ export function TechniqueDetailPage({ slug }: { slug: string }) {
           <CardHeader>
             <CardTitle className="text-base">Technique not found</CardTitle>
             <CardDescription>
-              No catalogued technique or learning matched <code className="num">{slug}</code>.
+              No catalogued technique matched <code className="num">{slug}</code>.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -56,12 +51,10 @@ export function TechniqueDetailPage({ slug }: { slug: string }) {
     );
   }
 
-  if (technique) return <CataloguedView technique={technique} drillNav={drillNav} onBack={goBack} />;
-  return <LearningView learning={learning!} drillNav={drillNav} onBack={goBack} />;
+  return <CataloguedView technique={technique} drillNav={drillNav} onBack={goBack} />;
 }
 
 type Catalogued = NonNullable<ReturnType<typeof useLibraryCatalogue>['data']>['items'][number];
-type Learning   = NonNullable<ReturnType<typeof useLibraryLearnings>['data']>['items'][number];
 
 function CataloguedView({
   technique, drillNav, onBack,
@@ -144,72 +137,6 @@ function CataloguedView({
           Open anchor tool: {technique.anchor_tool}
           <ArrowUpRight className="ml-1.5 h-3 w-3" />
         </Button>
-      )}
-    </div>
-  );
-}
-
-function LearningView({
-  learning, drillNav, onBack,
-}: {
-  learning: Learning;
-  drillNav: ReturnType<typeof useDrillNav>;
-  onBack: () => void;
-}) {
-  const ids = learning.related_session_ids ?? [];
-  return (
-    <div className="space-y-6">
-      <SmartBack fallback={onBack} />
-
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <Lightbulb className="h-4 w-4 text-chart-5" />
-          <Badge variant="outline" className="text-[10px] uppercase tracking-wider">
-            {learning.kind}
-          </Badge>
-          <Badge variant="secondary" className="text-[10px]">{learning.tier}</Badge>
-        </div>
-        <h1 className="text-2xl font-semibold tracking-tight">{learning.title}</h1>
-        <p className="num text-xs text-muted-foreground">
-          first seen {learning.first_seen ? formatRelativeTime(learning.first_seen) : '—'} ·
-          last seen {learning.last_seen ? formatRelativeTime(learning.last_seen) : '—'} ·
-          confidence {formatPercentRaw(learning.confidence * 100)}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <StatBox kicker="Evidence" value={formatCount(learning.evidence_count)} sub="observations" tone="primary" />
-        <StatBox kicker="Source" value={learning.source} sub="origin signal" />
-        <StatBox
-          kicker="Anchor"
-          value={learning.anchor_tool ?? '—'}
-          sub="tool that triggered this"
-        />
-      </div>
-
-      {ids.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Sessions where this showed up</CardTitle>
-            <CardDescription className="text-xs">
-              {formatCount(ids.length)} session{ids.length === 1 ? '' : 's'} · click any to open
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-1.5">
-            {ids.map((sid) => (
-              <Button
-                key={sid}
-                variant="outline"
-                size="sm"
-                className="num h-7 text-[11px]"
-                data-anchor-id={`technique-session-${sid}`}
-                onClick={() => drillNav(`/session/${sid}`, `Session · ${sid.slice(0, 6)}`)}
-              >
-                {sid.slice(0, 8)}
-              </Button>
-            ))}
-          </CardContent>
-        </Card>
       )}
     </div>
   );

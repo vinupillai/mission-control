@@ -92,7 +92,6 @@ export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, HubT
     { value: 'catalogue',  label: 'Catalogue',  blurb: '12 sealed techniques, sparklines, POP gates' },
     { value: 'patterns',   label: 'Patterns',   blurb: 'Forensic intelligence — case files with one-click apply' },
     { value: 'aggregates', label: 'Aggregates', blurb: 'Calendar / weekday / token-mix / hour-of-day rollups' },
-    { value: 'learnings',  label: 'Learnings',  blurb: '12 patterns triaged — knowledge / proposed / promoted' },
     { value: 'notes',      label: 'Field notes',blurb: 'Editorial pains diary — 5 dispatches' },
     { value: 'history',    label: 'History',    blurb: '30-day audit log + drift journal' },
     { value: 'cohorts',    label: 'Cohorts',    blurb: 'Session segmentation — diverging A/B comparison' },
