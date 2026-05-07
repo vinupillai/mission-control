@@ -30,10 +30,14 @@ The heaviest surface in the app — sessions with thousands of turns render thou
 
 ### Panels
 
-- **Header** — same metadata as Session detail plus an event count.
-- **Context-fill chart** — input tokens at each assistant turn, with peak callout.
-- **Event timeline strip** — colour-coded per role: User / Assistant / Thinking / Tool Use / Tool Result / System. Click a segment → scrub to that turn.
-- **Per-turn role-bar** — for the scrubbed turn, decompose its context fill by role.
+The page was redesigned around **composition** rather than playback — most users land here from a recent-error row on Tool / Session detail, with the cursor pre-positioned on the failing tool result so the EventDetail shows the error text immediately.
+
+- **Header** — session metadata + event count + back-with-context. Deep links from drills carry `?event=tool_use_id` so a refresh keeps the cursor.
+- **`<ContextCompositionBar>`** — stacked fill across the whole timeline, one column per turn. Bands stack User / Assistant / Thinking / Tool Use / Tool Result / System; the column's height is the input-token count at that turn.
+- **Phase strip** — banded ribbon underneath the fill. Bands mark "exploration" / "execution" / "consolidation" phases inferred from the role mix; useful for spotting a session that never escaped exploration.
+- **Cost overlay** — toggleable line over the fill chart. Cumulative cost so you can see where the spend went without leaving the page.
+- **Diagnostics panel** — `buildInsights()` runs over the events and surfaces markers: peak fill, retry loops, large tool results, cache breakpoint candidates. Clicking a marker scrubs there.
+- **EventDetail** — for the scrubbed turn, shows full role + content + token count + error text (when present). The first thing on screen for error-link landings.
 - **Playback controls** — play / step / speed selector (1× / 2× / 4× / 8× / per-second).
 
 `parse_replay()` is concept-shaped — Claude's per-line typed records and Codex's session_meta / turn_context / event_msg / response_item rollouts both produce the universal `{events, context_fill, truncated}` taxonomy. → `12-runtime-adapter.md`.

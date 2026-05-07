@@ -83,6 +83,28 @@ python3 scripts/setup_otel.py
 
 Backs up `~/.claude/settings.json` to `.bak.<ts>` first; merges the OTLP exporter config. After this, Claude Code emits live tool events to `/v1/logs` and `/v1/metrics`. → `51-otel-ingest.md`.
 
+## Engineer 360° SDK (optional)
+
+The Engineer 360 hub talks to the provider directly — not through the runtime CLI — so it can use prompt caching + tool-use schema enforcement. That means it needs the **provider's Python SDK** for whichever runtime you'll generate reports against:
+
+| Runtime      | SDK         | Install                               |
+| :----------- | :---------- | :------------------------------------ |
+| Claude Code  | `anthropic` | `pip install 'anthropic>=0.40'`       |
+| Codex        | `openai`    | (Codex Engineer 360 is on the roadmap) |
+
+These are deliberately **NOT** in `scripts/requirements.txt` — Codex-only users shouldn't have to carry the Anthropic SDK, and vice versa. Mission Control's other hubs (Today / Live / Context / Harness / Library) work without them.
+
+**You don't have to install the SDK manually.** Open `/engineer-360`; if the SDK is missing the hub renders a SetupRequiredCard with an **Install now** button that runs the `pip install` for you, captures the log, and re-checks dependencies. → `engineer-360.md`.
+
+The hub also needs an `ANTHROPIC_API_KEY` (or the runtime equivalent) to actually call the provider. Add it to `mission-control/.env`:
+
+```bash
+echo "ANTHROPIC_API_KEY=sk-..." >> .env
+chmod 600 .env
+```
+
+`mission-control/.env` is read on every Engineer 360 run via `mc_secrets.py`. The `chmod 600` is enforced — the server warns to stderr if the file is world-readable.
+
 ## Telegram (optional)
 
 ```bash

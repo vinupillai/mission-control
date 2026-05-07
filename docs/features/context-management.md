@@ -21,8 +21,9 @@ The pillar's question: "How is the model's working memory being used, and where 
 - **`<CompositionStream>`** — streamgraph (3+ series across time). Each band = a token category (input / cache_read / cache_create / output). Width of each band = share of that category over the window.
   - Read: when the input band swells, your prompt cache isn't hitting; when cache_read dominates, you're in well-cached territory.
 
-- **`<SessionBubblePlot>`** — bubble plot. X = session start time. Y = cost_usd. Bubble size = total tokens. Colour = cache hit rate.
-  - Read: outliers are sessions worth drilling. A big-yellow bubble = expensive + low cache = the worst of both worlds; a small-green bubble = cheap + cached.
+- **`<SessionLeakTape>`** — per-session composition tape. One row per session in the window; each row is a horizontal stacked bar showing the four token categories at the session's actual proportions, tinted by a leak threshold (calm → warn → loud).
+  - Read: a row that goes loud = a session worth drilling. Wide cache-create stripe + thin cache-read stripe = an investment that didn't pay back (probably worth a different prompt structure). Predominantly input-coloured = no cache hits at all.
+  - Replaced the older `<SessionBubblePlot>` after a screen-by-screen lens audit — bubbles wasted half the panel as empty space, and threshold tones make the actionable rows obvious without an outlier hunt.
 
 - **`<AmortizationCard>`** — only renders when the runtime's cache concept supports it (Anthropic prompt cache). Shows:
   - Invested: USD spent on cache_create writes
@@ -34,7 +35,7 @@ The pillar's question: "How is the model's working memory being used, and where 
 
 ### How to read
 
-**The leak number is the action signal.** If it's $0, you're cache-optimal. If it's $$, drill into Composition stream to see when the leak happened, then bubble-plot to find the offending session.
+**The leak number is the action signal.** If it's $0, you're cache-optimal. If it's $$, drill into Composition stream to see when the leak happened, then SessionLeakTape to spot the offending session by its loud row.
 
 ## `Decay` tab
 

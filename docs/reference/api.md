@@ -136,6 +136,22 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | `POST /api/actions/uninstall` | Reverse a previously applied action | agnostic |
 | `GET /api/actions/log?limit=` | Audit log | (runtime filter applied via query) |
 
+## Engineer 360° reports
+
+All endpoints take `runtime`. → `engineer-360.md`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/engineer-360/dependencies` | Which optional provider SDK the active runtime needs + whether it's installed |
+| `POST /api/engineer-360/install-sdk` | One-click `pip install` for the missing SDK; returns log + fresh dependency check |
+| `GET /api/engineer-360/status` | Recent reports for the sidebar dot + in-progress strip (pending count, unviewed-ready count) |
+| `POST /api/engineer-360/estimate` | Per-preset cost estimate for a `{period_start, period_end}` window — no LLM spawn |
+| `POST /api/engineer-360/generate` | Kick off async generation. Returns `report_id` immediately; refuses with `400 sdk_missing` when the SDK is missing |
+| `GET /api/engineer-360/reports/{id}` | Full report — status, stage, stage_progress, aggregates, rich_report payload |
+| `POST /api/engineer-360/reports/{id}/viewed` | Clear the sidebar notification dot |
+| `POST /api/engineer-360/reports/{id}/cancel` | Stop an in-progress retry — flips status to `failed/cancelled` so the pipeline bails at the next stage checkpoint |
+| `DELETE /api/engineer-360/reports/{id}` | Remove a report row |
+
 ## HITL decisions & tasks
 
 | Endpoint | Purpose | Runtime |

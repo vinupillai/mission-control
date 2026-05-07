@@ -10,7 +10,7 @@ Pillar 2 — harness engineering. The doctrine matrix is **7 charter components 
 
 The pillar's question: "How is the system *around* the model evolving, and which surfaces deserve more investment?"
 
-11 tabs total — one per component plus three cross-cuts (Overview, Charter, Graph, Experiments).
+9 tabs total — one per shipping component plus three cross-cuts (Overview, Charter, Graph). Persistence and Experiments were folded out: Persistence's JSONL-completeness signals migrated into the runtime adapter's reliability scoring (and surface in the Overview's scorecard), and Experiments was retired pending a real A/B harness — the empty stub was a duplicate of the Cohorts tab in Library.
 
 ## Panels common to most tabs
 
@@ -75,10 +75,6 @@ Component 5. `HarnessExtensibilityTab`. Hooks / skills / plugins / MCP graduated
 
 The goal: surface which extension tier is under-utilised so you can move work up the hierarchy.
 
-## `Persistence` tab
-
-Component 6. `HarnessPersistenceTab`. JSONL audit completeness, session-resume health, memory-anchor coverage.
-
 ## `Sub-agents` tab
 
 Component 7. `HarnessSubagentsTab`. Reads `/api/harness/subagents`.
@@ -95,12 +91,6 @@ Cross-cut. `HarnessGraphTab`. Reads `/api/harness/graph`.
 
 Continuous-physics entity graph: nodes are skills / hooks / tools / projects / sub-agents; edges are usage relationships weighted by recency. Drift forensics overlays surface "which entity changed recently and broke a downstream relationship".
 
-## `Experiments` tab
-
-Cross-cut. `HarnessExperimentsTab`. Reads `/api/harness/experiments`.
-
-A/B harness presets. Active runs with cohort sizes, p-values, lift estimates. Closing-loop CTAs to convert a winning preset into a sealed primitive.
-
 ## How to read the hub
 
 The 7 components are the **investment portfolio**. The Charter tab tells you the doctrine; the per-component tabs surface the data. The Overview's reliability scorecard is the **single number** for "how mature is the harness, end to end".
@@ -116,10 +106,8 @@ The 7 components are the **investment portfolio**. The Charter tab tells you the
 | Permissions | `permissions` |
 | Context | `sessions` |
 | Extensibility | (universal) |
-| Persistence | `sessions` |
 | Sub-agents | `subagents_anthropic_style` |
 | Graph | `sessions` |
-| Experiments | (universal) |
 
 ## Polling
 

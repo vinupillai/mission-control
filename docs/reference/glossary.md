@@ -29,6 +29,9 @@ The mechanism that hides UI elements when the active runtime doesn't support the
 ### Closing loop
 The pattern: detector observes a defect → emits an action → user clicks Apply → file is written to the substrate → audit row inserted. The loop "closes" because the dashboard doesn't just observe; it acts. → `40-closing-loop.md`.
 
+### Ceremonial report
+An on-demand, opt-in synthesis of past prompts for a chosen window, produced by the Engineer 360° hub and rendered as a paged diary. "Ceremonial" because you generate one when you want a reckoning — never on a schedule. The report row persists forever; future views never re-pay the LLM. → `engineer-360.md`.
+
 ### Cohort
 A subset of sessions that match a filter (e.g. "all sessions on opus-4-7 with `Bash` tool calls > 50"). The Cohorts tab in Library compares two cohorts side-by-side. The harness hub uses cohorts for A/B-style experiments.
 
@@ -50,6 +53,9 @@ Human-in-the-loop. A dispatcher-spawned `claude -p` child that runs in `stream` 
 ### Harness
 The system around the model: tools, permissions, sub-agents, persistence, hooks, plugins, the agent loop. Pillar 2 of the dashboard. The `/harness` hub. → `23-screens-harness.md`.
 
+### Engineer 360°
+The ceremonial-report hub at `/engineer-360`. Reads your past *user prompts only* (no tool calls / responses) over a chosen window, runs them through a map-reduce LLM pipeline (synopsis + story + patterns + forward), and renders the result as a paged magazine diary. Opt-in, on-demand, archived to `~/dna/360-history/`. → `engineer-360.md`.
+
 ### Hub
 A top-level navigation surface in the sidebar. Five hubs: Today, Live, Context, Harness, Library. Each hub has its own URL (`/today`, `/live`, etc.) and may host tabs.
 
@@ -64,6 +70,12 @@ The full snapshot served at `GET /api/runtime/manifest?id=<runtime>`. Carries `v
 
 ### OTLP
 OpenTelemetry Protocol. Claude Code emits its own telemetry (logs + metrics) to the OTLP HTTP endpoints `/v1/logs` and `/v1/metrics` when configured. Mission Control's server accepts these for the live tool-event fast path (no need to wait for session end). → `51-otel-ingest.md`.
+
+### Map-reduce pipeline
+The Engineer 360° generation strategy: an N-way parallel "map" (one synopsis per session, with system-prompt caching for ~10× savings on calls 2..N) feeds three "reduce" stages — story (editor's letter + chapters), patterns (atlas + connections + strengths + gaps + seeds + quotes), forward (agenda + closing). Each stage writes its progress + partial output to disk so a failure mid-stage doesn't lose the cheaper work that already finished. → `engineer-360.md`.
+
+### Optional SDK
+A provider Python SDK (`anthropic`, `openai`, …) that the Engineer 360° hub depends on but other hubs don't. Deliberately excluded from `scripts/requirements.txt` so Codex-only users don't carry the Anthropic SDK and vice versa. The hub renders a SetupRequiredCard with a one-click **Install now** button when it detects a missing SDK; the server invalidates the importlib cache on success so no restart is needed. → `engineer-360.md`.
 
 ### Pillar
 One of two top-level lenses on every session. Pillar 1 = context management (the Today / Live / Context hubs). Pillar 2 = harness engineering (the Harness hub).

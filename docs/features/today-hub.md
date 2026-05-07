@@ -31,14 +31,12 @@ Hub kicker + label + one-line blurb. Same component on every hub — drives the 
 
 The narrative card at the top. Reads `/api/summary?range=today`, `/api/usage/baseline`, `/api/cache/insights`, `/api/sessions/live`, `/api/sessions/by-project`, `/api/tools/by-count`, `/api/usage/cumulative` and emits 1–4 ranked **signals**:
 
-- **Spend signal** — `today.cost_usd` vs weekday baseline. Three tiers:
-  - `≥130%` → "heavier than usual" (warn tone, drill CTA)
-  - `≤50%` → "quieter than usual" (info tone, drill CTA)
-  - within band → "today's spend $X · Y% of weekday avg"
-  - sessions exist but no cost recorded → "today's activity recorded · spend not yet attributed" (handles Codex cross-midnight case)
-- **Cache signal** — billable tokens × cache hit rate. Streak callouts at ≥95%.
+- **Ingest-lag signal** — sessions or tool calls happened today but `today.cost_usd === 0`. The hero shows the cost number + weekday delta + drill, so the briefing only adds value when it says something the hero can't (a $0 hero with active sessions would otherwise read as "quiet day"). The signal labels the gap as "Activity recorded but spend not yet attributed" with the session + tool counts and a CTA to `/cost-detail`.
+- **Cache signal** — billable tokens × cache hit rate. Streak callouts at ≥95%; a low-hit warning at <70%.
 - **Live-session signal** — when a session is currently active.
 - **Cumulative-month signal** — pace vs target.
+
+Spend-as-signal was retired during the screen-by-screen lens audit (CLAUDE.md rule 20b — no duplicate data on a screen). The hero already shows the spend; the briefing surfaces what the hero can't.
 
 Every signal carries a CTA — "Open cost detail", "Open Cache tab", etc. The card never emits more than 4 signals; lower-ranked ones drop.
 
@@ -71,7 +69,7 @@ How to read: **delta colours are tone signals**. Green = trending in the right d
 
 | Card | Paradigm | Question it answers |
 |---|---|---|
-| `<CumulativeMonthCard>` | Gauge | "Where am I against month-to-date budget?" |
+| `<CumulativeMonthCard>` | Gauge + ForecastSummary panel | "Where am I against month-to-date budget?" + a single forecast panel showing daily rate vs 30-day average and the next-30-day range. (The two homogeneous forecast tiles that used to live alongside the gauge were folded into this single panel — rule 20d, no two cards using the same paradigm side-by-side.) |
 | `<HourOfDayCard>` | Hour-bucket bar chart | "What's my current-hour signal vs weekday baseline?" |
 | `<WhereTokensWent>` | Donut | "Composition of today's tokens by category (input / cache_read / cache_create / output)" |
 | `<PatternsCard>` | Ranked-bar | "Which detector patterns fired today?" |
