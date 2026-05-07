@@ -17,7 +17,8 @@ import { Separator } from '@/components/ui/separator';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
 import { Gauge } from '@/components/charts/Gauge';
 import { StatBox } from '@/components/widgets/StatBox';
-import { formatDuration, formatCount, formatCountUnit, formatPercent, formatPercentRaw } from '@/lib/format';
+import { TokenCompositionStrip } from '@/components/widgets/SessionComposition';
+import { formatCost, formatDuration, formatCount, formatCountUnit, formatPercent, formatPercentRaw, formatTokens } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { ActivityGranularity } from '@/lib/api';
 
@@ -141,6 +142,14 @@ type SessionRow = {
   first_ts: string;
   last_ts: string;
   tools: { tool_name: string; calls: number; errors: number }[];
+  // Lifetime totals on the session row (added so the card can render a
+  // token-composition glimpse without an extra fetch per row).
+  total_tokens: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_create_tokens: number;
 };
 
 function SessionsSection({
@@ -245,7 +254,26 @@ function SessionCard({
             )}
             <span className="mx-1.5">·</span>
             {formatPercentRaw(pct)} of bucket · {s.tools.length} tool{s.tools.length === 1 ? '' : 's'}
+            {s.total_tokens > 0 ? (
+              <>
+                <span className="mx-1.5">·</span>
+                {formatTokens(s.total_tokens)} tok · {formatCost(s.cost_usd)}
+              </>
+            ) : null}
           </div>
+          {/* Token-composition glimpse — where the session's tokens went by
+              category (input / cache_read / cache_create / output). The
+              full role-event composition lives on /session/{id}; this is
+              the slide-card preview the user clicks through from. */}
+          {s.total_tokens > 0 ? (
+            <TokenCompositionStrip
+              className="mt-2"
+              input={s.input_tokens}
+              output={s.output_tokens}
+              cacheRead={s.cache_read_tokens}
+              cacheCreate={s.cache_create_tokens}
+            />
+          ) : null}
         </div>
       </button>
 

@@ -395,7 +395,23 @@ export type ActivityBucket = {
     first_ts: string;
     last_ts: string;
     tools: { tool_name: string; calls: number; errors: number }[];
+    // Lifetime totals on the session row — drive the composition glimpse
+    // on BucketDrillSheet's SessionCard. The bucket only has tool calls
+    // for THIS bucket; tokens are session-lifetime.
+    total_tokens: number;
+    cost_usd: number;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens: number;
+    cache_create_tokens: number;
   }[];
+};
+
+export type SessionComposition = {
+  counts:       Partial<Record<ReplayEventKind, number>>;
+  kind_order:   ReplayEventKind[];
+  total_events: number;
+  truncated:    boolean;
 };
 
 export type LiveSession = {
@@ -1838,6 +1854,8 @@ export const api = {
     get<ContextPatterns>(`/api/context/patterns?range=${range}`),
   sessionReplay: (id: string, maxEvents: number = 3000) =>
     get<SessionReplay>(`/api/sessions/${encodeURIComponent(id)}/replay?max_events=${maxEvents}`),
+  sessionComposition: (id: string) =>
+    get<SessionComposition>(`/api/sessions/${encodeURIComponent(id)}/composition`),
   project: (slug: string, range: Range = '30d') =>
     // slug can contain '/' so don't double-encode it; pass the raw path.
     get<ProjectDetail>(`/api/projects/${slug}?range=${range}`),

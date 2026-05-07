@@ -30,9 +30,17 @@ const KIND_META: Record<ReplayEventKind, { label: string; colorClass: string; bg
 
 const KINDS: ReplayEventKind[] = ['user', 'assistant', 'thinking', 'tool_use', 'tool_result', 'system'];
 
+const MAX_EVENTS_OPTIONS = [3000, 5000, 10000, 20000] as const;
+type MaxEventsOption = (typeof MAX_EVENTS_OPTIONS)[number];
+
 export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?: string }) {
   const navigate = useNavigate();
-  const { data, isLoading } = useSessionReplay(id);
+  // Replay payload is potentially large (~1.5KB per event after enrichment)
+  // — a 20k-event session is ~30MB JSON. Default to 3k for performance;
+  // expose a picker so the user can opt in to bigger windows when they
+  // hit the truncation marker.
+  const [maxEvents, setMaxEvents] = useState<MaxEventsOption>(3000);
+  const { data, isLoading, isFetching } = useSessionReplay(id, maxEvents);
   const [selectedIdx, setSelectedIdx] = useState(0);
   // When the page is opened with `?event=<tool_use_id>` (from a Tool detail
   // recent-error row), jump the scrubber to that event the first time the
@@ -128,6 +136,9 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
       onSpeed={setSpeed}
       evt={evt}
       onBack={() => navigate({ to: `/session/${id}` })}
+      maxEvents={maxEvents}
+      onMaxEventsChange={setMaxEvents}
+      loading={isFetching}
     />
   );
 }
@@ -135,6 +146,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
 function ReplayBody({
   data, selectedIdx, onSelect, hoverIdx, onHover, filter, onToggleFilter,
   playing, onTogglePlay, speed, onSpeed, evt, onBack,
+  maxEvents, onMaxEventsChange, loading,
 }: {
   data: SessionReplay;
   selectedIdx: number;
@@ -149,6 +161,9 @@ function ReplayBody({
   onSpeed: (n: number) => void;
   evt: ReplayEvent | undefined;
   onBack: () => void;
+  maxEvents: MaxEventsOption;
+  onMaxEventsChange: (n: MaxEventsOption) => void;
+  loading: boolean;
 }) {
   // Composition is precomputed once per session — O(N) build → O(1) reads.
   // This is THE hot path during play / scrub. Without this, every tick
@@ -160,10 +175,12 @@ function ReplayBody({
 
   return (
     <div className="w-full min-w-0 space-y-6">
-      <Header data={data} onBack={onBack} />
-      <ContextCompositionBar
+      <Header
         data={data}
-        compositionTable={compositionTable}
+        onBack={onBack}
+        maxEvents={maxEvents}
+        onMaxEventsChange={onMaxEventsChange}
+        loading={loading}
       />
       <FillAndTimeline
         data={data}
@@ -187,7 +204,15 @@ function ReplayBody({
 
 // ─── Header ─────────────────────────────────────────────────────────────────
 
-function Header({ data, onBack }: { data: SessionReplay; onBack: () => void }) {
+function Header({
+  data, onBack, maxEvents, onMaxEventsChange, loading,
+}: {
+  data: SessionReplay;
+  onBack: () => void;
+  maxEvents: MaxEventsOption;
+  onMaxEventsChange: (n: MaxEventsOption) => void;
+  loading: boolean;
+}) {
   const s = data.session;
 
   // Tokens since last reset — current "active context" size. We look for
@@ -325,11 +350,45 @@ function Header({ data, onBack }: { data: SessionReplay; onBack: () => void }) {
           </div>
         </div>
       </div>
-      {data.truncated && (
-        <p className="text-[11px] text-chart-5">
-          Replay truncated to {formatCount(data.events.length)} events · raise the limit if you need the rest.
-        </p>
-      )}
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        <span>
+          Loaded <span className="num font-medium tabular-nums text-foreground">{formatCount(data.events.length)}</span> event{data.events.length === 1 ? '' : 's'}
+          {data.truncated ? (
+            <> · capped at <span className="num font-medium tabular-nums text-chart-5">{formatCount(maxEvents)}</span></>
+          ) : null}
+        </span>
+        <span aria-hidden className="text-muted-foreground/40">·</span>
+        <span>Show:</span>
+        <div className="inline-flex overflow-hidden rounded-full border bg-card">
+          {MAX_EVENTS_OPTIONS.map((opt) => {
+            const active = opt === maxEvents;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => onMaxEventsChange(opt)}
+                disabled={loading || active}
+                className={cn(
+                  'num px-2.5 py-0.5 text-[10.5px] font-medium tabular-nums transition',
+                  active
+                    ? 'bg-foreground text-background'
+                    : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                  'disabled:cursor-not-allowed',
+                )}
+              >
+                {opt >= 1000 ? `${opt / 1000}k` : opt}
+              </button>
+            );
+          })}
+        </div>
+        {loading ? (
+          <span className="num text-[10.5px] text-chart-5">loading…</span>
+        ) : data.truncated ? (
+          <span className="text-[10.5px] text-chart-5">
+            Bigger windows pay a bandwidth + memory cost — bump only if you need the rest.
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -489,76 +548,6 @@ function buildCompositionTable(events: ReplayEvent[]): CompositionRow[][] {
     }));
   }
   return out;
-}
-
-function ContextCompositionBar({
-  data, compositionTable,
-}: {
-  data: SessionReplay;
-  compositionTable: CompositionRow[][];
-}) {
-  // Static — full-session breakdown across all events. The composition is a
-  // property of the whole session, not a single event. Cumulative-up-to-N
-  // gave a misleading "100% user" at event 1; this answers the actual
-  // question ("what filled the context window over the run?").
-  const lastIdx = Math.max(0, data.events.length - 1);
-  const composition = compositionTable[lastIdx] ?? KINDS.map((k) => ({
-    kind: k, share: 0, raw: 0, count: 0,
-  }));
-
-  // Order by FIRST APPEARANCE in the event stream — segments and legend
-  // both follow chronology of arrival rather than the canonical KINDS
-  // order. Kinds that never appear are appended at the end so the legend
-  // still surfaces them (dimmed via the 0% share they carry).
-  const ordered = useMemo(() => {
-    const seen = new Set<ReplayEventKind>();
-    const order: ReplayEventKind[] = [];
-    for (const e of data.events) {
-      if (!seen.has(e.kind)) {
-        seen.add(e.kind);
-        order.push(e.kind);
-      }
-    }
-    for (const k of KINDS) if (!seen.has(k)) order.push(k);
-    const byKind = new Map(composition.map((c) => [c.kind, c]));
-    return order.map((k) => byKind.get(k)!).filter(Boolean);
-  }, [data.events, composition]);
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm">Context composition</CardTitle>
-        <CardDescription className="text-xs">
-          Event share by category across {formatCountUnit(data.events.length, 'event')} · ordered by first appearance
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted ring-1 ring-border/40">
-          {ordered.map((c) =>
-            c.share > 0 ? (
-              <div
-                key={c.kind}
-                className="h-full"
-                style={{ width: `${c.share * 100}%`, background: KIND_HSL[c.kind] }}
-                title={`${KIND_META[c.kind].label} · ${(c.share * 100).toFixed(1)}%`}
-              />
-            ) : null,
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          {ordered.map((c) => (
-            <span key={c.kind} className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="h-2 w-3 rounded-sm" style={{ background: KIND_HSL[c.kind] }} />
-              <span className="capitalize">{KIND_META[c.kind].label}</span>
-              <span className="num font-medium tabular-nums text-foreground">
-                {(c.share * 100).toFixed(1)}%
-              </span>
-            </span>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
-  );
 }
 
 // ─── Combined fill chart + event timeline ─────────────────────────────────

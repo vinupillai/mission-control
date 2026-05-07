@@ -416,12 +416,24 @@ export const useContextPatterns = (range: Range = '30d') => {
   });
 };
 
-export function useSessionReplay(id: string | null) {
+export function useSessionReplay(id: string | null, maxEvents: number = 3000) {
   return useRuntimeQuery({
-    queryKey: ['session-replay', id],
-    queryFn: () => api.sessionReplay(id!),
+    queryKey: ['session-replay', id, maxEvents],
+    queryFn: () => api.sessionReplay(id!, maxEvents),
     enabled: !!id,
     staleTime: 30_000,
+  });
+}
+
+export function useSessionComposition(id: string | null) {
+  return useRuntimeQuery({
+    queryKey: ['session-composition', id],
+    queryFn: () => api.sessionComposition(id!),
+    enabled: !!id,
+    // Composition is immutable for a finished session — bandwidth-cheap
+    // and shape-cheap, but we still cache aggressively because it's
+    // unchanged on every page revisit.
+    staleTime: 5 * 60_000,
   });
 }
 

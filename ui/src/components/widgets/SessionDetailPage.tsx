@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, W
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { pushReturnContext } from '@/lib/return-context';
-import { useSession, useSessionErrors } from '@/hooks/useApi';
+import { useSession, useSessionComposition, useSessionErrors } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +13,7 @@ import { Gauge } from '@/components/charts/Gauge';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { KpiTile } from './KpiTile';
 import { RankList, type RankItem } from './RankList';
+import { SessionCompositionCard } from './SessionComposition';
 import { SessionTimeline } from './SessionTimeline';
 import { StatBox } from './StatBox';
 import {
@@ -31,6 +32,10 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const errorsQuery = useSessionErrors(
     data && data.session.error_count > 0 ? sessionId : null,
   );
+  // Composition lives at /session/{id} now (moved out of /replay). It's a
+  // session-character glimpse, not a time-travel concern. The hook is
+  // staleTime=5min — composition is immutable for a closed session.
+  const compositionQuery = useSessionComposition(data ? sessionId : null);
 
   // Browser-history-aware back: returns to whichever page opened this session.
   // Direct deep-links fall back to Today.
@@ -135,6 +140,10 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
       )}
 
       <RankRow rank={data.rank} sessionTokens={s.total_tokens} sessionCost={s.cost_usd} />
+
+      {compositionQuery.data && compositionQuery.data.total_events > 0 ? (
+        <SessionCompositionCard data={compositionQuery.data} />
+      ) : null}
 
       <SessionTimeline
         sessionId={s.session_id}

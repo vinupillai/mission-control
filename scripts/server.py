@@ -1446,7 +1446,9 @@ def activity_bucket(
         f"""SELECT tc.session_id, s.project, s.cwd, s.model,
                    COUNT(*) AS calls,
                    SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
-                   MIN(tc.ts) AS first_ts, MAX(tc.ts) AS last_ts
+                   MIN(tc.ts) AS first_ts, MAX(tc.ts) AS last_ts,
+                   s.total_tokens, s.cost_usd, s.input_tokens,
+                   s.output_tokens, s.cache_read_tokens, s.cache_create_tokens
             FROM tool_calls tc JOIN sessions s ON s.session_id = tc.session_id
             WHERE tc.ts >= ? AND tc.ts < ?{sid_clause} AND s.runtime = ?
             GROUP BY tc.session_id ORDER BY calls DESC LIMIT 20""",
@@ -3377,10 +3379,71 @@ def session_replay(
             "assistant_turns": s["assistant_turns"],
             "user_turns":  s["user_turns"],
         },
+        "max_events": max_events,
         "events": events,
         "context_fill": context_fill,
         "counts": counts,
         "truncated": truncated,
+    }
+
+
+@app.get("/api/sessions/{session_id}/composition")
+def session_composition(
+    session_id: str,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Lightweight role-event composition for a session — counts per event
+    kind plus the order of first appearance, computed by walking the
+    JSONL once. Returns ~200 bytes regardless of session size; doesn't
+    pay the bandwidth cost of the full replay payload.
+
+    The Session detail page renders the composition bar from this; the
+    Replay page no longer hosts it (composition is a static character
+    profile of the session, not a time-travel concern).
+    """
+    import os as _os
+
+    conn = connect()
+    init_schema(conn)
+    s = conn.execute(
+        "SELECT * FROM sessions WHERE session_id = ? AND runtime = ?",
+        (session_id, runtime),
+    ).fetchone()
+    if not s:
+        conn.close()
+        raise HTTPException(status_code=404, detail="session not found")
+    file_path = s["file_path"]
+    if not file_path or not _os.path.exists(file_path):
+        conn.close()
+        raise HTTPException(status_code=404, detail="session JSONL not on disk")
+
+    sess_runtime = (s["runtime"] if "runtime" in s.keys() else None) or "claude_code"
+    sess_adapter = (
+        RUNTIME_REGISTRY.get(sess_runtime)
+        if RUNTIME_REGISTRY.has(sess_runtime)
+        else RUNTIME_REGISTRY.get("claude_code")
+    )
+    # 20_000 is the ceiling on max_events; we want the COMPLETE composition,
+    # so request the cap. Even on multi-megabyte JSONLs the parse is sub-second
+    # and we discard the events array immediately.
+    parsed = sess_adapter.parse_replay(file_path, max_events=20_000)
+    events: list[dict[str, Any]] = parsed.get("events") or []
+    truncated: bool = bool(parsed.get("truncated"))
+    conn.close()
+
+    counts: dict[str, int] = {}
+    kind_order: list[str] = []
+    for ev in events:
+        k = ev.get("kind") or ""
+        if k and k not in counts:
+            kind_order.append(k)
+        counts[k] = counts.get(k, 0) + 1
+
+    return {
+        "counts":      counts,
+        "kind_order":  kind_order,
+        "total_events": len(events),
+        "truncated":   truncated,
     }
 
 
