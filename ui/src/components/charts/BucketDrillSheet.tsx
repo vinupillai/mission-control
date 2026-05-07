@@ -54,7 +54,7 @@ export function BucketDrillSheet({ ts, granularity, bucketSeconds, sessionId, on
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col sm:max-w-2xl">
+      <SheetContent side="right" className="flex w-full flex-col sm:max-w-xl">
         <SheetHeader className="shrink-0 space-y-1.5">
           <SheetTitle className="flex items-center gap-2 text-base">
             Activity drill
