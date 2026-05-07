@@ -68,6 +68,9 @@ export function ErrorBadge({
           ? `Drill into ${formatCount(errors)} error${errors === 1 ? '' : 's'}`
           : undefined}
         className={cn(
+          // Inherits font-size from the call site so the badge matches
+          // the parent meta-line rhythm. Callers wrap us in their
+          // existing text-xs / text-[11px] / text-[10px] context.
           'num text-destructive tabular-nums',
           interactive && 'cursor-pointer underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline',
           className,

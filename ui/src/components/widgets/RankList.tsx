@@ -79,7 +79,12 @@ export function RankList({ items, empty = 'No data yet.' }: Props) {
                       {it.badge}
                     </span>
                   ) : (
-                    <span onClick={(e) => e.stopPropagation()}>{it.badge}</span>
+                    // Match the legacy string-badge font size so swapping
+                    // a ReactNode in (e.g. ErrorBadge) keeps the same
+                    // typographic rhythm as a plain-text "5 err" badge.
+                    <span className="text-[10px]" onClick={(e) => e.stopPropagation()}>
+                      {it.badge}
+                    </span>
                   )
                 ) : null}
               </div>
