@@ -4633,6 +4633,136 @@ def engineer_360_cancel(report_id: int, runtime: str = Query(...)) -> dict[str, 
     return {"ok": True}
 
 
+# ───────────────────────────────────────────────────────────────────────────
+# Cache Insights — LLM-synthesised per-project cache-discipline plans.
+# Built on `llm_kit.run_stage()`, persisted to `cache_insights_reports`.
+# Reuses the engineer-360 dependency / install endpoints since both
+# features need the same Anthropic SDK gate.
+# ───────────────────────────────────────────────────────────────────────────
+
+
+@app.get("/api/cache/insights/latest")
+def cache_insights_latest(
+    project: str = Query(...),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Most-recent insights report for this (runtime, project). Returns
+    `{report: null, fresh: false}` when nothing's been generated yet —
+    the UI knows to show the "Generate" button as the primary CTA."""
+    from cache_insights import latest_report, is_fresh
+    rep = latest_report(runtime, project)
+    return {"report": rep, "fresh": is_fresh(rep)}
+
+
+@app.post("/api/cache/insights/generate")
+def cache_insights_generate(
+    body: dict[str, Any],
+    background_tasks: BackgroundTasks,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Kick off async insights generation for one project. Body:
+    `{project: string, aggregates: {reuse, fresh_share, create_share,
+    billable, cost, sessions, avg_session_billable}, preset?: string}`.
+
+    Pre-flight: refuse with `400 sdk_missing` when the active runtime's
+    provider SDK isn't installed (same gate Engineer 360 uses)."""
+    project = (body.get("project") or "").strip()
+    if not project:
+        raise HTTPException(status_code=400, detail="project required")
+    aggregates = body.get("aggregates") or {}
+    preset = (body.get("preset") or "balanced").strip().lower()
+    if preset not in ("premium", "balanced", "economy"):
+        preset = "balanced"
+
+    import llm_kit  # type: ignore[import-not-found]
+    deps = llm_kit.check_dependencies(runtime)
+    if not deps.get("engineer360_supported"):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code":         "runtime_unsupported",
+                "message":      deps.get("reason", "Runtime not supported."),
+                "dependencies": deps,
+            },
+        )
+    if deps.get("missing"):
+        m = deps["missing"][0]
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code":         "sdk_missing",
+                "message":      f"{m['package']} SDK not installed. Click Install in the setup card.",
+                "package":      m["package"],
+                "install_cmd":  m.get("install_cmd"),
+                "dependencies": deps,
+            },
+        )
+
+    # Insert the placeholder row so the UI can poll while generating;
+    # background task runs the synthesis and updates it.
+    from cache_insights import ensure_table
+    conn = connect()
+    init_schema(conn)
+    ensure_table(conn)
+    cur = conn.execute(
+        """INSERT INTO cache_insights_reports
+              (runtime, project, preset, status, generated_at)
+           VALUES (?, ?, ?, 'generating', ?)""",
+        (runtime, project, preset, datetime.now().isoformat()),
+    )
+    report_id = cur.lastrowid
+    conn.close()
+
+    def _run():
+        try:
+            from cache_insights import generate_insights
+            result = generate_insights(runtime, project, aggregates, preset=preset)
+            conn = connect()
+            conn.execute(
+                """UPDATE cache_insights_reports SET
+                      status        = 'ready',
+                      generated_at  = ?,
+                      cost_usd      = ?,
+                      input_tokens  = ?,
+                      output_tokens = ?,
+                      cache_read    = ?,
+                      cache_create  = ?,
+                      elapsed_ms    = ?,
+                      payload_json  = ?,
+                      corpus_summary = ?
+                    WHERE id = ?""",
+                (
+                    datetime.now().isoformat(),
+                    result["cost_usd"],
+                    result["input_tokens"], result["output_tokens"],
+                    result["cache_read"], result["cache_create"],
+                    result["elapsed_ms"],
+                    json.dumps(result["payload"], ensure_ascii=False),
+                    result["corpus_summary"],
+                    report_id,
+                ),
+            )
+            conn.close()
+        except Exception as e:  # noqa: BLE001
+            conn = connect()
+            conn.execute(
+                """UPDATE cache_insights_reports SET
+                      status = 'failed',
+                      error  = ?,
+                      generated_at = ?
+                    WHERE id = ?""",
+                (str(e)[:1500], datetime.now().isoformat(), report_id),
+            )
+            conn.close()
+
+    background_tasks.add_task(_run)
+    return {
+        "id":     report_id,
+        "status": "generating",
+        "preset": preset,
+    }
+
+
 @app.get("/api/harness/charter/cell")
 def harness_charter_cell(
     component: str = Query(...),

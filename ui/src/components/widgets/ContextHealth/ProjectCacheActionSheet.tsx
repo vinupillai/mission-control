@@ -1,11 +1,14 @@
-import { useMemo } from 'react';
-import { ArrowUpRight, ListChecks, Lightbulb } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, ListChecks, Lightbulb, Sparkles, Loader2, RefreshCw } from 'lucide-react';
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { useDrillNav } from '@/lib/use-drill-nav';
-import { formatCost, formatTokens, formatPercent, formatPercentRaw } from '@/lib/format';
+import { useCacheInsightsLatest } from '@/hooks/useApi';
+import { api } from '@/lib/api';
+import { formatCost, formatTokens, formatPercent, formatPercentRaw, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
   computeCacheActions,
@@ -13,6 +16,11 @@ import {
   type ProjectAgg,
   type CacheAction,
 } from './cache-actions';
+import type {
+  CacheInsightsRecipe,
+  CacheInsightsReport,
+  ApiError,
+} from '@/lib/api';
 
 /**
  * Per-project cache-grade action sheet. Slides in from the right when
@@ -30,9 +38,50 @@ export function ProjectCacheActionSheet({
 }) {
   const open = project !== null;
   const drillNav = useDrillNav();
+  const qc = useQueryClient();
   const grade = useMemo(() => project ? letterGrade(project.reuse) : null, [project]);
-  const actions = useMemo(() => project ? computeCacheActions(project) : [], [project]);
+  const ruleActions = useMemo(() => project ? computeCacheActions(project) : [], [project]);
   const drillable = !!project && project.project !== '(no project)';
+
+  // LLM-synthesised insights for THIS project. Polls every 5 s while
+  // generating; otherwise caches at 30 s staleTime.
+  const insightsQuery = useCacheInsightsLatest(open ? project!.project : null);
+  const llmReport = insightsQuery.data?.report ?? null;
+  const llmFresh  = !!insightsQuery.data?.fresh;
+  const llmReady  = llmReport?.status === 'ready' && !!llmReport.payload;
+  const generating = llmReport?.status === 'generating';
+
+  const [genError, setGenError] = useState<string | null>(null);
+  const onGenerate = useCallback(async (preset: 'premium' | 'balanced' | 'economy' = 'balanced') => {
+    if (!project) return;
+    setGenError(null);
+    try {
+      await api.cacheInsightsGenerate({
+        project:   project.project,
+        preset,
+        aggregates: {
+          reuse:                project.reuse,
+          fresh_share:          project.freshShare,
+          create_share:         project.createShare,
+          billable:             project.billable,
+          cost:                 project.cost,
+          sessions:             project.sessions,
+          avg_session_billable: project.avgSessionBillable,
+        },
+      });
+      await qc.invalidateQueries({ queryKey: ['cache-insights-latest', project.project] });
+    } catch (e) {
+      const detail = (e as Partial<ApiError> | undefined)?.detail;
+      const code = detail && typeof detail === 'object' && 'code' in detail
+        ? (detail as { code?: string }).code
+        : undefined;
+      if (code === 'sdk_missing' || code === 'runtime_unsupported') {
+        setGenError('Provider SDK not installed. Open the Engineer 360° hub to install it — same SDK powers personalised cache insights.');
+      } else {
+        setGenError((e as Error).message || 'Generation failed');
+      }
+    }
+  }, [project, qc]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -70,10 +119,40 @@ export function ProjectCacheActionSheet({
 
         {project ? (
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto pr-1">
-            {actions.length === 0 ? (
+            {/* LLM-synthesised insights — primary content when ready.
+                The model reads this project's actual session prompts +
+                CLAUDE.md and produces recipes grounded in what the
+                user is doing on THIS project specifically. */}
+            <InsightsPanel
+              report={llmReport}
+              fresh={llmFresh}
+              generating={generating}
+              loading={insightsQuery.isLoading}
+              genError={genError}
+              onGenerate={onGenerate}
+            />
+
+            {/* Rule-based recipes — always rendered as the foundation.
+                When the LLM hasn't generated yet, these are the entire
+                plan; when LLM-ready, these become a fallback / second
+                opinion grounded in the deterministic levers. */}
+            {llmReady ? (
+              <details className="rounded-md border bg-muted/20 px-3 py-2">
+                <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Rule-based recipes ({ruleActions.length})
+                </summary>
+                <div className="mt-3">
+                  {ruleActions.length === 0 ? (
+                    <NoActions reuse={project.reuse} />
+                  ) : (
+                    <ActionList actions={ruleActions} />
+                  )}
+                </div>
+              </details>
+            ) : ruleActions.length === 0 ? (
               <NoActions reuse={project.reuse} />
             ) : (
-              <ActionList actions={actions} />
+              <ActionList actions={ruleActions} />
             )}
 
             <RecipeReference />
@@ -82,6 +161,7 @@ export function ProjectCacheActionSheet({
               <div className="mt-auto pt-3">
                 <Button
                   size="sm"
+                  variant="outline"
                   className="w-full justify-between gap-2 text-xs"
                   onClick={() => {
                     onOpenChange(false);
@@ -100,6 +180,218 @@ export function ProjectCacheActionSheet({
         ) : null}
       </SheetContent>
     </Sheet>
+  );
+}
+
+// ─── LLM Insights panel — primary content when ready ──────────────────────
+
+function InsightsPanel({
+  report, fresh, generating, loading, genError, onGenerate,
+}: {
+  report: CacheInsightsReport | null;
+  fresh: boolean;
+  generating: boolean;
+  loading: boolean;
+  genError: string | null;
+  onGenerate: (preset?: 'premium' | 'balanced' | 'economy') => void | Promise<void>;
+}) {
+  if (loading && !report) {
+    return (
+      <div className="rounded-md border bg-muted/20 p-4 text-[11px] text-muted-foreground">
+        Loading personalised insights…
+      </div>
+    );
+  }
+
+  // Generating — show progress; the latest hook polls every 5 s.
+  if (generating) {
+    return (
+      <div className="rounded-md border border-chart-1/30 bg-chart-1/[0.04] p-4">
+        <div className="flex items-center gap-2 text-[12px] font-semibold text-chart-1">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Generating personalised insights…
+        </div>
+        <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+          Reading this project's recent sessions + prompts + CLAUDE.md and synthesising recipes
+          grounded in what you're actually doing here. Typical run: 30–90 seconds.
+        </p>
+      </div>
+    );
+  }
+
+  // Failed — show the error + retry. Falls back to rule-based below.
+  if (report?.status === 'failed') {
+    return (
+      <div className="rounded-md border border-destructive/40 bg-destructive/[0.05] p-4">
+        <div className="flex items-center gap-2 text-[12px] font-semibold text-destructive">
+          Insights generation failed
+        </div>
+        <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+          {report.error || 'Unknown error.'} The rule-based plan below still applies.
+        </p>
+        <div className="mt-2.5 flex gap-2">
+          <Button size="sm" onClick={() => onGenerate('balanced')}>
+            <RefreshCw className="mr-1.5 h-3 w-3" />
+            Retry · balanced
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => onGenerate('economy')}>
+            Retry · economy
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Ready — render the LLM payload as the primary content.
+  if (report?.status === 'ready' && report.payload) {
+    const p = report.payload;
+    return (
+      <div className="space-y-3">
+        <div className="rounded-md border border-chart-2/40 bg-chart-2/[0.05] p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-chart-2">
+              <Sparkles className="h-3.5 w-3.5" />
+              Personalised insights
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={cn(
+                'num rounded-full px-2 py-0.5 text-[10px] font-medium',
+                fresh ? 'bg-chart-2/15 text-chart-2' : 'bg-muted text-muted-foreground',
+              )}>
+                {fresh ? 'fresh' : 'stale'}
+              </span>
+              {report.generated_at ? (
+                <span className="num text-[10px] text-muted-foreground">
+                  {formatRelativeTime(report.generated_at)}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <p className="mt-2 text-[12px] italic leading-snug text-foreground/85">
+            {p.executive_summary}
+          </p>
+
+          {p.recipes.length > 0 ? (
+            <ol className="mt-3 space-y-3">
+              {p.recipes.map((r, i) => (
+                <LLMRecipeCard key={i} recipe={r} index={i} />
+              ))}
+            </ol>
+          ) : null}
+
+          {p.ranking_rationale ? (
+            <p className="mt-3 border-t border-chart-2/30 pt-2 text-[10.5px] leading-snug text-muted-foreground">
+              <span className="font-semibold">Ranking:</span> {p.ranking_rationale}
+            </p>
+          ) : null}
+
+          <div className="mt-3 flex items-center justify-between border-t border-chart-2/20 pt-2 text-[10px] text-muted-foreground">
+            <span className="num">
+              {report.preset} · {report.cost_usd != null ? formatCost(report.cost_usd) : '—'}
+              {report.corpus_summary ? ` · ${report.corpus_summary}` : ''}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => onGenerate(report.preset as 'premium' | 'balanced' | 'economy')}>
+              <RefreshCw className="mr-1.5 h-3 w-3" />
+              Regenerate
+            </Button>
+          </div>
+        </div>
+        {genError ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/[0.05] px-2 py-1.5 text-[11px] text-destructive">
+            {genError}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  // Nothing generated yet — show the Generate CTA.
+  return (
+    <div className="rounded-md border-2 border-dashed border-chart-2/40 bg-chart-2/[0.04] p-4">
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-chart-2">
+        <Sparkles className="h-4 w-4" />
+        Get personalised insights for this project
+      </div>
+      <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
+        Mission Control will read this project's recent sessions, prompts, and CLAUDE.md and
+        synthesise recipes grounded in what you're actually doing here — not the generic rule
+        levers below.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => onGenerate('balanced')}>
+          <Sparkles className="mr-1.5 h-3 w-3" />
+          Generate · balanced
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => onGenerate('premium')}>
+          Generate · premium
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => onGenerate('economy')}>
+          Generate · economy
+        </Button>
+      </div>
+      <p className="mt-2 text-[10px] text-muted-foreground">
+        Balanced: ~$0.05–0.20 · Premium (Opus): ~$0.30–1.00 · Economy (Haiku): ~$0.01–0.05
+      </p>
+      {genError ? (
+        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/[0.05] px-2 py-1.5 text-[11px] text-destructive">
+          {genError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function LLMRecipeCard({ recipe: r, index }: { recipe: CacheInsightsRecipe; index: number }) {
+  return (
+    <li className="rounded-md border border-chart-2/30 bg-card p-3.5">
+      <div className="flex items-baseline gap-2">
+        <span className="num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chart-2/20 text-[11px] font-semibold text-chart-2">
+          {index + 1}
+        </span>
+        <span className="flex-1 text-[13px] font-semibold leading-snug">{r.label}</span>
+        {r.lift_pct > 0.5 ? (
+          <span className="num shrink-0 whitespace-nowrap rounded-full bg-chart-2/15 px-2 py-0.5 text-[10px] font-semibold text-chart-2">
+            +{formatPercentRaw(r.lift_pct)} → A+
+          </span>
+        ) : null}
+      </div>
+      <p className="mt-2 pl-8 text-[11.5px] leading-snug text-muted-foreground">
+        {r.diagnosis}
+      </p>
+      <div className="mt-2 pl-8">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">why</span>
+        <p className="mt-0.5 text-[11.5px] leading-snug text-foreground/85">{r.why}</p>
+      </div>
+      {r.evidence.length > 0 ? (
+        <div className="mt-2.5 pl-8">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-chart-2">from your data</span>
+          <ul className="mt-1 space-y-1 text-[11px] leading-snug">
+            {r.evidence.map((line, j) => (
+              <li key={j} className="flex gap-2">
+                <span aria-hidden className="shrink-0 select-none text-chart-2">●</span>
+                <span className="flex-1 text-muted-foreground [&_code]:rounded [&_code]:bg-muted/60 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[10.5px]">
+                  {renderInlineCode(line)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="mt-2.5 pl-8">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-chart-1">try this</span>
+        <ul className="mt-1 space-y-1.5 text-[11.5px] leading-snug">
+          {r.actions.map((step, j) => (
+            <li key={j} className="flex gap-2">
+              <span aria-hidden className="shrink-0 select-none text-chart-1">›</span>
+              <span className="flex-1 text-foreground/90 [&_code]:rounded [&_code]:bg-muted/60 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[11px]">
+                {renderInlineCode(step)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </li>
   );
 }
 

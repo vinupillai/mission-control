@@ -1602,6 +1602,61 @@ export type EngineerDependenciesResponse = {
   installed: EngineerDependencyEntry[];
 };
 
+export type CacheInsightsAggregates = {
+  reuse:                number;
+  fresh_share:          number;
+  create_share:         number;
+  billable:             number;
+  cost:                 number;
+  sessions:             number;
+  avg_session_billable: number;
+};
+
+export type CacheInsightsRecipe = {
+  label:     string;
+  diagnosis: string;
+  why:       string;
+  evidence:  string[];
+  actions:   string[];
+  lift_pct:  number;
+};
+
+export type CacheInsightsPayload = {
+  executive_summary:  string;
+  recipes:            CacheInsightsRecipe[];
+  ranking_rationale?: string;
+};
+
+export type CacheInsightsReport = {
+  id:               number;
+  runtime:          string;
+  project:          string;
+  preset:           string;
+  status:           'generating' | 'ready' | 'failed';
+  generated_at:     string | null;
+  cost_usd:         number | null;
+  input_tokens:     number;
+  output_tokens:    number;
+  cache_read:       number;
+  cache_create:     number;
+  elapsed_ms:       number | null;
+  payload:          CacheInsightsPayload | null;
+  payload_json:     string | null;
+  corpus_summary:   string | null;
+  error:            string | null;
+};
+
+export type CacheInsightsLatest = {
+  report: CacheInsightsReport | null;
+  fresh:  boolean;
+};
+
+export type CacheInsightsGenerateResponse = {
+  id:     number;
+  status: 'generating';
+  preset: string;
+};
+
 export type EngineerInstallSdkResponse = {
   ok: boolean;
   log: string;
@@ -1912,6 +1967,17 @@ export const api = {
     del<{ ok: boolean }>(`/api/engineer-360/reports/${id}`),
   engineer360CancelReport: (id: number) =>
     post<Record<string, never>, { ok: boolean }>(`/api/engineer-360/reports/${id}/cancel`, {}),
+  // Cache Insights — LLM-synthesised per-project cache-discipline plans.
+  // Built on llm_kit (same dependency gate as Engineer 360, same model
+  // presets, same prompt-caching benefits).
+  cacheInsightsLatest: (project: string) =>
+    get<CacheInsightsLatest>(`/api/cache/insights/latest?project=${encodeURIComponent(project)}`),
+  cacheInsightsGenerate: (body: {
+    project: string;
+    aggregates: CacheInsightsAggregates;
+    preset?: EngineerPresetName;
+  }) =>
+    post<typeof body, CacheInsightsGenerateResponse>('/api/cache/insights/generate', body),
   charterCell: (component: string, lens: string, axis_val: string) =>
     get<CharterCellDetail>(`/api/harness/charter/cell?component=${encodeURIComponent(component)}&lens=${encodeURIComponent(lens)}&axis_val=${encodeURIComponent(axis_val)}`),
   charterCellDeep: (component: string, lens: string) =>

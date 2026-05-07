@@ -609,6 +609,23 @@ export const useEngineer360Dependencies = (enabled = true) => {
   });
 };
 
+// Cache Insights — latest report for one (runtime, project). Polls
+// every 5 s while a generation is in flight (status === 'generating'),
+// otherwise uses a 30 s staleTime since the data is immutable once
+// ready.
+export const useCacheInsightsLatest = (project: string | null) => {
+  return useRuntimeQuery({
+    queryKey: ['cache-insights-latest', project],
+    queryFn: () => api.cacheInsightsLatest(project!),
+    enabled: !!project,
+    staleTime: 30_000,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data?.report?.status === 'generating' ? 5_000 : false;
+    },
+  });
+};
+
 export const useEngineer360Status = (enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['engineer-360-status'],
