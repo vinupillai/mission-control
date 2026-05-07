@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { ShieldCheck, Brain, Repeat, Wrench, DollarSign, Package } from 'lucide-react';
+import { ShieldCheck, Brain, Repeat, Wrench, DollarSign } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
@@ -9,18 +9,23 @@ import {
   useUsage,
   useByTool,
   useSessions,
-  useHarnessCharter,
   useHarnessPermissions,
 } from '@/hooks/useApi';
 import { formatCount, formatCost, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
- * 6-cell traffic-light strip — the "is everything OK?" answer at a glance.
+ * 5-cell traffic-light strip — the "is everything OK?" answer at a glance.
  *
  * Each cell summarises one harness component into a green/yellow/red verdict
  * plus one supporting metric and a trend qualifier. Hover surfaces the rule
  * that produced the verdict; click routes to the deep-dive tab.
+ *
+ * Previously a 6th "Coverage" cell measured charter primitives deployed /
+ * total mapped — but that's MC's own catalog completion, not user
+ * engineering state. Same metric is shown in the Investment backlog at
+ * the bottom of the page where it belongs. Dropped 2026-05-08 as part of
+ * the systemic above-fold cleanup.
  */
 
 type VitalState = 'green' | 'yellow' | 'red';
@@ -60,18 +65,17 @@ export function VitalsRow() {
   const { data: usage } = useUsage('30d');
   const { data: byTool } = useByTool('30d', 12);
   const { data: sessions } = useSessions('30d', 50);
-  const { data: charter } = useHarnessCharter();
   const { data: permissions } = useHarnessPermissions();
 
-  const ready = !!(summary && usage && byTool && sessions && charter && permissions);
+  const ready = !!(summary && usage && byTool && sessions && permissions);
   if (!ready) {
-    // Render the same 6-cell grid shape with labelled placeholders so the page
+    // Render the same 5-cell grid shape with labelled placeholders so the page
     // doesn't reflow when data arrives — kickers tell the user what's coming.
-    const KICKERS = ['Loop', 'Tools', 'Context', 'Permissions', 'Cost', 'Coverage'];
+    const KICKERS = ['Loop', 'Tools', 'Context', 'Permissions', 'Cost'];
     return (
       <Card>
         <CardContent className="p-3">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5">
             {KICKERS.map((k) => (
               <LoadingStatBox key={k} kicker={k} />
             ))}
@@ -86,7 +90,6 @@ export function VitalsRow() {
     usageDays: usage?.days ?? [],
     byTool: byTool?.items ?? [],
     sessions: sessions?.items ?? [],
-    charter,
     denyRate: permissions?.summary.deny_rate ?? 0,
   });
 
@@ -98,7 +101,7 @@ export function VitalsRow() {
   return (
     <Card>
       <CardContent className="p-3">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5">
           {vitals.map((v) => (
             <Tooltip key={v.id}>
               <TooltipTrigger asChild>
@@ -145,13 +148,12 @@ export function VitalsRow() {
 // ─── verdict computation ────────────────────────────────────────────────────
 
 function computeVitals({
-  summary, usageDays, byTool, sessions, charter, denyRate,
+  summary, usageDays, byTool, sessions, denyRate,
 }: {
   summary: ReturnType<typeof useSummary>['data'];
   usageDays: NonNullable<ReturnType<typeof useUsage>['data']>['days'];
   byTool: NonNullable<ReturnType<typeof useByTool>['data']>['items'];
   sessions: NonNullable<ReturnType<typeof useSessions>['data']>['items'];
-  charter: ReturnType<typeof useHarnessCharter>['data'];
   denyRate: number;
 }): Vital[] {
   // Loop — p95 of tool_count per session
@@ -186,12 +188,6 @@ function computeVitals({
   const trailingAvg = costs.length > 0 ? costs.reduce((a, b) => a + b, 0) / costs.length : 0;
   const costRatio = trailingAvg > 0 ? last7Avg / trailingAvg : 1;
   const costState: VitalState = costRatio > 1.5 ? 'red' : costRatio > 1.15 ? 'yellow' : 'green';
-
-  // Coverage — primitives deployed share
-  const deployed = charter?.summary.deployed ?? 0;
-  const total    = charter?.summary.total ?? 0;
-  const coverage = total > 0 ? deployed / total : 0;
-  const covState: VitalState = coverage < 0.25 ? 'red' : coverage < 0.5 ? 'yellow' : 'green';
 
   // Cost ratio — used in both metric (delta) and trend semantics.
   const costDeltaPct = (costRatio - 1) * 100;
@@ -288,30 +284,6 @@ function computeVitals({
         'Last 7d daily-cost average vs trailing 30d daily-cost average. ' +
         'Red >150%, Yellow 115–150%, Green ≤115%.',
       tabValue: 'context',
-    },
-    {
-      id: 'coverage',
-      label: 'Coverage',
-      icon: <Package className="h-3 w-3" />,
-      state: covState,
-      // Special-case: 0/0 means "doctrine YAML hasn't mapped any primitives".
-      // "0 / 0 · 0% doctrine" is actively misleading (can't have 0% of zero).
-      metric:
-        total === 0
-          ? '—'
-          : `${formatCount(deployed)} / ${formatCount(total)}`,
-      trend:
-        total === 0
-          ? `no primitives mapped — extend doctrine YAML`
-          : covState === 'red'
-            ? `${formatPercentRaw(coverage * 100)} of doctrine deployed — start installing primitives`
-            : covState === 'yellow'
-              ? `${formatPercentRaw(coverage * 100)} of doctrine deployed — keep building`
-              : `${formatPercentRaw(coverage * 100)} of doctrine deployed`,
-      tooltip:
-        'Charter primitives deployed vs total mapped in the doctrine YAML. ' +
-        'Red <25%, Yellow 25–50%, Green ≥50%.',
-      tabValue: 'charter',
     },
   ];
 

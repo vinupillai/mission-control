@@ -52,7 +52,6 @@ const HarnessLoopTab          = lazy(() => import('@/components/widgets/HarnessL
 const HarnessToolsTab         = lazy(() => import('@/components/widgets/HarnessToolsTab').then((m) => ({ default: m.HarnessToolsTab })));
 const HarnessContextTab       = lazy(() => import('@/components/widgets/HarnessContextTab').then((m) => ({ default: m.HarnessContextTab })));
 const HarnessExtensibilityTab = lazy(() => import('@/components/widgets/HarnessExtensibilityTab').then((m) => ({ default: m.HarnessExtensibilityTab })));
-import { HarnessNarrativeBanner } from '@/components/widgets/charter/HarnessNarrativeBanner';
 import { KpiTile } from '@/components/widgets/KpiTile';
 import { AttentionBanner } from '@/components/widgets/AttentionBanner';
 import { DailyBriefingCard } from '@/components/widgets/DailyBriefingCard';
@@ -595,7 +594,6 @@ function TabbedHubShape({
     return (
       <div className="space-y-6">
         <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
-        {hubKey === 'harness' && <HarnessNarrativeBanner />}
         {renderTabBody(hubKey, only.value, only.label, only.blurb)}
       </div>
     );
@@ -604,8 +602,6 @@ function TabbedHubShape({
   return (
     <div className="space-y-6">
       <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
-
-      {hubKey === 'harness' && <HarnessNarrativeBanner />}
 
       <Tabs
         value={active}

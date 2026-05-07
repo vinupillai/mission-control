@@ -6,7 +6,6 @@ import { ArrowRight, Activity } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
-import { TodaysBrief } from '@/components/widgets/charter/TodaysBrief';
 import { VitalsRow } from '@/components/widgets/charter/VitalsRow';
 import { AnomalyBoard } from '@/components/widgets/charter/AnomalyBoard';
 import { ActiveNow } from '@/components/widgets/charter/ActiveNow';
@@ -27,19 +26,17 @@ import type { CharterPrimitive } from '@/lib/api';
  * one-click Apply where a matching primitive exists.
  *
  * Order of sections (visually distinct paradigms — DNA 20d):
- *   1. Today's brief         3-column "streak / action / changes" card
- *   2. Vitals row            6-cell traffic-light strip
- *   3. Anomaly board         ranked list w/ inline Apply CTA
- *   4. Active now            3-card live monitor
- *   5. Harness narrative     area + line + install markers
- *   6. Engineer 360°         4-mini-card personal-arc grid
- *   7. Cost & token economy  number+sparkline / donut / ranked list
- *   8. Reliability           horizontal bars + gauge
- *   9. Investment backlog    hero card grid (top-3 priorities)
+ *   1. Vitals row            5-cell traffic-light strip (telemetry-driven)
+ *   2. Anomaly board         ranked list w/ inline Apply CTA
+ *   3. Active now            3-card live monitor
+ *   4. Harness narrative     area + line + install markers
+ *   5. Engineer 360°         4-mini-card personal-arc grid
+ *   6. Cost & token economy  number+sparkline / donut / ranked list
+ *   7. Reliability           horizontal bars + gauge
+ *   8. Investment backlog    hero card grid (top-3 priorities)
  *
- * `applyTarget` routes one-click installs from BOTH TodaysBrief and
- * AnomalyBoard through the same ActionConfirmSheet — the dispatch flow
- * matches the existing HeroStrip path.
+ * `applyTarget` routes one-click installs from AnomalyBoard + Investment
+ * backlog through ActionConfirmSheet (same dispatch flow as HeroStrip).
  */
 export function HarnessOverviewTab() {
   const qc = useQueryClient();
@@ -79,7 +76,7 @@ export function HarnessOverviewTab() {
             <Badge variant="outline" className="text-[10px]">Overview</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Streak · today's action · what just broke · what's running · the harness arc · cost · reliability · investments
+            Vitals · what just broke · what's running · the harness arc · cost · reliability · investments
           </p>
         </div>
         {anyLoading ? (
@@ -89,10 +86,14 @@ export function HarnessOverviewTab() {
         ) : null}
       </div>
 
-      {/* 1 · Today's brief */}
-      <TodaysBrief onApply={(p) => setApplyTarget(p)} />
-
-      {/* 2 · Vitals */}
+      {/* 1 · Vitals — telemetry-driven 30d health verdicts. The previous
+            TodaysBrief above this card was deleted (2026-05-08): all three
+            of its columns measured Mission Control's own catalog/action
+            state instead of user engineering activity, and what little
+            value it tried to add duplicated useBaseline (Today hub) plus
+            the ActiveNow / CostEconomy / AnomalyBoard cards below. The
+            page reads cleaner without it — no zero-state credibility
+            crater, every above-fold stat is now telemetry-grounded. */}
       <VitalsRow />
 
       {/* 3 · Anomaly board (one-click) */}

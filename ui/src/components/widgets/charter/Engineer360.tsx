@@ -108,9 +108,7 @@ export function Engineer360() {
 
         {/* Evidence row — three columns. Practice scoreboard remains as
             the operational detail behind the archetype. Knowledge breadth
-            shows doctrine coverage. Personal bests anchor the records.
-            "This week" got folded into TodaysBrief (no longer needed
-            here). */}
+            shows doctrine coverage. Personal bests anchor the records. */}
         <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
           {practice ? (
             <PracticeMini practice={practice} />
