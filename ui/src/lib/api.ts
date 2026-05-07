@@ -1703,6 +1703,20 @@ export type EngineerRichReport = {
     title: string; rationale: string; first_step: string;
     evidence: Array<{ session_id: string; turn_idx: number; quote: string }>;
   }>;
+  /** Optional. Patterns the engineer expresses but hasn't named.
+   *  From the patterns reduce stage. Empty / missing on legacy reports. */
+  hidden_signals?: Array<{
+    name: string; interpretation: string;
+    evidence: Array<{ session_id: string; turn_idx: number; quote: string }>;
+  }>;
+  /** Optional. Ventures the engineer could BUILD, distinct from
+   *  innovation_seeds (extensions of current work). From the forward
+   *  reduce stage. Empty / missing on legacy reports. */
+  startup_ideas?: Array<{
+    title: string; pitch: string; pain: string; wedge: string;
+    first_users: string;
+    evidence: Array<{ session_id: string; turn_idx: number; quote: string }>;
+  }>;
   future_agenda: Array<{ title: string; why_now: string; first_action: string }>;
   pull_quotes:   Array<{ quote: string; session_id: string }>;
 };

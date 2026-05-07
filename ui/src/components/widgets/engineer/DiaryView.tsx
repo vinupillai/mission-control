@@ -4,7 +4,7 @@ import { AnimatePresence, motion, type PanInfo } from 'framer-motion';
 import {
   ChevronLeft, ChevronRight, Quote, Lightbulb,
   Compass, GitBranch, CheckCircle2, AlertTriangle, Target, FlaskConical,
-  Hash,
+  Hash, Eye, Rocket,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RichReport, IdeaMaturity } from './preview-data';
@@ -24,6 +24,9 @@ export type DiaryLayout = 'single' | 'spread';
 
 // ─── Page builder — each conceptual item gets its own page ────────────────
 
+type HiddenSignals = NonNullable<RichReport['hidden_signals']>;
+type StartupIdeas  = NonNullable<RichReport['startup_ideas']>;
+
 type Page =
   | { kind: 'cover'; title: string; subtitle: string }
   | { kind: 'letter'; text: string }
@@ -32,7 +35,9 @@ type Page =
   | { kind: 'connections'; connections: RichReport['connections']; pageNum?: number; pageTotal?: number }
   | { kind: 'strengths'; strengths: RichReport['strengths']; pageNum?: number; pageTotal?: number }
   | { kind: 'gaps'; gaps: RichReport['gaps']; pageNum?: number; pageTotal?: number }
+  | { kind: 'hidden_signals'; signals: HiddenSignals; pageNum?: number; pageTotal?: number }
   | { kind: 'seeds'; seeds: RichReport['innovation_seeds']; pageNum?: number; pageTotal?: number }
+  | { kind: 'startup_ideas'; ideas: StartupIdeas; pageNum?: number; pageTotal?: number }
   | { kind: 'agenda'; agenda: RichReport['future_agenda'] }
   | { kind: 'quotes'; quotes: RichReport['pull_quotes']; pageNum?: number; pageTotal?: number }
   | { kind: 'closing'; text: string };
@@ -44,20 +49,24 @@ type Page =
 // 100+ session counts) so a card never gets clipped at the bottom.
 const ITEMS_PER_PAGE = {
   single: {
-    atlas:       4,
-    connections: 3,
-    strengths:   4,
-    gaps:        4,
-    seeds:       3,
-    quotes:      6,
+    atlas:          4,
+    connections:    3,
+    strengths:      4,
+    gaps:           4,
+    hidden_signals: 3,  // each has interpretation + 1-4 evidence quotes — taller than gaps
+    seeds:          3,
+    startup_ideas:  2,  // 5 fields each (pitch / pain / wedge / first_users / evidence) → tallest cards
+    quotes:         6,
   },
   spread: {
-    atlas:       3,
-    connections: 2,
-    strengths:   3,
-    gaps:        3,
-    seeds:       2,
-    quotes:      4,
+    atlas:          3,
+    connections:    2,
+    strengths:      3,
+    gaps:           3,
+    hidden_signals: 2,
+    seeds:          2,
+    startup_ideas:  1,
+    quotes:         4,
   },
 } as const;
 
@@ -110,10 +119,32 @@ function buildPages(report: RichReport, layout: DiaryLayout): Page[] {
       kind: 'gaps', gaps: g, pageNum: i + 1, pageTotal: groups.length,
     }));
   }
+  // Hidden signals — patterns the engineer expresses without naming.
+  // Sits between gaps and seeds: gaps = "what's missing", hidden_signals
+  // = "what you do without realising", seeds = "what to build next".
+  // Optional + may be empty; render only when populated.
+  const hiddenSignals = report.hidden_signals ?? [];
+  if (hiddenSignals.length) {
+    const groups = chunk(hiddenSignals, caps.hidden_signals);
+    groups.forEach((g, i) => pages.push({
+      kind: 'hidden_signals', signals: g, pageNum: i + 1, pageTotal: groups.length,
+    }));
+  }
   if (report.innovation_seeds.length) {
     const groups = chunk(report.innovation_seeds, caps.seeds);
     groups.forEach((g, i) => pages.push({
       kind: 'seeds', seeds: g, pageNum: i + 1, pageTotal: groups.length,
+    }));
+  }
+  // Startup ideas — adjacent to innovation_seeds but distinct: ventures
+  // the engineer could BUILD, not extensions of current work. Sits
+  // after seeds because it's the more ambitious / further-from-current
+  // category. Optional + may be empty.
+  const startupIdeas = report.startup_ideas ?? [];
+  if (startupIdeas.length) {
+    const groups = chunk(startupIdeas, caps.startup_ideas);
+    groups.forEach((g, i) => pages.push({
+      kind: 'startup_ideas', ideas: g, pageNum: i + 1, pageTotal: groups.length,
     }));
   }
 
@@ -341,7 +372,9 @@ function pageLabel(p: Page, idx: number): string {
     case 'connections': return 'Through-lines';
     case 'strengths':   return 'Strengths';
     case 'gaps':        return 'Gaps';
+    case 'hidden_signals': return 'Hidden signals';
     case 'seeds':       return 'Innovation seeds';
+    case 'startup_ideas':  return 'Startup ideas';
     case 'agenda':      return 'Next month';
     case 'quotes':      return 'Pull quotes';
     case 'closing':     return 'Closing';
@@ -546,7 +579,9 @@ function PageContent({ page }: { page: Page }) {
     case 'connections': return <ConnectionsPage connections={page.connections} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
     case 'strengths':   return <StrengthsPage strengths={page.strengths} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
     case 'gaps':        return <GapsPage gaps={page.gaps} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
+    case 'hidden_signals': return <HiddenSignalsPage signals={page.signals} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
     case 'seeds':       return <SeedsPage seeds={page.seeds} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
+    case 'startup_ideas':  return <StartupIdeasPage ideas={page.ideas} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
     case 'agenda':      return <AgendaPage agenda={page.agenda} />;
     case 'quotes':      return <QuotesPage quotes={page.quotes} pageNum={page.pageNum} pageTotal={page.pageTotal} />;
     case 'closing':     return <ClosingPage text={page.text} />;
@@ -797,6 +832,94 @@ function SeedsPage({ seeds, pageNum, pageTotal }: {
               <span className="font-semibold uppercase tracking-wider text-stone-500">first step · </span>
               {s.first_step}
             </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Hidden signals (patterns the engineer expresses without naming) ──────
+
+function HiddenSignalsPage({ signals, pageNum, pageTotal }: {
+  signals: HiddenSignals;
+  pageNum?: number; pageTotal?: number;
+}) {
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-baseline justify-between">
+        <PageKicker icon={Eye}>hidden signals — what you do without naming</PageKicker>
+        {pageTotal && pageTotal > 1 ? (
+          <span className="num text-[10px] text-stone-500">{pageNum} of {pageTotal}</span>
+        ) : null}
+      </div>
+      <div className="mt-3 flex flex-1 flex-col gap-2.5 overflow-hidden">
+        {signals.map((sig, i) => (
+          <div key={i} className="rounded-md border border-purple-500/40 bg-purple-500/[0.05] px-3 py-2.5">
+            <h3 className="text-[12.5px] font-semibold leading-snug">{sig.name}</h3>
+            <p className="mt-1 text-[11px] leading-snug text-stone-700 dark:text-stone-300">
+              {sig.interpretation}
+            </p>
+            {sig.evidence.length > 0 ? (
+              <div className="mt-1.5 space-y-1 border-l border-purple-500/40 pl-2">
+                {sig.evidence.map((e, j) => (
+                  <blockquote key={j} className="text-[10.5px] italic leading-snug text-stone-600 dark:text-stone-400">
+                    "{e.quote}"
+                  </blockquote>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Startup ideas (ventures, distinct from innovation_seeds) ─────────────
+//
+// Each card is denser than an innovation_seed: pitch + pain + wedge +
+// first_users + evidence. Items-per-page caps reflect that: 2 in single,
+// 1 in spread.
+
+function StartupIdeasPage({ ideas, pageNum, pageTotal }: {
+  ideas: StartupIdeas;
+  pageNum?: number; pageTotal?: number;
+}) {
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-baseline justify-between">
+        <PageKicker icon={Rocket}>startup ideas — what you could build</PageKicker>
+        {pageTotal && pageTotal > 1 ? (
+          <span className="num text-[10px] text-stone-500">{pageNum} of {pageTotal}</span>
+        ) : null}
+      </div>
+      <div className="mt-3 flex flex-1 flex-col gap-3 overflow-hidden">
+        {ideas.map((idea, i) => (
+          <div key={i} className="rounded-md border border-rose-500/40 bg-rose-500/[0.04] p-3">
+            <div className="flex items-baseline gap-2">
+              <span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[10px] font-semibold text-rose-50">
+                {i + 1}
+              </span>
+              <h3 className="flex-1 text-[13px] font-semibold leading-snug">{idea.title}</h3>
+            </div>
+            <p className="mt-1.5 text-[11.5px] italic leading-snug text-stone-700 dark:text-stone-300">
+              {idea.pitch}
+            </p>
+            <dl className="mt-2 grid grid-cols-1 gap-1.5 text-[10.5px] leading-snug">
+              <div>
+                <dt className="font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">pain</dt>
+                <dd className="text-stone-700 dark:text-stone-300">{idea.pain}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">wedge</dt>
+                <dd className="text-stone-700 dark:text-stone-300">{idea.wedge}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">first users</dt>
+                <dd className="text-stone-700 dark:text-stone-300">{idea.first_users}</dd>
+              </div>
+            </dl>
           </div>
         ))}
       </div>

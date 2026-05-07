@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Quote, Sparkles, Lightbulb, Target, AlertTriangle, ArrowRight, Compass,
   CheckCircle2, ChevronDown, GitBranch, Hash, BookOpenText, FlaskConical,
+  Eye, Rocket,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RichReport, IdeaMaturity } from './preview-data';
@@ -46,7 +47,17 @@ export function RichReportView({ report, periodLabel, periodStart, periodEnd }: 
       <IdeaAtlas ideas={report.idea_atlas} />
       <Connections connections={report.connections} />
       <StrengthsAndGaps strengths={report.strengths} gaps={report.gaps} />
+      {/* Hidden signals — patterns the engineer expresses without naming.
+          Sits between gaps and seeds in the scroll, mirroring DiaryView's
+          page order. Render-only-when-populated; missing on legacy reports. */}
+      {report.hidden_signals && report.hidden_signals.length > 0 ? (
+        <HiddenSignals signals={report.hidden_signals} />
+      ) : null}
       <InnovationSeeds seeds={report.innovation_seeds} />
+      {/* Startup ideas — ventures distinct from innovation_seeds. Optional. */}
+      {report.startup_ideas && report.startup_ideas.length > 0 ? (
+        <StartupIdeas ideas={report.startup_ideas} />
+      ) : null}
       <FutureAgenda agenda={report.future_agenda} />
       <PullQuotes quotes={report.pull_quotes} />
       <Closing text={report.closing} />
@@ -340,6 +351,41 @@ function StrengthsAndGaps({
   );
 }
 
+// ─── 6.5 · Hidden signals — patterns named without being named ─────────────
+
+function HiddenSignals({ signals }: { signals: NonNullable<RichReport['hidden_signals']> }) {
+  return (
+    <section>
+      <SectionHeader kicker="hidden signals" title="Patterns you express without naming" />
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        {signals.map((sig, i) => (
+          <div key={i} className="rounded-xl border border-purple-500/40 bg-purple-500/[0.04] p-5">
+            <div className="flex items-center gap-2">
+              <Eye className="h-4 w-4 text-purple-500" />
+              <h4 className="text-[15px] font-semibold leading-snug">{sig.name}</h4>
+            </div>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
+              {sig.interpretation}
+            </p>
+            {sig.evidence.length > 0 ? (
+              <div className="mt-3 space-y-1.5 border-l-2 border-purple-500/30 pl-3">
+                {sig.evidence.map((e, j) => (
+                  <blockquote key={j} className="text-[11.5px] italic leading-snug text-foreground/80">
+                    "{e.quote}"
+                    <div className="num mt-0.5 text-[9.5px] not-italic text-muted-foreground">
+                      session {e.session_id.slice(0, 8)} · turn {e.turn_idx}
+                    </div>
+                  </blockquote>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ─── 7 · Innovation Seeds ──────────────────────────────────────────────────
 
 function InnovationSeeds({ seeds }: { seeds: RichReport['innovation_seeds'] }) {
@@ -396,6 +442,44 @@ function SeedCard({ seed, index }: { seed: RichReport['innovation_seeds'][number
         </>
       )}
     </div>
+  );
+}
+
+// ─── 7.5 · Startup ideas — ventures distinct from innovation_seeds ────────
+
+function StartupIdeas({ ideas }: { ideas: NonNullable<RichReport['startup_ideas']> }) {
+  return (
+    <section>
+      <SectionHeader kicker="startup ideas" title="Ventures you could build" />
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        {ideas.map((idea, i) => (
+          <div key={i} className="flex flex-col gap-3 rounded-xl border border-rose-500/40 bg-rose-500/[0.04] p-5">
+            <div className="flex items-center gap-2">
+              <span className="num inline-flex h-6 w-6 items-center justify-center rounded-full bg-rose-500/20 text-[11px] font-semibold text-rose-500">
+                {i + 1}
+              </span>
+              <Rocket className="h-4 w-4 text-rose-500" />
+            </div>
+            <h4 className="text-[15px] font-semibold leading-snug">{idea.title}</h4>
+            <p className="text-[12.5px] italic leading-relaxed text-muted-foreground">{idea.pitch}</p>
+            <dl className="grid grid-cols-1 gap-2 text-[11.5px] leading-snug">
+              <div>
+                <dt className="font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">pain</dt>
+                <dd className="mt-0.5 text-foreground/85">{idea.pain}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">wedge</dt>
+                <dd className="mt-0.5 text-foreground/85">{idea.wedge}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">first users</dt>
+                <dd className="mt-0.5 text-foreground/85">{idea.first_users}</dd>
+              </div>
+            </dl>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

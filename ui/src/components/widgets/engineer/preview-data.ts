@@ -53,6 +53,26 @@ export type RichReport = {
     first_step: string;
     evidence: EvidenceRef[];
   }>;
+  /** Optional. Patterns the engineer expresses but hasn't named — the
+   *  "I noticed you do X" feedback the synthesis derives from the corpus.
+   *  Comes from the patterns reduce stage. */
+  hidden_signals?: Array<{
+    name: string;
+    interpretation: string;
+    evidence: EvidenceRef[];
+  }>;
+  /** Optional. Ventures the engineer could BUILD as a new product —
+   *  distinct from innovation_seeds (extensions of current work).
+   *  Comes from the forward reduce stage. Empty array when the corpus
+   *  has none. */
+  startup_ideas?: Array<{
+    title: string;
+    pitch: string;
+    pain: string;
+    wedge: string;
+    first_users: string;
+    evidence: EvidenceRef[];
+  }>;
   future_agenda: Array<{ title: string; why_now: string; first_action: string }>;
   pull_quotes: Array<{ quote: string; session_id: string }>;
   closing: string;
