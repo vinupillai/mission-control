@@ -105,29 +105,70 @@ export function ProjectCacheActionSheet({
 
 function ActionList({ actions }: { actions: CacheAction[] }) {
   return (
-    <ol className="space-y-3">
+    <ol className="space-y-4">
       {actions.map((a, i) => (
-        <li key={i} className="rounded-md border border-chart-1/30 bg-chart-1/[0.04] p-3">
+        <li key={i} className="rounded-md border border-chart-1/30 bg-chart-1/[0.04] p-3.5">
+          {/* Header row — number, label, lift pill */}
           <div className="flex items-baseline gap-2">
             <span className="num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chart-1/20 text-[11px] font-semibold text-chart-1">
               {i + 1}
             </span>
-            <div className="flex-1 space-y-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[13px] font-semibold leading-snug">{a.label}</span>
-                {a.liftPct > 0.005 ? (
-                  <span className="num shrink-0 whitespace-nowrap rounded-full bg-chart-2/15 px-2 py-0.5 text-[10px] font-semibold text-chart-2">
-                    +{formatPercentRaw(a.liftPct * 100)} → A+
+            <span className="flex-1 text-[13px] font-semibold leading-snug">{a.label}</span>
+            {a.liftPct > 0.005 ? (
+              <span className="num shrink-0 whitespace-nowrap rounded-full bg-chart-2/15 px-2 py-0.5 text-[10px] font-semibold text-chart-2">
+                +{formatPercentRaw(a.liftPct * 100)} → A+
+              </span>
+            ) : null}
+          </div>
+
+          {/* Diagnosis — what the data shows, in user terms */}
+          <p className="mt-2 pl-8 text-[11.5px] leading-snug text-muted-foreground">
+            {a.diagnosis}
+          </p>
+
+          {/* Why — one-sentence mechanism so the user understands the
+              causal chain before reading the actions */}
+          <div className="mt-2 pl-8">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              why
+            </span>
+            <p className="mt-0.5 text-[11.5px] leading-snug text-foreground/85">
+              {a.why}
+            </p>
+          </div>
+
+          {/* Concrete actions — what the user does at the CLI */}
+          <div className="mt-2.5 pl-8">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-chart-1">
+              try this
+            </span>
+            <ul className="mt-1 space-y-1.5 text-[11.5px] leading-snug">
+              {a.actions.map((step, j) => (
+                <li key={j} className="flex gap-2">
+                  <span aria-hidden className="shrink-0 select-none text-chart-1">›</span>
+                  <span className="flex-1 text-foreground/90 [&_code]:rounded [&_code]:bg-muted/60 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[11px]">
+                    {renderInlineCode(step)}
                   </span>
-                ) : null}
-              </div>
-              <div className="text-[11.5px] leading-snug text-muted-foreground">{a.diagnosis}</div>
-              <div className="text-[11.5px] leading-snug text-foreground/85">→ {a.recipe}</div>
-            </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Renders backtick-delimited substrings as inline <code>. Lets the
+ *  recipe authors mark commands without escaping JSX. */
+function renderInlineCode(text: string): React.ReactNode {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((p, i) =>
+    p.startsWith('`') && p.endsWith('`') ? (
+      <code key={i}>{p.slice(1, -1)}</code>
+    ) : (
+      <span key={i}>{p}</span>
+    ),
   );
 }
 
@@ -164,15 +205,15 @@ function RecipeReference() {
       <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         How recipes are derived
       </summary>
-      <div className="mt-2 space-y-1.5 text-[10.5px] leading-snug text-muted-foreground">
-        <p>Each project's aggregates feed four levers, ordered by projected impact:</p>
-        <ul className="list-disc space-y-0.5 pl-4">
-          <li><span className="font-semibold text-foreground/85">fresh-input share &gt; 10%</span> → cache the system block</li>
-          <li><span className="font-semibold text-foreground/85">cache_create share &gt; 8% AND reads &lt; 5× creates</span> → consolidate breakpoints</li>
-          <li><span className="font-semibold text-foreground/85">per-session reuse bimodal</span> → stabilise the prefix across sessions</li>
-          <li><span className="font-semibold text-foreground/85">avg session &lt; 50k billable</span> → skip caching on one-shots</li>
+      <div className="mt-2 space-y-2 text-[10.5px] leading-snug text-muted-foreground">
+        <p>Each project's session data feeds four diagnostic levers; only the ones that fire on this project's pattern are shown above.</p>
+        <ul className="list-disc space-y-1 pl-4">
+          <li><span className="font-semibold text-foreground/85">Fresh input dominates</span> — Claude isn't catching the cache on first turns. Triggers the "keep cache alive" recipe (use `--continue`, stabilise CLAUDE.md, read big files first).</li>
+          <li><span className="font-semibold text-foreground/85">Writing &gt; reading</span> — sessions end before cache writes amortize. Triggers the "stop /clear-ing reflexively" recipe (run longer sessions, avoid mid-task /compact).</li>
+          <li><span className="font-semibold text-foreground/85">Per-session variance</span> — some sessions hit cache fully, others not at all. Triggers the "find what's changing" recipe (diff CLAUDE.md across runs, check pre-prompt hooks).</li>
+          <li><span className="font-semibold text-foreground/85">Sessions too short</span> — average billable per session below the break-even point. Triggers the "use one-shot mode" recipe (`claude -p` for one-offs, batch into long sessions, build skills).</li>
         </ul>
-        <p>The +N% pill on each step is the projected lift toward A+ if the recipe is applied.</p>
+        <p>The +N% pill is the projected lift toward A+ if the recipe is applied. Recipes are ranked by projected impact.</p>
       </div>
     </details>
   );

@@ -27,10 +27,24 @@ export type ProjectAgg = {
 };
 
 export type CacheAction = {
-  label:    string;   // "Cache the system prefix"
-  diagnosis: string;  // "X% of input went uncached"
-  recipe:   string;   // "Add cache_control: ephemeral to your CLAUDE.md block"
-  liftPct:  number;   // projected lift if applied (0..1, in reuse-share units)
+  /** Short imperative label, ~5 words. Becomes the recipe heading. */
+  label: string;
+  /** Diagnosis in user-facing language — what the data shows, no
+   *  cache_create / cache_control jargon. The user shouldn't have to
+   *  know API internals to act on this. */
+  diagnosis: string;
+  /** Why it happens — the mechanism in one sentence. Explains the
+   *  causal chain so the user understands WHY the actions below help. */
+  why: string;
+  /** Concrete CLI / CLAUDE.md / hook / skill-level actions the user
+   *  can take. Each bullet is one specific change: a command flag, a
+   *  file edit, a hook to install, a workflow to adopt. Avoids the
+   *  "add cache_control" trap — the user can't manually control that
+   *  in Claude Code; the runtime applies it automatically based on
+   *  session shape. */
+  actions: string[];
+  /** Projected lift toward A+ (0..1, in reuse-share units) if applied. */
+  liftPct: number;
 };
 
 export type GradeInfo = {
@@ -92,54 +106,79 @@ export function computeCacheActions(p: ProjectAgg): CacheAction[] {
   const out: CacheAction[] = [];
   const TARGET = 0.99; // A+ threshold
 
-  // 1. Fresh-input dominant — cache_control on a stable system block
-  //    converts ~80% of fresh input into cache_read on subsequent calls.
+  // 1. Fresh-input dominant — Claude isn't catching the cache on the
+  //    first turn. Most likely a fresh session with an invalidated prefix.
   if (p.freshShare > 0.10) {
     const captureRatio = 0.80;
     const projectedRead = p.read + p.fresh * captureRatio;
     const projectedReuse = p.billable > 0 ? projectedRead / p.billable : 0;
     out.push({
-      label:    'Cache your stable system block',
-      diagnosis: `${formatPercent(p.freshShare)} of input is fresh — re-billed every call as un-cached input.`,
-      recipe:   'Add `cache_control: { type: \'ephemeral\' }` to your CLAUDE.md / system-prompt block. Pin date / dynamic state OUT of the cached prefix so it stays stable across sessions.',
+      label:    'Keep the cache alive across sessions',
+      diagnosis: `${formatPercent(p.freshShare)} of every prompt is being re-billed as fresh input — the cache from prior sessions isn't being reused.`,
+      why: 'Claude\'s prompt cache lives ~5 minutes, then gets invalidated. It also breaks the moment CLAUDE.md changes, MCP servers swap, or the cwd changes. Most fresh-input sessions are simply starting cold.',
+      actions: [
+        'Use `claude --continue` (or `--resume <session-id>`) to pick up the previous session in this project instead of starting cold. The cached prefix stays warm.',
+        'Audit CLAUDE.md for content that changes day-to-day — date strings, current sprint, build numbers. Each edit invalidates the cache for the next session. Move volatile state into a session-start prompt or a slash command instead.',
+        'Read big context files (specs, schemas, design docs) at the very start of a session so they get baked into the cached prefix before any tool work begins.',
+      ],
       liftPct:  Math.max(0, Math.min(TARGET, projectedReuse) - p.reuse),
     });
   }
 
-  // 2. Cache-create overhead — too much input goes to writing cache
-  //    without enough reads to amortize.
+  // 2. Cache-write heavy — too much input goes to *writing* the cache
+  //    without enough reads to break even. Sessions are ending too
+  //    quickly or the cached content keeps mutating mid-session.
   if (p.createShare > 0.08 && p.read < p.create * 5) {
     const consolidatedRead = p.read + p.create * 0.6;
     const projectedReuse = p.billable > 0 ? consolidatedRead / p.billable : 0;
+    const ratio = (p.read / Math.max(1, p.create)).toFixed(1);
     out.push({
-      label:    'Consolidate cache breakpoints',
-      diagnosis: `${formatPercent(p.createShare)} of billable input is cache_create — too much "writing", not enough "reading". Reads-per-create: ${(p.read / Math.max(1, p.create)).toFixed(1)}× (target ≥ 5×).`,
-      recipe:   'Reduce to 1–2 stable cache breakpoints (system block + tool defs). Anything that changes per-turn (timestamps, current step) should sit OUTSIDE the cached prefix.',
+      label:    'Stop /clear-ing reflexively; run longer sessions',
+      diagnosis: `${formatPercent(p.createShare)} of every prompt is paying to write the cache, but each cached chunk is only being reused ${ratio}× before being rebuilt. Caching breaks even around 5×; below that you're paying the write tax without the savings.`,
+      why: 'Every `/clear` and `/compact` throws away the cache. Switching cwd mid-session does the same. Short sessions never run long enough to amortize the write cost.',
+      actions: [
+        'Stop hitting `/clear` between unrelated questions in the same project — the next prompt has to rebuild the cache from scratch. Only `/clear` when you genuinely want to discard the prior conversation.',
+        'Don\'t `/compact` mid-task. Compaction rebuilds the cache from a summary; only run it when you\'re close to the context limit (the AttentionPanel on /live tells you).',
+        'Finish one project\'s work before switching `cwd` — switching projects forces a fresh prefix (different CLAUDE.md, different MCP servers).',
+        'Consider the `claude_code_1m` 1m-context tier on long projects so you don\'t need to compact at all.',
+      ],
       liftPct:  Math.max(0, Math.min(TARGET, projectedReuse) - p.reuse),
     });
   }
 
-  // 3. Per-session variance — cache prefix mutates between runs.
+  // 3. Per-session variance — some sessions hit the cache fully, others
+  //    don't. CLAUDE.md or system context is mutating between runs.
   if (p.sessionReuses.length >= 3) {
     const stable  = p.sessionReuses.filter((r) => r >= 0.95).length;
     const broken  = p.sessionReuses.filter((r) => r < 0.70).length;
     const total   = p.sessionReuses.length;
     if (broken >= 1 && stable >= 1 && broken / total >= 0.20) {
       out.push({
-        label:    'Stabilise the prefix across sessions',
-        diagnosis: `${broken} of ${total} sessions hit cache below 70% while ${stable} hit ≥ 95% — the prefix mutates between runs.`,
-        recipe:   'Find what changes between sessions (date strings, project state, file paths in the system block). Move that content into the conversation body so it doesn\'t invalidate the cache.',
-        liftPct:  Math.max(0, 0.05),
+        label:    'Find what\'s changing between sessions',
+        diagnosis: `${broken} of ${total} sessions on this project hit cache below 70%, while ${stable} hit ≥ 95%. The cached prefix is consistent on some runs and broken on others.`,
+        why: 'Something in CLAUDE.md or your hooks is mutating between sessions — even a whitespace change invalidates the cache. The pattern (some sessions fully cached, some not at all) means the trigger is intermittent.',
+        actions: [
+          'Diff CLAUDE.md across the offending sessions. Look for `Today:`, `git status` outputs, current branch / sprint numbers, build IDs — anything that varies day-to-day.',
+          'If you have a `pre-prompt` hook that injects state (current branch, time of day, in-flight task), move that injection into the conversation body — hooks that prepend to the system block break the cache; hooks that add a user message don\'t.',
+          'Pin the volatile state in a slash command instead. `/state` that prints today\'s context to the conversation keeps CLAUDE.md immutable across sessions.',
+        ],
+        liftPct: Math.max(0, 0.05),
       });
     }
   }
 
-  // 4. Short-session drip — sessions too short to recoup cache_create.
+  // 4. Short-session drip — sessions too short to recoup the cache
+  //    write cost. The pattern is "ask one thing, exit" usage.
   if (p.avgSessionBillable < 50_000 && p.createShare > 0.05) {
     out.push({
-      label:    'Skip caching on one-shots',
-      diagnosis: `Average session uses ${formatTokens(p.avgSessionBillable)} billable input — too small to recoup the cache_create premium.`,
-      recipe:   'For projects under ~50k billable per session, drop cache_control entirely. Caching is a long-session optimisation; on short tasks the create premium outweighs the savings.',
+      label:    'Use one-shot mode for one-shot questions',
+      diagnosis: `Average session here uses ${formatTokens(p.avgSessionBillable)} billable input — too small for caching to pay back. Caching has a fixed write cost that needs ~5+ reads to amortize.`,
+      why: 'Caching is a long-session optimisation. When you spin up a session, ask one thing, and exit, the write cost outweighs whatever savings the next-turn read would have delivered.',
+      actions: [
+        'For one-shot questions, use `claude -p "<question>"` (the `-p` print mode) — it bypasses session caching entirely. No write cost; the savings are zero either way for a single turn.',
+        'Batch related one-shots into a single session. Instead of 10 separate `claude -p` invocations across the day, run one `claude` and ask all 10 in sequence — the cache builds once and reads many times.',
+        'Build a slash command or skill for tasks you repeat. A skill loads into the cached system block once and is reused on every invocation across all sessions.',
+      ],
       liftPct:  Math.max(0, p.createShare * 0.5),
     });
   }
