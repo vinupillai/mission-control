@@ -116,7 +116,7 @@ export function ToolDetailPage({ toolName }: { toolName: string }) {
           subtitle={formatCountUnit(t.sessions, 'session')}
           spark={callsTrend}
           sparkLegend="14-day calls"
-          hoverHint={
+          tooltip={
             <>
               <div className="font-medium">Total invocations of this tool</div>
               <div className="text-muted-foreground">
@@ -135,7 +135,7 @@ export function ToolDetailPage({ toolName }: { toolName: string }) {
           subtitle={t.calls > 0 ? `${formatPercentRaw(t.error_rate * 100)} error rate` : undefined}
           spark={errorsTrend}
           sparkLegend="14-day errors"
-          hoverHint={
+          tooltip={
             <>
               <div className="font-medium">Failed invocations of this tool</div>
               <div className="text-muted-foreground">
@@ -151,7 +151,7 @@ export function ToolDetailPage({ toolName }: { toolName: string }) {
           icon={<Clock />}
           label="p95 latency"
           value={t.p95_ms != null ? formatDuration(t.p95_ms) : '—'}
-          hoverHint={
+          tooltip={
             <>
               <div className="font-medium">95th-percentile call duration</div>
               <div className="text-muted-foreground">

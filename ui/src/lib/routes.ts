@@ -63,7 +63,12 @@ export const detailRoutes: RouteEntry[] = [
 export const allRoutes: RouteEntry[] = [...hubRoutes, ...systemRoutes, ...detailRoutes];
 
 // Tabs by hub — drives Tabs primitives + palette grouping.
-export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, { value: string; label: string; blurb: string }[]> = {
+// `requires` is an optional list of runtime-capability flags; tabs that
+// declare it are hidden when the active runtime doesn't expose the
+// capability (e.g. Codex models "goals" instead of subagents). Filter
+// lives in `RouteStub` — see `tabs` memo there.
+export type HubTab = { value: string; label: string; blurb: string; requires?: string[] };
+export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, HubTab[]> = {
   live: [
     { value: 'now',       label: 'Now',       blurb: 'Attention panel + cockpit + per-session pulse' },
   ],

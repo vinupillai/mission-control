@@ -539,7 +539,7 @@ function TabbedHubShape({
   // The Subagents tab gating on `subagents_anthropic_style` is the canonical
   // example: hidden on Codex (which uses goals, a different concept).
   const tabs = useMemo(() => {
-    const caps = new Set(metadata?.capabilities ?? []);
+    const caps = new Set<string>(metadata?.capabilities ?? []);
     // While the registry hasn't loaded yet, don't filter — show every tab so
     // the user doesn't see content disappear after first paint. The
     // capabilities are stable across reloads, so this only matters for the

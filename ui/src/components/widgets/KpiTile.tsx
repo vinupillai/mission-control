@@ -22,7 +22,7 @@ export type KpiTileProps = {
   spark?: number[];
   sparkLegend?: string;
   /** Hover content explaining the value — peak / trough / mean over the spark window. */
-  hoverHint?: React.ReactNode;
+  tooltip?: React.ReactNode;
   /** When set, the whole tile becomes a drill button preserving return-context. */
   drillTo?: string;
   drillLabel?: string;
@@ -48,7 +48,7 @@ export function KpiTile({
   subtitle,
   spark,
   sparkLegend = '14-day trend',
-  hoverHint,
+  tooltip,
   drillTo,
   drillLabel,
   anchorId,
@@ -63,7 +63,7 @@ export function KpiTile({
 
   // Auto-derive a hover hint from the spark when the caller didn't pass one
   // — peak / trough / mean across the visible window.
-  const computedHint = hoverHint ?? (hasSpark ? deriveSparkHint(sparkValues) : null);
+  const computedHint = tooltip ?? (hasSpark ? deriveSparkHint(sparkValues) : null);
 
   const body = (
     <CardContent className="flex flex-1 flex-col gap-1.5 pt-1">
