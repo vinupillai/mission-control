@@ -195,16 +195,26 @@ function RangeStrip({
     r.tokens === l.tokens &&
     r.sessions === l.sessions;
   return (
-    <Card>
-      {/* One unified card with both stat rows + the range filter.
-          Earlier the second row had border-t + bg-muted/10 which read
-          as a separate panel; the user pointed out the 7d/30d filter
-          governs both rows so they should feel like one cohesive
-          card. Both rows live in a single CardContent with a single
-          thin divider between them — same surface, two contexts. */}
-      <CardContent className="space-y-4 p-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-4">
-          <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-4">
+    <div className="space-y-2">
+      {/* Range filter floats above the card on the right — controls
+          the range stats AND the daily-spend chart inside the card,
+          but doesn't crowd the card content itself. The user wanted
+          the tabs outside the card; this places them so they read as
+          a page-level filter governing the card below. */}
+      <div className="flex items-center justify-end">
+        <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
+          <TabsList className="h-8">
+            {RANGES.map((r) => (
+              <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
+                {r.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </div>
+      <Card>
+        <CardContent className="space-y-4 p-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatBox
               kicker="Lifetime spend"
               value={formatCost(l.cost_usd)}
@@ -233,16 +243,6 @@ function RangeStrip({
               <StatBox kicker="Lifetime errors" value="0" sub="clean" tone="positive" />
             )}
           </div>
-          <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
-            <TabsList className="h-8">
-              {RANGES.map((r) => (
-                <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
-                  {r.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </div>
 
         {!lifetimeMatchesRange ? (
           <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-3">
@@ -265,15 +265,16 @@ function RangeStrip({
           </div>
         ) : null}
 
-        {/* Daily-spend chart — embedded inline because the 7d/30d
-            filter that affects the range stats above also drives this
-            chart. One card, three views: lifetime totals, range
-            totals, daily trend in the same window. */}
-        <div className="border-t pt-4">
-          <DailyTrendChart data={data} />
-        </div>
-      </CardContent>
-    </Card>
+          {/* Daily-spend chart — embedded inline because the 7d/30d
+              filter (now floating above the card on the right) drives
+              both the range stats above and this chart. One card,
+              three views: lifetime totals, range totals, daily trend. */}
+          <div className="border-t pt-4">
+            <DailyTrendChart data={data} />
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
