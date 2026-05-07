@@ -1,9 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
+  ArrowDown, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
 } from 'lucide-react';
 import { useSessionReplay, useSessions } from '@/hooks/useApi';
+import { SmartBack } from '@/components/shell/SmartBack';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
@@ -110,7 +111,14 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
     return () => window.removeEventListener('keydown', onKey);
   }, [data]);
 
-  if (isLoading || !data) return <Loading onBack={() => navigate({ to: `/session/${id}` })} />;
+  // SmartBack reads `?return=<key>` and routes back to the originating
+  // page when the user drilled in via `useDrillNav` (Learned patterns,
+  // tool-error rows, sessions list, …). The fallback fires only on a
+  // direct deep-link with no history, in which case `/session/${id}` —
+  // the structural parent — is the right destination.
+  const backFallback = () => { navigate({ to: `/session/${id}` }); };
+
+  if (isLoading || !data) return <Loading fallback={backFallback} />;
 
   const evt = data.events[selectedIdx];
 
@@ -135,7 +143,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
       speed={speed}
       onSpeed={setSpeed}
       evt={evt}
-      onBack={() => navigate({ to: `/session/${id}` })}
+      backFallback={backFallback}
       maxEvents={maxEvents}
       onMaxEventsChange={setMaxEvents}
       loading={isFetching}
@@ -145,7 +153,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
 
 function ReplayBody({
   data, selectedIdx, onSelect, hoverIdx, onHover, filter, onToggleFilter,
-  playing, onTogglePlay, speed, onSpeed, evt, onBack,
+  playing, onTogglePlay, speed, onSpeed, evt, backFallback,
   maxEvents, onMaxEventsChange, loading,
 }: {
   data: SessionReplay;
@@ -160,7 +168,7 @@ function ReplayBody({
   speed: number;
   onSpeed: (n: number) => void;
   evt: ReplayEvent | undefined;
-  onBack: () => void;
+  backFallback: () => void;
   maxEvents: MaxEventsOption;
   onMaxEventsChange: (n: MaxEventsOption) => void;
   loading: boolean;
@@ -177,7 +185,7 @@ function ReplayBody({
     <div className="w-full min-w-0 space-y-6">
       <Header
         data={data}
-        onBack={onBack}
+        backFallback={backFallback}
         maxEvents={maxEvents}
         onMaxEventsChange={onMaxEventsChange}
         loading={loading}
@@ -205,10 +213,10 @@ function ReplayBody({
 // ─── Header ─────────────────────────────────────────────────────────────────
 
 function Header({
-  data, onBack, maxEvents, onMaxEventsChange, loading,
+  data, backFallback, maxEvents, onMaxEventsChange, loading,
 }: {
   data: SessionReplay;
-  onBack: () => void;
+  backFallback: () => void;
   maxEvents: MaxEventsOption;
   onMaxEventsChange: (n: MaxEventsOption) => void;
   loading: boolean;
@@ -256,14 +264,7 @@ function Header({
 
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        back to session detail
-      </button>
+      <SmartBack fallback={backFallback} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         {/* Left — title + id + secondary meta (model · events · duration · started) */}
         <div className="min-w-0 space-y-1.5">
@@ -1520,20 +1521,14 @@ function EventDetail({ evt, index, total }: { evt: ReplayEvent; index: number; t
 
 // ─── Loading ───────────────────────────────────────────────────────────────
 
-function Loading({ onBack }: { onBack: () => void }) {
-  // Replay is reached via Session detail — render the back affordance up-front
-  // so the surface chrome is never blank. The global ReturnBanner sits above
-  // every route via AppShell.
+function Loading({ fallback }: { fallback: () => void }) {
+  // Replay is reached via various drills (Session detail, Tool errors,
+  // Learned patterns, sessions list). SmartBack reads `?return=<key>`
+  // and routes back to the originating page; falls back to the session
+  // detail (the structural parent) on a direct deep-link.
   return (
     <div className="space-y-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        back to session detail
-      </button>
+      <SmartBack fallback={fallback} />
       <Skeleton className="h-9 w-64" />
       <Skeleton className="h-44" />
       <Skeleton className="h-32" />
