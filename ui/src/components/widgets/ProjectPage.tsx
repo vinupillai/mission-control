@@ -198,74 +198,75 @@ function RangeStrip({
     r.sessions === l.sessions;
   return (
     <Card>
-      {/* Lifetime totals — every pill goes through <StatBox> for one
-          canonical typography (rule 15b). The earlier custom `Stat`
-          component used different font sizes + tone classes, which
-          made the project page read like a different design system
-          than session detail / harness / today. */}
-      <CardContent className="flex flex-wrap items-baseline justify-between gap-4 p-4">
-        <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-4">
-          <StatBox
-            kicker="Lifetime spend"
-            value={formatCost(l.cost_usd)}
-            sub={formatCountUnit(l.sessions, 'session')}
-            tone="primary"
-          />
-          <StatBox
-            kicker="Lifetime tokens"
-            value={formatTokens(l.tokens)}
-            sub={formatCountUnit(l.tool_calls, 'tool call')}
-          />
-          <StatBox
-            kicker="Lifetime cache"
-            value={formatPercent(l.cache_hit_rate)}
-            sub={`${formatTokens(l.cache_read_tokens)} reused`}
-            tone={l.cache_hit_rate >= 0.9 ? 'positive' : 'default'}
-          />
-          {l.errors > 0 ? (
+      {/* One unified card with both stat rows + the range filter.
+          Earlier the second row had border-t + bg-muted/10 which read
+          as a separate panel; the user pointed out the 7d/30d filter
+          governs both rows so they should feel like one cohesive
+          card. Both rows live in a single CardContent with a single
+          thin divider between them — same surface, two contexts. */}
+      <CardContent className="space-y-4 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-4">
+          <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-4">
             <StatBox
-              kicker="Lifetime errors"
-              value={formatCount(l.errors)}
-              sub="across all sessions"
-              tone="destructive"
+              kicker="Lifetime spend"
+              value={formatCost(l.cost_usd)}
+              sub={formatCountUnit(l.sessions, 'session')}
+              tone="primary"
             />
-          ) : (
-            <StatBox kicker="Lifetime errors" value="0" sub="clean" tone="positive" />
-          )}
+            <StatBox
+              kicker="Lifetime tokens"
+              value={formatTokens(l.tokens)}
+              sub={formatCountUnit(l.tool_calls, 'tool call')}
+            />
+            <StatBox
+              kicker="Lifetime cache"
+              value={formatPercent(l.cache_hit_rate)}
+              sub={`${formatTokens(l.cache_read_tokens)} reused`}
+              tone={l.cache_hit_rate >= 0.9 ? 'positive' : 'default'}
+            />
+            {l.errors > 0 ? (
+              <StatBox
+                kicker="Lifetime errors"
+                value={formatCount(l.errors)}
+                sub="across all sessions"
+                tone="destructive"
+              />
+            ) : (
+              <StatBox kicker="Lifetime errors" value="0" sub="clean" tone="positive" />
+            )}
+          </div>
+          <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
+            <TabsList className="h-8">
+              {RANGES.map((r) => (
+                <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
+                  {r.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
-        <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
-          <TabsList className="h-8">
-            {RANGES.map((r) => (
-              <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
-                {r.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+
+        {!lifetimeMatchesRange ? (
+          <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-3">
+            <StatBox
+              kicker={`${range} · spend`}
+              value={formatCost(r.cost_usd)}
+              sub={l.cost_usd > 0 ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime` : '—'}
+              tone="primary"
+            />
+            <StatBox
+              kicker={`${range} · tokens`}
+              value={formatTokens(r.tokens)}
+              sub={l.tokens > 0 ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime` : '—'}
+            />
+            <StatBox
+              kicker={`${range} · sessions`}
+              value={formatCount(r.sessions)}
+              sub={l.sessions > 0 ? `${r.sessions} of ${l.sessions} lifetime` : '—'}
+            />
+          </div>
+        ) : null}
       </CardContent>
-      {/* Range row — secondary strip, only renders when it actually
-          differs from the lifetime totals above. Avoids duplicating
-          the same numbers on single-session projects. */}
-      {!lifetimeMatchesRange ? (
-        <div className="grid grid-cols-1 gap-3 border-t bg-muted/10 px-4 py-3 sm:grid-cols-3">
-          <StatBox
-            kicker={`${range} · spend`}
-            value={formatCost(r.cost_usd)}
-            sub={l.cost_usd > 0 ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime` : '—'}
-            tone="primary"
-          />
-          <StatBox
-            kicker={`${range} · tokens`}
-            value={formatTokens(r.tokens)}
-            sub={l.tokens > 0 ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime` : '—'}
-          />
-          <StatBox
-            kicker={`${range} · sessions`}
-            value={formatCount(r.sessions)}
-            sub={l.sessions > 0 ? `${r.sessions} of ${l.sessions} lifetime` : '—'}
-          />
-        </div>
-      ) : null}
     </Card>
   );
 }
