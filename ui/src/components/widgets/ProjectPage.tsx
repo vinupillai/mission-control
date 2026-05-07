@@ -80,8 +80,6 @@ export function ProjectPage({ slug }: { slug: string }) {
       <Header data={data} projectAgg={projectAgg} onBack={() => navigate({ to: '/' })} />
       <RangeStrip data={data} range={range} onRange={(v) => setRange({ value: v })} />
 
-      <DailyTrendCard data={data} />
-
       <div className="grid gap-6 lg:grid-cols-2">
         <ToolMixCard data={data} />
         <CacheCard data={data} />
@@ -266,6 +264,14 @@ function RangeStrip({
             />
           </div>
         ) : null}
+
+        {/* Daily-spend chart — embedded inline because the 7d/30d
+            filter that affects the range stats above also drives this
+            chart. One card, three views: lifetime totals, range
+            totals, daily trend in the same window. */}
+        <div className="border-t pt-4">
+          <DailyTrendChart data={data} />
+        </div>
       </CardContent>
     </Card>
   );
@@ -284,7 +290,12 @@ const DT_PAD_R = 16;
 const DT_PAD_T = 24;
 const DT_PAD_B = 36;
 
-function DailyTrendCard({ data }: { data: ProjectDetail }) {
+/** Daily-spend chart body — embedded inside the RangeStrip card so
+ *  the 7d/30d filter visually owns both the stat grids and the chart.
+ *  Drops the standalone Card wrapper + the spent-total callout (the
+ *  range row already shows `${range} · spend`; rule 20b — no duplicate
+ *  data on a single screen). */
+function DailyTrendChart({ data }: { data: ProjectDetail }) {
   const days = data.daily;
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -302,43 +313,26 @@ function DailyTrendCard({ data }: { data: ProjectDetail }) {
 
   if (days.length === 0) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">Daily spend</CardTitle>
-        </CardHeader>
-        <CardContent className="text-xs text-muted-foreground">
-          No activity in this range.
-        </CardContent>
-      </Card>
+      <p className="text-[11px] text-muted-foreground">
+        No activity in this range.
+      </p>
     );
   }
 
-  const totalCost = days.reduce((s, d) => s + d.cost_usd, 0);
   const peakDay = days.reduce((m, d) => d.cost_usd > m.cost_usd ? d : m, days[0]);
   const stride = Math.max(1, Math.ceil(days.length / 7));
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <div>
-            <CardTitle className="text-sm">Daily spend on this project</CardTitle>
-            <CardDescription className="text-xs">
-              Bar per day · hover for breakdown · taller = costlier · {data.range} window
-            </CardDescription>
-          </div>
-          <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-            <span className="num text-2xl font-semibold tracking-tight text-chart-1">
-              {formatCost(totalCost)}
-            </span>
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              spent {data.range}
-            </span>
-          </span>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div className="relative">
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Daily spend
+        </span>
+        <span className="text-[10.5px] text-muted-foreground">
+          Bar per day · hover for breakdown · taller = costlier
+        </span>
+      </div>
+      <div className="relative">
           <svg
             viewBox={`0 0 ${DT_W} ${DT_H}`}
             preserveAspectRatio="none"
@@ -428,8 +422,7 @@ function DailyTrendCard({ data }: { data: ProjectDetail }) {
             <span>peak day · {peakDay.date} · {formatCost(peakDay.cost_usd)}</span>
           </span>
         </div>
-      </CardContent>
-    </Card>
+      </div>
   );
 }
 
