@@ -137,6 +137,29 @@ function ActionList({ actions }: { actions: CacheAction[] }) {
             </p>
           </div>
 
+          {/* From your data — per-project evidence pulled from this
+              project's actual sessions. Specific session ids, cost waste
+              figures, "your 3 shortest sessions: X / Y / Z" — concrete
+              grounding that would NOT show on a different project even
+              if it triggered the same recipe. */}
+          {a.evidence.length > 0 ? (
+            <div className="mt-2.5 pl-8">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-chart-2">
+                from your data
+              </span>
+              <ul className="mt-1 space-y-1 text-[11px] leading-snug">
+                {a.evidence.map((line, j) => (
+                  <li key={j} className="flex gap-2">
+                    <span aria-hidden className="shrink-0 select-none text-chart-2">●</span>
+                    <span className="flex-1 text-muted-foreground [&_code]:rounded [&_code]:bg-muted/60 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[10.5px]">
+                      {renderInlineCode(line)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {/* Concrete actions — what the user does at the CLI */}
           <div className="mt-2.5 pl-8">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-chart-1">
