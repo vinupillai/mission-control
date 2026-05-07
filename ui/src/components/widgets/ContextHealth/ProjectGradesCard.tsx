@@ -22,15 +22,29 @@ import type { ContextHealth } from '@/lib/api';
  */
 export function ProjectGradesCard({ data }: { data: ContextHealth }) {
   const projects = useMemo(() => aggregateProjects(data.sessions), [data.sessions]);
-  const top = projects.slice(0, 6);
   const avgReuse = projects.length > 0
     ? projects.reduce((s, p) => s + p.reuse * p.billable, 0) /
       projects.reduce((s, p) => s + p.billable, 0)
     : 0;
+  // Worst-graded eligible project across the WHOLE portfolio — used
+  // for the "Start here" pointer and always inserted into the visible
+  // tile set even when it ranks below the billable cutoff (otherwise
+  // a small but problematic project disappears as soon as larger
+  // healthy projects accumulate).
   const worstSignificant = useMemo(() => {
     const sig = projects.filter((p) => p.billable >= 10_000 && p.reuse < 0.85 && p.project !== '(no project)');
     return sig.sort((a, b) => b.billable - a.billable)[0] ?? null;
   }, [projects]);
+  // Top 9 by billable (3×3 grid). If the worst-significant project sits
+  // below rank 9, append it as a 10th tile so problematic projects
+  // never get hidden by a long tail of healthy ones.
+  const top = useMemo(() => {
+    const head = projects.slice(0, 9);
+    if (worstSignificant && !head.some((p) => p.project === worstSignificant.project)) {
+      return [...head, worstSignificant];
+    }
+    return head;
+  }, [projects, worstSignificant]);
   const [sheetProject, setSheetProject] = useState<ProjectAgg | null>(null);
 
   return (
