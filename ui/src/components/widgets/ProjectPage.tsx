@@ -186,14 +186,6 @@ function RangeStrip({
 }) {
   const l = data.lifetime;
   const r = data.range_stats;
-  // Show the range row only when it adds information — when the range
-  // and lifetime totals are identical (single-session projects), the
-  // lower row duplicates the upper one. CLAUDE.md rule 20b: "no
-  // duplicate data on a single screen". Hide instead of render-twice.
-  const lifetimeMatchesRange =
-    r.cost_usd === l.cost_usd &&
-    r.tokens === l.tokens &&
-    r.sessions === l.sessions;
   return (
     <div className="space-y-2">
       {/* Range filter floats above the card on the right — controls
@@ -244,41 +236,52 @@ function RangeStrip({
             )}
           </div>
 
-          {/* Range row — ALWAYS rendered so flipping 7d ↔ 30d doesn't
-              cause the daily-spend chart below to jump up. When the
-              range totals exactly match lifetime (typical for single-
-              session projects), we render a same-height status banner
-              instead of a row of duplicated StatBoxes — communicates
-              "same as lifetime" without the layout shift the prior
-              conditional caused. */}
-          <div className="border-t pt-4">
-            {lifetimeMatchesRange ? (
-              <div className="flex h-[68px] items-center justify-center rounded-md border border-dashed border-border/60 bg-muted/20 px-4">
-                <p className="text-center text-[11.5px] text-muted-foreground">
-                  All lifetime activity falls within the <span className="num font-medium text-foreground">{range}</span> window —
-                  the totals above are the {range} totals.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <StatBox
-                  kicker={`${range} · spend`}
-                  value={formatCost(r.cost_usd)}
-                  sub={l.cost_usd > 0 ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime` : '—'}
-                  tone="primary"
-                />
-                <StatBox
-                  kicker={`${range} · tokens`}
-                  value={formatTokens(r.tokens)}
-                  sub={l.tokens > 0 ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime` : '—'}
-                />
-                <StatBox
-                  kicker={`${range} · sessions`}
-                  value={formatCount(r.sessions)}
-                  sub={l.sessions > 0 ? `${r.sessions} of ${l.sessions} lifetime` : '—'}
-                />
-              </div>
-            )}
+          {/* Range row — ALWAYS the same StatBox grid regardless of
+              whether the values match lifetime. The previous fix used
+              two different containers (banner vs grid) of different
+              intrinsic heights, which still caused the daily-spend
+              chart below to jitter on 7d↔30d toggle. Single layout,
+              identical row dimensions in every state. When a value
+              matches lifetime exactly, the StatBox renders the value
+              muted with `matches lifetime` as the sub — no duplicate
+              number drawn loud, no layout shift. */}
+          <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-3">
+            <StatBox
+              kicker={`${range} · spend`}
+              value={r.cost_usd === l.cost_usd ? '—' : formatCost(r.cost_usd)}
+              sub={
+                r.cost_usd === l.cost_usd
+                  ? 'matches lifetime'
+                  : l.cost_usd > 0
+                  ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime`
+                  : '—'
+              }
+              tone={r.cost_usd === l.cost_usd ? 'muted' : 'primary'}
+            />
+            <StatBox
+              kicker={`${range} · tokens`}
+              value={r.tokens === l.tokens ? '—' : formatTokens(r.tokens)}
+              sub={
+                r.tokens === l.tokens
+                  ? 'matches lifetime'
+                  : l.tokens > 0
+                  ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime`
+                  : '—'
+              }
+              tone={r.tokens === l.tokens ? 'muted' : 'default'}
+            />
+            <StatBox
+              kicker={`${range} · sessions`}
+              value={r.sessions === l.sessions ? '—' : formatCount(r.sessions)}
+              sub={
+                r.sessions === l.sessions
+                  ? 'matches lifetime'
+                  : l.sessions > 0
+                  ? `${r.sessions} of ${l.sessions} lifetime`
+                  : '—'
+              }
+              tone={r.sessions === l.sessions ? 'muted' : 'default'}
+            />
           </div>
 
           {/* Daily-spend chart — embedded inline because the 7d/30d
