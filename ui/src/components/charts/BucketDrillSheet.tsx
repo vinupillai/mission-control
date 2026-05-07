@@ -54,7 +54,7 @@ export function BucketDrillSheet({ ts, granularity, bucketSeconds, sessionId, on
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col sm:max-w-md">
+      <SheetContent side="right" className="flex w-full flex-col sm:max-w-2xl">
         <SheetHeader className="shrink-0 space-y-1.5">
           <SheetTitle className="flex items-center gap-2 text-base">
             Activity drill
@@ -277,7 +277,7 @@ function SessionCard({
               /api/sessions/{id}/composition and swap to the richer view.
               Lazy fetch keeps the slide open responsive when the bucket
               has many sessions; only one fires at a time per expand. */}
-          <CompositionGlimpse session={s} expanded={isOpen} />
+          <CompositionGlimpse session={s} />
         </div>
       </button>
 
@@ -343,24 +343,25 @@ function SessionCard({
   );
 }
 
-/** Composition glimpse on the slide-card. When the card is collapsed
- *  we render the cheap token-share strip (input / cache_read /
- *  cache_create / output) since those numbers already live on the
- *  session row — zero extra fetches. When the user expands the card we
- *  lazy-fetch the role-event composition (user / assistant / thinking
- *  / tool_use / tool_result / system) and swap to that strip — the
- *  richer view, but only paid for on-demand. Only one card is
- *  typically expanded at a time, so the JSONL parse cost stays bounded. */
-function CompositionGlimpse({ session, expanded }: { session: SessionRow; expanded: boolean }) {
-  const composition = useSessionComposition(expanded ? session.session_id : null);
+/** Role-event composition glimpse on the slide-card. Fires one
+ *  composition fetch per card on mount — React Query caches at 5 min
+ *  staleTime so re-opening the same bucket is free. The strip never
+ *  changes between collapsed and expanded states (the prior dual-mode
+ *  read as confusing — "why is collapsed showing a different thing?").
+ *
+ *  Falls back to the token-composition strip when the JSONL isn't
+ *  available (legacy sessions, or sessions with no parseable events) —
+ *  but the role-event view is the canonical one and matches what
+ *  /session/{id} renders below the fold.
+ */
+function CompositionGlimpse({ session }: { session: SessionRow }) {
+  const composition = useSessionComposition(session.session_id);
 
-  // While expanded but composition is still loading, keep the token
-  // strip visible so the card doesn't visibly empty out mid-expand.
-  const showRoleStrip = expanded && composition.data && composition.data.total_events > 0;
-
-  if (showRoleStrip) {
-    return <RoleCompositionStrip className="mt-2" data={composition.data!} />;
+  if (composition.data && composition.data.total_events > 0) {
+    return <RoleCompositionStrip className="mt-2" data={composition.data} />;
   }
+  // Fallback for sessions where composition couldn't be computed (no
+  // JSONL on disk, all-system events, etc.). Still useful but cheaper.
   if (session.total_tokens > 0) {
     return (
       <TokenCompositionStrip
