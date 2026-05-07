@@ -14,10 +14,15 @@ import { LoadingState } from '../charter/loading-states';
 const RANGES: { value: Range; label: string }[] = [
   { value: '7d',  label: '7 days' },
   { value: '30d', label: '30 days' },
+  { value: '90d', label: '90 days' },
 ];
 
 export function ContextHealthTab() {
-  const [range, setRange] = useState<Range>('7d');
+  // 30d default — cache discipline is a multi-week signal. 7d windows
+  // routinely show only one or two active projects, which makes the
+  // grades grid look broken; 30d surfaces the full portfolio without
+  // diluting recency too much.
+  const [range, setRange] = useState<Range>('30d');
   const { data, isLoading } = useContextHealth(range);
 
   // Render the header strip immediately so the range tabs stay clickable

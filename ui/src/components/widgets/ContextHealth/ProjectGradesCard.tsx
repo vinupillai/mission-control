@@ -81,6 +81,15 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
                 />
               ))}
             </div>
+            {/* When only a handful of projects show, prompt the user to
+                broaden the range — easy to mistake "single tile" for
+                "card is broken" when the user remembers a wider portfolio. */}
+            {projects.length <= 2 ? (
+              <p className="mt-3 text-[11px] text-muted-foreground">
+                Only {projects.length} project{projects.length === 1 ? '' : 's'} active in this window.
+                Widen the range above to see your full portfolio.
+              </p>
+            ) : null}
             {worstSignificant ? (
               <StartHerePointer
                 project={worstSignificant}
