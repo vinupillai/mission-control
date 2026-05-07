@@ -551,10 +551,15 @@ function CacheSavingsDonut({
           would have cost <span className="font-medium text-foreground">{formatCost(wouldHaveCost)}</span> uncached
         </span>
       </div>
-      <div className="grid grid-cols-[auto_1fr] items-center gap-4">
+      <div className="grid grid-cols-[auto_1fr] items-center gap-5">
+        {/* Bumped to 156 so the centre text sits comfortably — at 132,
+            "11.3% of uncached" overflowed the donut hole's left edge.
+            Inner hole at 32% thickness on a 156 disc gives ~106px of
+            usable hole width, enough for the formatted cost + sub. */}
         <Donut
           slices={slices}
-          size={132}
+          size={156}
+          thickness={0.28}
           centerLabel={formatCost(actualCost)}
           centerSub={`${formatPercentRaw((actualCost / wouldHaveCost) * 100)} of uncached`}
           centerTooltip={
@@ -568,11 +573,16 @@ function CacheSavingsDonut({
             </div>
           }
         />
+        {/* Legend order mirrors the mental math: start with the
+            counterfactual (no-cache total), subtract savings, add the
+            premium, arrive at the actual. The "= actual paid" row sits
+            on the bottom under a divider so the equation reads
+            top-to-bottom. */}
         <ul className="grid gap-1.5 text-[11px]">
           <li className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-sm bg-primary" />
-            <span className="text-muted-foreground">Actual paid</span>
-            <span className="num ml-auto font-medium tabular-nums">{formatCost(actualCost)}</span>
+            <span className="h-2 w-2 rounded-sm bg-muted-foreground/40" />
+            <span className="text-muted-foreground">No-cache total</span>
+            <span className="num ml-auto font-medium tabular-nums">{formatCost(wouldHaveCost)}</span>
           </li>
           <li className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-sm bg-chart-2" />
@@ -587,9 +597,9 @@ function CacheSavingsDonut({
             </li>
           ) : null}
           <li className="flex items-center gap-2 border-t pt-1.5">
-            <span className="h-2 w-2 rounded-sm bg-muted-foreground/40" />
-            <span className="text-muted-foreground">No-cache total</span>
-            <span className="num ml-auto font-medium tabular-nums">{formatCost(wouldHaveCost)}</span>
+            <span className="h-2 w-2 rounded-sm bg-primary" />
+            <span className="font-medium text-foreground">= Actual paid</span>
+            <span className="num ml-auto font-semibold tabular-nums">{formatCost(actualCost)}</span>
           </li>
         </ul>
       </div>
