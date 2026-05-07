@@ -14,6 +14,44 @@ import { formatCost, formatCount } from '@/lib/format';
 import { api } from '@/lib/api';
 import type { ApiError, EngineerReport, EngineerStatusResponse, EngineerReportSummary, EngineerPresetName } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import {
+  SynthesisPanel,
+  type PipelineStage,
+  type SynthesisReportLite,
+} from '../synthesis/SynthesisPanel';
+
+/** Engineer 360°'s seven-stage pipeline. The id strings match the
+ *  `stage` values the worker writes to the report row, so SynthesisPanel
+ *  can highlight the active pill from `report.stage` directly. */
+const ENGINEER_360_PIPELINE: PipelineStage[] = [
+  { id: 'aggregating', label: 'Computing aggregates' },
+  { id: 'assembling',  label: 'Filtering user prompts' },
+  { id: 'synopsizing', label: 'Synopsizing sessions' },
+  { id: 'story',       label: 'Writing the story arc' },
+  { id: 'patterns',    label: 'Finding the patterns' },
+  { id: 'forward',     label: 'Looking forward' },
+];
+
+/** Adapt an `EngineerReport` to the shape `<SynthesisPanel>` expects.
+ *  `payload` is the full report so the host's renderReady (if used)
+ *  can read whatever it needs. ReportView never actually renders the
+ *  ready branch through the panel — magazine view is rendered outside —
+ *  so renderReady can return null for status='ready'. */
+function toLite(r: EngineerReport): SynthesisReportLite | null {
+  // Generating / ready / failed are the only statuses SynthesisPanel
+  // understands. EngineerReport status uses the same set.
+  if (r.status !== 'generating' && r.status !== 'ready' && r.status !== 'failed') return null;
+  return {
+    status:         r.status,
+    payload:        r,
+    preset:         (r.model as string | null) ?? 'balanced',
+    generated_at:   r.generated_at,
+    cost_usd:       r.cost_usd,
+    corpus_summary: null,
+    error:          r.error,
+    stage:          r.stage ?? null,
+  };
+}
 
 /**
  * Engineer 360° — the report infographic.
@@ -189,22 +227,56 @@ export function ReportView() {
       </div>
 
       {/* Body gates on report status:
-            * generating → stage-aware spinner (synopsizing 23/47, etc.)
-            * failed     → diagnostic panel with retry
-            * ready      → render the rich_report from the server. Falls
-                           back to PREVIEW_REPORT for legacy reports that
-                           predate the rich-schema generation path. */}
+            * generating → SynthesisPanel + stage-progress bar slot
+            * failed     → SynthesisPanel + rich diagnosis slot
+            * ready      → magazine view (RichReportView/DiaryView) —
+                           rendered outside the panel because the
+                           layout selector + fullscreen toolbar are
+                           feature-specific. Falls back to PREVIEW_REPORT
+                           for legacy reports that predate the rich-
+                           schema generation path. */}
       {report.status === 'generating' ? (
-        <GeneratingState report={report} />
+        <SynthesisPanel
+          title="Engineer 360° report"
+          idleBlurb=""
+          report={toLite(report)}
+          fresh
+          loading={false}
+          estimate={null}
+          deps={null}
+          pipelineStages={ENGINEER_360_PIPELINE}
+          generatingBlurb={
+            <span className="num">
+              {report.period_label} · ~$0.30–$1.00 total · navigate away whenever — the sidebar dot pings when ready.
+            </span>
+          }
+          generatingExtras={<StageProgressBar report={report} />}
+          onGenerate={() => { void onRetry(report); }}
+          renderReady={() => null}
+        />
       ) : report.status === 'failed' ? (
-        <FailedState
-          report={report}
-          retrying={retrying}
-          retryError={retryError}
-          preset={retryPreset}
-          onPresetChange={setRetryPreset}
-          onRetry={() => onRetry(report)}
-          onNew={() => navigate({ to: '/engineer-360' })}
+        <SynthesisPanel
+          title="Engineer 360° report"
+          idleBlurb=""
+          report={toLite(report)}
+          fresh={false}
+          loading={false}
+          estimate={null}
+          deps={null}
+          suppressDefaultGenerate
+          failedExtras={
+            <FailedDiagnosis
+              report={report}
+              retrying={retrying}
+              retryError={retryError}
+              preset={retryPreset}
+              onPresetChange={setRetryPreset}
+              onRetry={() => onRetry(report)}
+              onNew={() => navigate({ to: '/engineer-360' })}
+            />
+          }
+          onGenerate={() => { void onRetry(report); }}
+          renderReady={() => null}
         />
       ) : layout === 'scroll' ? (
         <RichReportView
@@ -223,89 +295,33 @@ export function ReportView() {
   );
 }
 
-// ─── Generating state — stage-aware ─────────────────────────────────────────
+// ─── Generating state — stage-progress slot ─────────────────────────────────
+//
+// SynthesisPanel owns the headline + pipeline pill strip. We only inject
+// the per-stage progress bar (e.g. "synopsizing 23 / 47") when the
+// worker has emitted progress counters. Most stages have no counter and
+// this slot stays empty.
 
-const STAGE_ORDER: EngineerReport['stage'][] = [
-  'aggregating', 'assembling', 'synopsizing', 'story', 'patterns', 'forward', 'ready',
-];
-
-const STAGE_LABEL: Record<NonNullable<EngineerReport['stage']>, string> = {
-  aggregating: 'Computing aggregates',
-  assembling:  'Filtering user prompts',
-  synopsizing: 'Synopsizing sessions',
-  story:       'Writing the story arc',
-  patterns:    'Finding the patterns',
-  forward:     'Looking forward',
-  ready:       'Ready',
-  failed:      'Failed',
-};
-
-function GeneratingState({ report }: { report: EngineerReport }) {
-  const stage = report.stage ?? 'aggregating';
+function StageProgressBar({ report }: { report: EngineerReport }) {
   const progress = report.stage_progress;
-  const stageIdx = STAGE_ORDER.indexOf(stage);
-  const totalStages = STAGE_ORDER.length - 1; // exclude 'ready' from progress
-
+  if (!progress?.total) return null;
+  const pct = Math.round(((progress.done ?? 0) / Math.max(progress.total, 1)) * 100);
+  const label = progress.label
+    ? progress.label.charAt(0).toUpperCase() + progress.label.slice(1)
+    : 'Progress';
   return (
-    <div className="rounded-2xl border bg-gradient-to-b from-chart-1/[0.06] via-chart-1/[0.02] to-transparent p-10">
-      <div className="flex items-center gap-3">
-        <Loader2 className="h-6 w-6 shrink-0 animate-spin text-chart-1" />
-        <div>
-          <div className="text-base font-semibold">
-            {progress?.label
-              ? progress.label.charAt(0).toUpperCase() + progress.label.slice(1)
-              : STAGE_LABEL[stage] ?? 'Reading your sessions'}
-            {progress?.total ? (
-              <span className="num ml-2 whitespace-nowrap text-muted-foreground">
-                {progress.done ?? 0} / {progress.total}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-0.5 text-[12px] text-muted-foreground">
-            {report.period_label}
-          </div>
-        </div>
+    <div>
+      <div className="flex items-baseline justify-between gap-2 text-[11px]">
+        <span className="font-medium text-foreground">{label}</span>
+        <span className="num text-muted-foreground">
+          {progress.done ?? 0} / {progress.total}
+        </span>
       </div>
-
-      {/* Pipeline pill strip — colours stages the worker has passed through */}
-      <div className="mt-6 flex flex-wrap gap-1.5">
-        {STAGE_ORDER.slice(0, -1).map((s, i) => {
-          const passed = stageIdx > i;
-          const current = stageIdx === i;
-          return (
-            <span
-              key={s}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider',
-                current && 'border-chart-1 bg-chart-1/[0.12] text-chart-1',
-                passed && 'border-chart-2/40 bg-chart-2/[0.08] text-chart-2',
-                !current && !passed && 'border-muted-foreground/20 bg-muted/30 text-muted-foreground/60',
-              )}
-            >
-              <span className="inline-flex items-center justify-center">
-                {passed ? '✓' : current ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : `${i + 1}`}
-              </span>
-              <span>{STAGE_LABEL[s as NonNullable<EngineerReport['stage']>]}</span>
-            </span>
-          );
-        })}
-      </div>
-
-      {/* Stage-specific progress bar where applicable (synopsizing) */}
-      {progress?.total ? (
-        <div className="mt-5">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
-            <div
-              className="h-full rounded-full bg-chart-1 transition-[width]"
-              style={{ width: `${Math.round(((progress.done ?? 0) / Math.max(progress.total, 1)) * 100)}%` }}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      <div className="mt-6 text-[11px] text-muted-foreground">
-        Pipeline: {totalStages} stages, ~$0.30–$1.00 total. You can navigate away —
-        the sidebar dot will alert you when this report is ready.
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
+        <div
+          className="h-full rounded-full bg-chart-1 transition-[width]"
+          style={{ width: `${pct}%` }}
+        />
       </div>
     </div>
   );
@@ -417,7 +433,7 @@ function EstStat({ kicker, value, sub, primary }: { kicker: string; value: strin
   );
 }
 
-function FailedState({
+function FailedDiagnosis({
   report, retrying, retryError, preset, onPresetChange, onRetry, onNew,
 }: {
   report: { period_label: string; period_start: string; period_end: string; error: string | null };
@@ -435,175 +451,170 @@ function FailedState({
   const selectedEstimate = estimate?.presets?.[preset];
   const headlineCost = selectedEstimate?.cost_usd ?? estimate?.cost.cost_usd ?? 0;
   return (
-    <div className="rounded-2xl border border-chart-1/40 bg-chart-1/[0.05] p-8">
-      <div className="flex items-start gap-3">
-        <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-chart-1" />
-        <div className="flex-1 space-y-4">
-          <div>
-            <div className="text-base font-semibold text-foreground">
-              Report failed · <span className="text-chart-1">{dx.label}</span>
-            </div>
-            <div className="text-[12px] text-muted-foreground">{report.period_label}</div>
-          </div>
-
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              what happened
-            </div>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-foreground">{dx.what}</p>
-          </div>
-
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              likely causes
-            </div>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12.5px] leading-relaxed text-foreground">
-              {dx.why.map((w, i) => <li key={i}>{w}</li>)}
-            </ul>
-          </div>
-
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              try this
-            </div>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12.5px] leading-relaxed text-foreground">
-              {dx.fix.map((f, i) => <li key={i}><code className="font-mono text-[11.5px]">{f}</code></li>)}
-            </ul>
-          </div>
-
-          <details className="rounded-md border border-chart-1/30 bg-chart-1/[0.04] p-3">
-            <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wider text-chart-1">
-              raw error
-            </summary>
-            <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[11px] leading-snug text-foreground">
-              {report.error || 'Unknown error'}
-            </pre>
-          </details>
-
-          <p className="text-[11px] text-muted-foreground">
-            Cost is bounded by the <span className="num font-semibold">--max-budget-usd</span> seatbelt
-            you set on Generate — overruns abort the call rather than continue billing.
-          </p>
-
-          {/* Estimate strip — token + cost numbers update with the
-              selected preset. */}
-          {estimate ? (
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-              <EstStat kicker="Sessions" value={formatCount(estimate.session_count)} />
-              <EstStat kicker="Prompts"  value={formatCount(estimate.prompt_count)} />
-              <EstStat
-                kicker="Tokens"
-                value={formatCount(selectedEstimate?.input_tokens ?? estimate.token_estimate)}
-                sub={`input · ${formatCount(selectedEstimate?.output_tokens ?? 6000)} out`}
-              />
-              <EstStat
-                kicker="Cost"
-                value={formatCost(headlineCost)}
-                sub={`${preset} · max 3 turns`}
-                primary
-              />
-            </div>
-          ) : (
-            <div className="text-[11px] italic text-muted-foreground">Computing estimate…</div>
-          )}
-
-          {/* Model preset picker — same UX as the consent panel. */}
-          {estimate?.presets ? (
-            <div className="space-y-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Pick a different preset before retrying
-              </div>
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                {(['economy', 'balanced', 'premium'] as EngineerPresetName[]).map((name) => {
-                  const e = estimate.presets[name];
-                  if (!e) return null;
-                  const active = preset === name;
-                  const models = Array.from(new Set(e.breakdown.map((b) => b.model)));
-                  return (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => onPresetChange(name)}
-                      disabled={retrying}
-                      className={cn(
-                        'flex flex-col items-start gap-1 rounded-md border p-2.5 text-left transition disabled:opacity-60',
-                        active
-                          ? 'border-chart-2/60 bg-chart-2/[0.08]'
-                          : 'border-border bg-card hover:border-chart-2/30',
-                      )}
-                    >
-                      <div className="flex w-full items-baseline justify-between">
-                        <span className="text-[12px] font-semibold capitalize text-foreground">
-                          {name}
-                        </span>
-                        <span className={cn('num text-[12px] font-semibold tabular-nums', active && 'text-chart-2')}>
-                          {formatCost(e.cost_usd)}
-                        </span>
-                      </div>
-                      <div className="num text-[10px] text-muted-foreground">
-                        {models.join(' + ')} · {formatCount(e.input_tokens)} in / {formatCount(e.output_tokens)} out
-                      </div>
-                      <div className="text-[10.5px] leading-snug text-muted-foreground">
-                        {e.blurb}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={onRetry} disabled={retrying || !estimate} size="sm">
-              {retrying ? (
-                <>
-                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                  Retrying…
-                </>
-              ) : estimate ? (
-                <>
-                  <RefreshCw className="mr-2 h-3.5 w-3.5" />
-                  Retry · <span className="num ml-1">{formatCost(headlineCost)}</span>
-                  <span className="ml-1 text-muted-foreground/80">· {preset}</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="mr-2 h-3.5 w-3.5" />
-                  Retry — same window
-                </>
-              )}
-            </Button>
-            <Button onClick={onNew} variant="outline" size="sm" disabled={retrying}>
-              Pick a new window
-            </Button>
-          </div>
-
-          {retryError ? (
-            <div className={cn(
-              'rounded-md border p-3 text-[12px]',
-              retryError.isSdk
-                ? 'border-chart-1/40 bg-chart-1/[0.06]'
-                : 'border-destructive/40 bg-destructive/[0.05]',
-            )}>
-              <div className={cn(
-                'font-semibold',
-                retryError.isSdk ? 'text-chart-1' : 'text-destructive',
-              )}>
-                {retryError.isSdk ? 'Setup needed before retry' : 'Retry blocked'}
-              </div>
-              <div className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
-                {retryError.message}
-              </div>
-              {retryError.isSdk ? (
-                <div className="mt-2">
-                  <Button onClick={onNew} variant="outline" size="sm">
-                    Go to setup card →
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+    <div className="flex items-start gap-3">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive/80" />
+      <div className="flex-1 space-y-3.5">
+        <div className="text-[12.5px] font-semibold text-foreground">
+          {dx.label}
+          <span className="ml-2 text-[11px] font-normal text-muted-foreground">{report.period_label}</span>
         </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            what happened
+          </div>
+          <p className="mt-1 text-[12px] leading-relaxed text-foreground">{dx.what}</p>
+        </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            likely causes
+          </div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12px] leading-relaxed text-foreground">
+            {dx.why.map((w, i) => <li key={i}>{w}</li>)}
+          </ul>
+        </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            try this
+          </div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12px] leading-relaxed text-foreground">
+            {dx.fix.map((f, i) => <li key={i}><code className="font-mono text-[11.5px]">{f}</code></li>)}
+          </ul>
+        </div>
+
+        <details className="rounded-md border border-destructive/30 bg-destructive/[0.04] p-2.5">
+          <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wider text-destructive">
+            raw error
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[10.5px] leading-snug text-foreground">
+            {report.error || 'Unknown error'}
+          </pre>
+        </details>
+
+        <p className="text-[10.5px] text-muted-foreground">
+          Cost is bounded by the <span className="num font-semibold">--max-budget-usd</span> seatbelt
+          you set on Generate — overruns abort the call rather than continue billing.
+        </p>
+
+        {/* Estimate strip — numbers update with the selected preset. */}
+        {estimate ? (
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <EstStat kicker="Sessions" value={formatCount(estimate.session_count)} />
+            <EstStat kicker="Prompts"  value={formatCount(estimate.prompt_count)} />
+            <EstStat
+              kicker="Tokens"
+              value={formatCount(selectedEstimate?.input_tokens ?? estimate.token_estimate)}
+              sub={`input · ${formatCount(selectedEstimate?.output_tokens ?? 6000)} out`}
+            />
+            <EstStat
+              kicker="Cost"
+              value={formatCost(headlineCost)}
+              sub={`${preset} · max 3 turns`}
+              primary
+            />
+          </div>
+        ) : (
+          <div className="text-[11px] italic text-muted-foreground">Computing estimate…</div>
+        )}
+
+        {/* Model preset picker — same UX as the consent panel. */}
+        {estimate?.presets ? (
+          <div className="space-y-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Pick a different preset before retrying
+            </div>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+              {(['economy', 'balanced', 'premium'] as EngineerPresetName[]).map((name) => {
+                const e = estimate.presets[name];
+                if (!e) return null;
+                const active = preset === name;
+                const models = Array.from(new Set(e.breakdown.map((b) => b.model)));
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => onPresetChange(name)}
+                    disabled={retrying}
+                    className={cn(
+                      'flex flex-col items-start gap-1 rounded-md border p-2.5 text-left transition disabled:opacity-60',
+                      active
+                        ? 'border-chart-2/60 bg-chart-2/[0.08]'
+                        : 'border-border bg-card hover:border-chart-2/30',
+                    )}
+                  >
+                    <div className="flex w-full items-baseline justify-between">
+                      <span className="text-[12px] font-semibold capitalize text-foreground">
+                        {name}
+                      </span>
+                      <span className={cn('num text-[12px] font-semibold tabular-nums', active && 'text-chart-2')}>
+                        {formatCost(e.cost_usd)}
+                      </span>
+                    </div>
+                    <div className="num text-[10px] text-muted-foreground">
+                      {models.join(' + ')} · {formatCount(e.input_tokens)} in / {formatCount(e.output_tokens)} out
+                    </div>
+                    <div className="text-[10.5px] leading-snug text-muted-foreground">
+                      {e.blurb}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={onRetry} disabled={retrying || !estimate} size="sm">
+            {retrying ? (
+              <>
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                Retrying…
+              </>
+            ) : estimate ? (
+              <>
+                <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                Retry · <span className="num ml-1">{formatCost(headlineCost)}</span>
+                <span className="ml-1 text-muted-foreground/80">· {preset}</span>
+              </>
+            ) : (
+              <>
+                <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                Retry — same window
+              </>
+            )}
+          </Button>
+          <Button onClick={onNew} variant="outline" size="sm" disabled={retrying}>
+            Pick a new window
+          </Button>
+        </div>
+
+        {retryError ? (
+          <div className={cn(
+            'rounded-md border p-3 text-[12px]',
+            retryError.isSdk
+              ? 'border-chart-1/40 bg-chart-1/[0.06]'
+              : 'border-destructive/40 bg-destructive/[0.05]',
+          )}>
+            <div className={cn(
+              'font-semibold',
+              retryError.isSdk ? 'text-chart-1' : 'text-destructive',
+            )}>
+              {retryError.isSdk ? 'Setup needed before retry' : 'Retry blocked'}
+            </div>
+            <div className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
+              {retryError.message}
+            </div>
+            {retryError.isSdk ? (
+              <div className="mt-2">
+                <Button onClick={onNew} variant="outline" size="sm">
+                  Go to setup card →
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

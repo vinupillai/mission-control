@@ -127,10 +127,28 @@ export type SynthesisPanelProps = {
    *  a strip. */
   pipelineStages?: PipelineStage[];
 
+  // ─── Per-state slots (optional) ──────────────────────────────────────
+  /** Content rendered below the pipeline strip in the generating state.
+   *  Engineer 360 uses this for the per-stage progress bar
+   *  (synopsizing 23/47) and the cost-range / "navigate-away" hint. */
+  generatingExtras?: ReactNode;
+  /** Content rendered between the error message and the retry buttons
+   *  in the failed state. Engineer 360 uses this for the rich
+   *  diagnosis (what / why / fix), the cost-estimate strip, and the
+   *  preset picker. When the host provides its own retry CTAs inside
+   *  this slot, set `suppressDefaultGenerate` to avoid double UI. */
+  failedExtras?: ReactNode;
+  /** When true, the panel skips rendering its own three-preset retry
+   *  buttons in the failed state (and the same buttons in the idle
+   *  state). The host owns the CTA inside `failedExtras`. */
+  suppressDefaultGenerate?: boolean;
+
   // ─── Render-prop ─────────────────────────────────────────────────────
   /** Renders the structured payload when status === 'ready'.
    *  Receives the full report so the host can use generated_at /
-   *  cost / corpus_summary if it wants. */
+   *  cost / corpus_summary if it wants. Return `null` when the host
+   *  draws the ready state outside the panel — the panel will hide
+   *  its meta-footer wrapper too. */
   renderReady: (report: SynthesisReportLite) => ReactNode;
 };
 
@@ -139,6 +157,7 @@ export function SynthesisPanel({
   report, fresh, loading, estimate, costRangeHint,
   deps, depsRechecking, onRecheckDeps,
   pipelineStages,
+  generatingExtras, failedExtras, suppressDefaultGenerate,
   onGenerate, genError, renderReady,
 }: SynthesisPanelProps) {
   // SDK gate fires first — when missing, the rest of the UI doesn't
@@ -181,6 +200,7 @@ export function SynthesisPanel({
         {pipelineStages && pipelineStages.length > 0 ? (
           <PipelineStrip stages={pipelineStages} active={report.stage ?? null} />
         ) : null}
+        {generatingExtras ? <div>{generatingExtras}</div> : null}
       </div>
     );
   }
@@ -188,22 +208,25 @@ export function SynthesisPanel({
   // Failed — show error + retry.
   if (report?.status === 'failed') {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/[0.05] p-4">
+      <div className="rounded-md border border-destructive/40 bg-destructive/[0.05] p-4 space-y-2.5">
         <div className="flex items-center gap-2 text-[12px] font-semibold text-destructive">
           {title} failed
         </div>
-        <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+        <p className="text-[11px] leading-snug text-muted-foreground">
           {report.error || 'Unknown error.'}
         </p>
-        <div className="mt-2.5">
-          <GenerateButtons
-            estimate={estimate}
-            onGenerate={onGenerate}
-            primaryLabel={`Retry · balanced`}
-            primaryIcon={<RefreshCw className="mr-1.5 h-3 w-3" />}
-            costRangeHint={costRangeHint}
-          />
-        </div>
+        {failedExtras ? <div>{failedExtras}</div> : null}
+        {!suppressDefaultGenerate ? (
+          <div>
+            <GenerateButtons
+              estimate={estimate}
+              onGenerate={onGenerate}
+              primaryLabel={`Retry · balanced`}
+              primaryIcon={<RefreshCw className="mr-1.5 h-3 w-3" />}
+              costRangeHint={costRangeHint}
+            />
+          </div>
+        ) : null}
         {genError ? <ErrorBox text={genError} /> : null}
       </div>
     );
@@ -264,15 +287,17 @@ export function SynthesisPanel({
         {title}
       </div>
       <div className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">{idleBlurb}</div>
-      <div className="mt-3">
-        <GenerateButtons
-          estimate={estimate}
-          onGenerate={onGenerate}
-          primaryLabel={`${generateLabel} · balanced`}
-          primaryIcon={<Sparkles className="mr-1.5 h-3 w-3" />}
-          costRangeHint={costRangeHint}
-        />
-      </div>
+      {!suppressDefaultGenerate ? (
+        <div className="mt-3">
+          <GenerateButtons
+            estimate={estimate}
+            onGenerate={onGenerate}
+            primaryLabel={`${generateLabel} · balanced`}
+            primaryIcon={<Sparkles className="mr-1.5 h-3 w-3" />}
+            costRangeHint={costRangeHint}
+          />
+        </div>
+      ) : null}
       {genError ? <ErrorBox text={genError} /> : null}
     </div>
   );
