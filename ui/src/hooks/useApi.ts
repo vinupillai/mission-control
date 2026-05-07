@@ -422,6 +422,13 @@ export function useSessionReplay(id: string | null, maxEvents: number = 3000) {
     queryFn: () => api.sessionReplay(id!, maxEvents),
     enabled: !!id,
     staleTime: 30_000,
+    // Keep the previous response visible while a new max_events fetch is
+    // in flight. Without this, flipping the picker from 3k → 10k unmounts
+    // the whole replay surface and the page flashes its skeleton — feels
+    // like a full-screen reload. With placeholderData, the old timeline
+    // stays put, isFetching flips true (drives the inline 'loading…'
+    // marker on the picker), and the swap is silent.
+    placeholderData: (prev) => prev,
   });
 }
 

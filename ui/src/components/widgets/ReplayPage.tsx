@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Pause, Play, Terminal, User, X,
+  ArrowDown, ArrowLeft, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
 } from 'lucide-react';
 import { useSessionReplay, useSessions } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -350,44 +350,62 @@ function Header({
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      {/* Three-track grid so the Show: picker stays anchored regardless of
+          whether the cap badge or the trailing hint render. The earlier
+          flex-wrap row shifted the picker left whenever truncation
+          flipped — visually jarring on every max-events change. */}
+      <div className="grid items-center gap-3 text-[11px] text-muted-foreground md:grid-cols-[auto_auto_1fr]">
         <span>
           Loaded <span className="num font-medium tabular-nums text-foreground">{formatCount(data.events.length)}</span> event{data.events.length === 1 ? '' : 's'}
-          {data.truncated ? (
-            <> · capped at <span className="num font-medium tabular-nums text-chart-5">{formatCount(maxEvents)}</span></>
-          ) : null}
-        </span>
-        <span aria-hidden className="text-muted-foreground/40">·</span>
-        <span>Show:</span>
-        <div className="inline-flex overflow-hidden rounded-full border bg-card">
-          {MAX_EVENTS_OPTIONS.map((opt) => {
-            const active = opt === maxEvents;
-            return (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => onMaxEventsChange(opt)}
-                disabled={loading || active}
-                className={cn(
-                  'num px-2.5 py-0.5 text-[10.5px] font-medium tabular-nums transition',
-                  active
-                    ? 'bg-foreground text-background'
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                  'disabled:cursor-not-allowed',
-                )}
-              >
-                {opt >= 1000 ? `${opt / 1000}k` : opt}
-              </button>
-            );
-          })}
-        </div>
-        {loading ? (
-          <span className="num text-[10.5px] text-chart-5">loading…</span>
-        ) : data.truncated ? (
-          <span className="text-[10.5px] text-chart-5">
-            Bigger windows pay a bandwidth + memory cost — bump only if you need the rest.
+          {' · '}
+          cap <span
+            className={cn(
+              'num font-medium tabular-nums',
+              data.truncated ? 'text-chart-5' : 'text-foreground/70',
+            )}
+          >
+            {formatCount(maxEvents)}
           </span>
-        ) : null}
+        </span>
+        <div className="inline-flex items-center gap-2">
+          <span>Show:</span>
+          <div className="inline-flex overflow-hidden rounded-full border bg-card">
+            {MAX_EVENTS_OPTIONS.map((opt) => {
+              const active = opt === maxEvents;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => onMaxEventsChange(opt)}
+                  disabled={loading || active}
+                  className={cn(
+                    'num px-2.5 py-0.5 text-[10.5px] font-medium tabular-nums transition',
+                    active
+                      ? 'bg-foreground text-background'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                    'disabled:cursor-not-allowed',
+                  )}
+                >
+                  {opt >= 1000 ? `${opt / 1000}k` : opt}
+                </button>
+              );
+            })}
+          </div>
+          {loading ? (
+            <span className="num inline-flex items-center gap-1 text-[10.5px] text-chart-5">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              loading…
+            </span>
+          ) : null}
+        </div>
+        <span className={cn(
+          'text-[10.5px]',
+          data.truncated ? 'text-chart-5' : 'text-transparent',
+        )}>
+          {data.truncated
+            ? 'Bigger windows pay a bandwidth + memory cost — bump only if you need the rest.'
+            : 'placeholder so the row reserves space and the picker never shifts.'}
+        </span>
       </div>
     </div>
   );
