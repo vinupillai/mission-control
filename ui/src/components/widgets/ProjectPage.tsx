@@ -244,26 +244,42 @@ function RangeStrip({
             )}
           </div>
 
-        {!lifetimeMatchesRange ? (
-          <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-3">
-            <StatBox
-              kicker={`${range} · spend`}
-              value={formatCost(r.cost_usd)}
-              sub={l.cost_usd > 0 ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime` : '—'}
-              tone="primary"
-            />
-            <StatBox
-              kicker={`${range} · tokens`}
-              value={formatTokens(r.tokens)}
-              sub={l.tokens > 0 ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime` : '—'}
-            />
-            <StatBox
-              kicker={`${range} · sessions`}
-              value={formatCount(r.sessions)}
-              sub={l.sessions > 0 ? `${r.sessions} of ${l.sessions} lifetime` : '—'}
-            />
+          {/* Range row — ALWAYS rendered so flipping 7d ↔ 30d doesn't
+              cause the daily-spend chart below to jump up. When the
+              range totals exactly match lifetime (typical for single-
+              session projects), we render a same-height status banner
+              instead of a row of duplicated StatBoxes — communicates
+              "same as lifetime" without the layout shift the prior
+              conditional caused. */}
+          <div className="border-t pt-4">
+            {lifetimeMatchesRange ? (
+              <div className="flex h-[68px] items-center justify-center rounded-md border border-dashed border-border/60 bg-muted/20 px-4">
+                <p className="text-center text-[11.5px] text-muted-foreground">
+                  All lifetime activity falls within the <span className="num font-medium text-foreground">{range}</span> window —
+                  the totals above are the {range} totals.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <StatBox
+                  kicker={`${range} · spend`}
+                  value={formatCost(r.cost_usd)}
+                  sub={l.cost_usd > 0 ? `${formatPercentRaw((r.cost_usd / l.cost_usd) * 100)} of lifetime` : '—'}
+                  tone="primary"
+                />
+                <StatBox
+                  kicker={`${range} · tokens`}
+                  value={formatTokens(r.tokens)}
+                  sub={l.tokens > 0 ? `${formatPercentRaw((r.tokens / l.tokens) * 100)} of lifetime` : '—'}
+                />
+                <StatBox
+                  kicker={`${range} · sessions`}
+                  value={formatCount(r.sessions)}
+                  sub={l.sessions > 0 ? `${r.sessions} of ${l.sessions} lifetime` : '—'}
+                />
+              </div>
+            )}
           </div>
-        ) : null}
 
           {/* Daily-spend chart — embedded inline because the 7d/30d
               filter (now floating above the card on the right) drives
