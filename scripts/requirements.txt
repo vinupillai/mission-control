@@ -2,3 +2,16 @@ fastapi>=0.110
 uvicorn[standard]>=0.30
 pydantic>=2.5
 pyyaml>=6.0
+
+# ── Optional, runtime-specific SDKs ────────────────────────────────────────
+# Engineer 360 uses provider SDKs directly (instead of the runtime CLI) so
+# it can leverage prompt caching + tool-use schema enforcement. They are
+# OPTIONAL — Mission Control's core hubs (Today / Live / Context / Harness
+# / Library) work without them. A user only needs the SDK that matches
+# their active runtime, and only if they want Engineer 360 reports.
+#
+# Install one or both as needed:
+#   pip install anthropic    # for Claude Code users
+#   pip install openai       # for Codex users (when Codex support lands)
+# anthropic>=0.40            # uncomment if you use Engineer 360 on Claude Code
+# openai>=1.0                # uncomment when Codex Engineer 360 ships

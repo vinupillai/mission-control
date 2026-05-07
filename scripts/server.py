@@ -37,7 +37,7 @@ try:
 except ImportError:
     pass
 
-from fastapi import FastAPI, HTTPException, Query  # noqa: E402
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 from db import connect, init_schema, transaction  # noqa: E402
@@ -4202,6 +4202,372 @@ def harness_practice() -> dict[str, Any]:
         return compute_practice()
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Engineer 360° — monthly ceremonial reports
+#
+# Flow:
+#   1. POST /estimate     — return cost + corpus stats (no LLM, no spawn)
+#   2. POST /generate     — create row in 'generating' state, kick off
+#                           BackgroundTask, return id immediately
+#   3. GET  /status       — sidebar polls this; reports list + counts of
+#                           'generating' rows
+#   4. GET  /{id}         — fetch a finished report (rich data shape)
+#   5. POST /{id}/viewed  — mark viewed (clears notification dot)
+#   6. DELETE /{id}       — remove a report
+# ────────────────────────────────────────────────────────────────────────
+
+
+@app.post("/api/engineer-360/estimate")
+def engineer_360_estimate(
+    body: dict[str, Any],
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Compute cost + corpus stats for a user-picked window. No LLM spawn,
+    no subprocess. Body: {period_start, period_end} — both ISO datetimes.
+    Returns enough for the UI to render the consent panel."""
+    import os as _os
+    from engineer_360 import assemble_corpus, estimate_cost
+    period_start = (body.get("period_start") or "").strip()
+    period_end = (body.get("period_end") or "").strip()
+    if not (period_start and period_end):
+        raise HTTPException(status_code=400, detail="period_start and period_end required (ISO 8601)")
+    if period_end <= period_start:
+        raise HTTPException(status_code=400, detail="period_end must be > period_start")
+
+    try:
+        corpus = assemble_corpus(runtime, period_start, period_end)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"corpus assembly failed: {e}")
+
+    # Per-preset estimates so the UI can show the cost-vs-quality picker.
+    from engineer_360 import estimate_pipeline_cost, MODEL_PRESETS  # type: ignore[import-not-found]
+    presets = {
+        name: estimate_pipeline_cost(corpus["token_estimate"], name)
+        for name in MODEL_PRESETS.keys()
+    }
+    # Default `cost` = balanced preset (most common pick).
+    cost = presets["balanced"]["cost_usd"]
+    # Honest pre-flight: --bare mode (which keeps costs predictable)
+    # requires ANTHROPIC_API_KEY in mission-control/.env. Surface this
+    # BEFORE the user clicks Generate.
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).parent))
+    try:
+        import mc_secrets  # type: ignore[import-not-found]
+        key_present = mc_secrets.has_anthropic_key()
+    except Exception:
+        key_present = bool(_os.environ.get("ANTHROPIC_API_KEY"))
+    return {
+        "period_start": period_start,
+        "period_end": period_end,
+        "session_count": corpus["session_count"],
+        "prompt_count": corpus["prompt_count"],
+        "char_count": corpus["char_count"],
+        "token_estimate": corpus["token_estimate"],
+        "signature_hash": corpus["signature_hash"],
+        "cost": estimate_cost(corpus["token_estimate"], model="opus"),  # legacy single-shot
+        "presets": presets,
+        "exceeds_safe_budget": cost > 2.0,
+        "anthropic_key_set": key_present,
+    }
+
+
+@app.post("/api/engineer-360/generate")
+def engineer_360_generate(
+    body: dict[str, Any],
+    background_tasks: BackgroundTasks,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Kick off async report generation. Body: {period_start, period_end,
+    period_label, budget_usd?}. Returns the new report_id immediately —
+    actual generation runs in a BackgroundTask. Pre-flight: refuse if
+    corpus is empty or estimate exceeds the budget seatbelt."""
+    from engineer_360 import (
+        assemble_corpus, estimate_cost, ensure_reports_table, run_report,
+        check_dependencies,
+    )
+    period_start = (body.get("period_start") or "").strip()
+    period_end = (body.get("period_end") or "").strip()
+    period_label = (body.get("period_label") or "").strip()
+    budget_usd = float(body.get("budget_usd") or 2.0)
+    model_preset = (body.get("model_preset") or "balanced").strip().lower()
+    if model_preset not in {"premium", "balanced", "economy"}:
+        model_preset = "balanced"
+
+    if not (period_start and period_end and period_label):
+        raise HTTPException(
+            status_code=400,
+            detail="period_start, period_end, period_label required",
+        )
+    if period_end <= period_start:
+        raise HTTPException(status_code=400, detail="period_end must be > period_start")
+
+    # SDK pre-flight — refuse before we create a doomed row. Without this,
+    # a retry against a runtime whose provider SDK isn't installed would
+    # spawn a BackgroundTask that immediately fails inside run_report, and
+    # the user would see a fresh 'failed' iteration appear in history with
+    # the same root cause. Refusing here keeps the user on the hub long
+    # enough to see the SetupRequiredCard and hit Install.
+    deps = check_dependencies(runtime)
+    if not deps.get("engineer360_supported"):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code":         "runtime_unsupported",
+                "message":      deps.get("reason", "Runtime not supported."),
+                "dependencies": deps,
+            },
+        )
+    if deps.get("missing"):
+        m = deps["missing"][0]
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code":         "sdk_missing",
+                "message":      f"{m['package']} SDK not installed. Click Install in the setup card to install it.",
+                "package":      m["package"],
+                "install_cmd":  m.get("install_cmd"),
+                "dependencies": deps,
+            },
+        )
+
+    # Pre-flight — estimate again on the server side. Refuses if corpus
+    # too big for budget. The user has already seen this number; this is
+    # the safety check, not the user-facing copy.
+    try:
+        corpus = assemble_corpus(runtime, period_start, period_end)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"corpus assembly failed: {e}")
+
+    if corpus["session_count"] == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="no sessions in this period — pick a wider window",
+        )
+    est = estimate_cost(corpus["token_estimate"], model="opus")
+    if est["cost_usd"] > budget_usd:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"estimate ${est['cost_usd']} exceeds budget ${budget_usd}. "
+                f"Narrow the window or raise the budget."
+            ),
+        )
+
+    # Insert the row with status='generating', kick off task, return id.
+    conn = connect()
+    init_schema(conn)
+    ensure_reports_table(conn)
+    cur = conn.execute(
+        """INSERT INTO engineer_360_reports
+                (runtime, period_label, period_start, period_end, status, model_preset)
+           VALUES (?, ?, ?, ?, 'generating', ?)""",
+        (runtime, period_label, period_start, period_end, model_preset),
+    )
+    report_id = cur.lastrowid
+    conn.close()
+
+    background_tasks.add_task(run_report, report_id)
+
+    return {
+        "id": report_id,
+        "status": "generating",
+        "period_label": period_label,
+        "period_start": period_start,
+        "period_end": period_end,
+        "estimate": est,
+    }
+
+
+@app.get("/api/engineer-360/dependencies")
+def engineer_360_dependencies(runtime: str = Query(...)) -> dict[str, Any]:
+    """Report which optional provider SDK the active runtime needs +
+    whether it's installed. Used by the hub to surface a 'Setup needed'
+    card with the exact pip-install command before the user can hit
+    Generate."""
+    from engineer_360 import check_dependencies  # type: ignore[import-not-found]
+    return check_dependencies(runtime)
+
+
+@app.post("/api/engineer-360/install-sdk")
+def engineer_360_install_sdk(runtime: str = Query(...)) -> dict[str, Any]:
+    """One-click installer for the missing provider SDK. Runs
+    `pip install` against the same Python that's running the server,
+    captures stdout/stderr, and returns a fresh dependency check so the
+    UI can flip its card without a manual re-check.
+
+    Local-only: the server binds to 127.0.0.1, and we restrict the set of
+    installable packages to those declared in `SDK_FOR_RUNTIME` — never
+    an arbitrary name from the request."""
+    from engineer_360 import install_sdk  # type: ignore[import-not-found]
+    return install_sdk(runtime)
+
+
+@app.get("/api/engineer-360/status")
+def engineer_360_status(runtime: str = Query(...)) -> dict[str, Any]:
+    """Sidebar polls this every ~10s while at least one report is
+    'generating'. Returns the list of recent reports with status counts
+    so the dot can show pending and the toast can fire on transition."""
+    from engineer_360 import ensure_reports_table
+    conn = connect()
+    init_schema(conn)
+    ensure_reports_table(conn)
+    rows = conn.execute(
+        """SELECT id, period_label, period_start, period_end, status,
+                  generated_at, cost_usd, viewed_at, error
+             FROM engineer_360_reports
+            WHERE runtime = ?
+            ORDER BY id DESC LIMIT 20""",
+        (runtime,),
+    ).fetchall()
+    conn.close()
+    items = [dict(r) for r in rows]
+    pending = sum(1 for r in items if r["status"] == "generating")
+    unviewed_ready = sum(1 for r in items if r["status"] == "ready" and not r["viewed_at"])
+    return {
+        "items": items,
+        "pending": pending,
+        "unviewed_ready": unviewed_ready,
+    }
+
+
+@app.get("/api/engineer-360/reports/{report_id}")
+def engineer_360_get(report_id: int, runtime: str = Query(...)) -> dict[str, Any]:
+    """Fetch one report by id. Both halves (aggregates + LLM) are returned
+    so the infographic can render in a single hop."""
+    from engineer_360 import ensure_reports_table, previous_period_summary
+    conn = connect()
+    init_schema(conn)
+    ensure_reports_table(conn)
+    row = conn.execute(
+        """SELECT * FROM engineer_360_reports
+            WHERE id = ? AND runtime = ?""",
+        (report_id, runtime),
+    ).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="report not found")
+
+    r = dict(row)
+
+    def _decode(field: str, default):
+        v = r.get(field)
+        if not v:
+            return default
+        try:
+            return json.loads(v)
+        except Exception:
+            return default
+
+    aggregates  = _decode("aggregates_json", {})
+    insights    = _decode("llm_insights_json", [])
+    rich_report = _decode("rich_report_json", None)
+    stage_progress = _decode("stage_progress_json", None)
+
+    prev = previous_period_summary(runtime, r["period_start"], r["period_end"]) \
+        if r["status"] == "ready" else None
+
+    return {
+        "id":            r["id"],
+        "runtime":       r["runtime"],
+        "period_label":  r["period_label"],
+        "period_start":  r["period_start"],
+        "period_end":    r["period_end"],
+        "status":        r["status"],
+        # Map-reduce pipeline state
+        "stage":           r.get("stage"),
+        "stage_progress":  stage_progress,
+        # Final rich report (the renderer's input)
+        "rich_report":     rich_report,
+        # Legacy aggregate fields kept for back-compat
+        "aggregates":    aggregates,
+        "llm_insights":  insights,
+        "llm_narrative": r["llm_narrative"],
+        # Meta
+        "generated_at":  r["generated_at"],
+        "viewed_at":     r["viewed_at"],
+        "cost_usd":      r["cost_usd"],
+        "token_input":   r["token_input"],
+        "token_output":  r["token_output"],
+        "elapsed_ms":    r["elapsed_ms"],
+        "model":         r["model"],
+        "error":         r["error"],
+        "previous":      prev,
+    }
+
+
+@app.post("/api/engineer-360/reports/{report_id}/viewed")
+def engineer_360_mark_viewed(report_id: int, runtime: str = Query(...)) -> dict[str, Any]:
+    """Mark a report as viewed — clears the sidebar notification dot."""
+    from engineer_360 import ensure_reports_table
+    conn = connect()
+    init_schema(conn)
+    ensure_reports_table(conn)
+    conn.execute(
+        "UPDATE engineer_360_reports SET viewed_at = ? WHERE id = ? AND runtime = ?",
+        (datetime.now().isoformat(), report_id, runtime),
+    )
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/engineer-360/reports/{report_id}")
+def engineer_360_delete(report_id: int, runtime: str = Query(...)) -> dict[str, Any]:
+    from engineer_360 import ensure_reports_table
+    conn = connect()
+    init_schema(conn)
+    ensure_reports_table(conn)
+    conn.execute(
+        "DELETE FROM engineer_360_reports WHERE id = ? AND runtime = ?",
+        (report_id, runtime),
+    )
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/engineer-360/reports/{report_id}/cancel")
+def engineer_360_cancel(report_id: int, runtime: str = Query(...)) -> dict[str, Any]:
+    """Cancel an in-progress retry. Marks the row as failed with
+    error='cancelled by user'. The background task itself can't be
+    killed cleanly from FastAPI (no reliable cancellation primitive
+    across the threadpool synopsis stage), but `_update_stage` checks
+    the cancel flag at every stage transition and bails early — so the
+    pipeline drops out at the next checkpoint instead of finishing a
+    doomed run.
+
+    Only applies to rows whose status is currently 'generating'. We
+    refuse on other statuses so the user can't accidentally clobber a
+    'ready' or already-failed row."""
+    from engineer_360 import ensure_reports_table
+    conn = connect()
+    init_schema(conn)
+    ensure_reports_table(conn)
+    row = conn.execute(
+        "SELECT status FROM engineer_360_reports WHERE id = ? AND runtime = ?",
+        (report_id, runtime),
+    ).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="report not found")
+    if row["status"] != "generating":
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"cannot cancel — status is '{row['status']}', not 'generating'",
+        )
+    conn.execute(
+        """UPDATE engineer_360_reports
+              SET status = 'failed',
+                  stage = 'cancelled',
+                  error = 'cancelled by user',
+                  generated_at = ?
+            WHERE id = ? AND runtime = ?""",
+        (datetime.now().isoformat(), report_id, runtime),
+    )
+    conn.close()
+    return {"ok": True}
 
 
 @app.get("/api/harness/charter/cell")

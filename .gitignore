@@ -4,6 +4,13 @@ node_modules/
 .env
 .env.local
 
+# Per-clone private Claude instructions (never committed)
+CLAUDE.local.md
+
+# Playwright artefacts
+ui/test-results/
+ui/playwright-report/
+
 # SQLite databases (local only)
 *.db
 *.db-shm

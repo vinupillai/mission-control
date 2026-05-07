@@ -34,6 +34,11 @@ export function TodaysBrief({
 }) {
   const { data: actions } = useActionsLog(200);
   const { data: charter } = useHarnessCharter();
+  // Patterns is *optional enrichment* for the changes column (adds
+  // detector-fire rows). Don't gate the column's render on it — when the
+  // patterns endpoint is slow / empty / errors, the column was hanging on
+  // its skeleton forever. We pass `null` through to computeRecentChanges
+  // and just show the action-log half until patterns lands.
   const { data: patterns } = usePatternsIntelligence('7d');
 
   const { current, longest } = useMemo(
@@ -61,8 +66,8 @@ export function TodaysBrief({
         ) : (
           <LoadingState label="Today's action…" height="h-24" className="md:col-span-2" />
         )}
-        {actions && patterns ? (
-          <ChangesColumn changes={changes} />
+        {actions ? (
+          <ChangesColumn changes={changes} patternsLoaded={!!patterns} />
         ) : (
           <LoadingState label="Recent changes…" height="h-24" />
         )}
@@ -154,31 +159,68 @@ function ActionColumn({
 
 // ─── What changed since yesterday ──────────────────────────────────────────
 
-function ChangesColumn({ changes }: { changes: ChangeItem[] }) {
+function ChangesColumn({
+  changes, patternsLoaded,
+}: {
+  changes: ChangeItem[];
+  patternsLoaded: boolean;
+}) {
+  const visible = changes.slice(0, 4);
+  const overflow = Math.max(0, changes.length - visible.length);
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
         <Clock className="h-3 w-3" />
         Since yesterday
       </div>
-      {changes.length === 0 ? (
-        <p className="text-[11px] italic text-muted-foreground">
-          No changes since yesterday — quiet day.
-        </p>
+      {visible.length === 0 ? (
+        // The empty state is the most-common state — most days don't have
+        // installs. Show a numeric headline so this column has the same
+        // visual weight as Streak (a number + qualifier) instead of one
+        // wisp of italic text floating in dead space.
+        <>
+          <div className="flex items-baseline gap-2">
+            <span className="num text-4xl font-semibold tracking-tight tabular-nums text-muted-foreground">
+              0
+            </span>
+            <span className="text-[11px] text-muted-foreground">changes</span>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            No installs or detector fires in the last 24h
+            {!patternsLoaded && ' · patterns loading…'}
+          </p>
+        </>
       ) : (
-        <ul className="space-y-1">
-          {changes.slice(0, 4).map((c, i) => (
-            <li key={i} className="flex items-start gap-1.5 text-[11px] leading-snug">
-              <span className={cn('mt-0.5 inline-block w-2 shrink-0 text-[12px]', c.tone)}>
-                {c.symbol}
-              </span>
-              <span className="flex-1 text-foreground/85">{c.label}</span>
-              {c.relative && (
-                <span className="num shrink-0 text-[10px] text-muted-foreground">{c.relative}</span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="flex items-baseline gap-2">
+            <span className="num text-2xl font-semibold tracking-tight tabular-nums">
+              {changes.length}
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              change{changes.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <ul className="space-y-1">
+            {visible.map((c, i) => (
+              <li key={i} className="flex items-start gap-1.5 text-[11px] leading-snug">
+                <span className={cn('mt-0.5 inline-block w-2 shrink-0 text-[12px]', c.tone)}>
+                  {c.symbol}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-foreground/85">{c.label}</span>
+                {c.relative && (
+                  <span className="num shrink-0 text-[10px] text-muted-foreground">{c.relative}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {(overflow > 0 || !patternsLoaded) && (
+            <p className="text-[10px] text-muted-foreground">
+              {overflow > 0 && `+${overflow} more`}
+              {overflow > 0 && !patternsLoaded && ' · '}
+              {!patternsLoaded && 'patterns loading…'}
+            </p>
+          )}
+        </>
       )}
     </div>
   );

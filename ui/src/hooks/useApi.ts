@@ -576,6 +576,63 @@ export const useHarnessPractice = (enabled = true) => {
   });
 };
 
+// ─── Engineer 360 — monthly ceremonial reports ──────────────────────────────
+// Status is polled at 10s while any report is generating; otherwise 60s.
+// Reports themselves are fetched once (cached locally) since the data is
+// frozen once status='ready'.
+
+export const useEngineer360Dependencies = (enabled = true) => {
+  return useRuntimeQuery({
+    queryKey: ['engineer-360-deps'],
+    queryFn: api.engineer360Dependencies,
+    staleTime: 30_000,
+    enabled,
+  });
+};
+
+export const useEngineer360Status = (enabled = true) => {
+  return useRuntimeQuery({
+    queryKey: ['engineer-360-status'],
+    queryFn: api.engineer360Status,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data && data.pending > 0 ? 10_000 : 60_000;
+    },
+    staleTime: 5_000,
+    enabled,
+  });
+};
+
+export const useEngineer360Report = (id: number | null, enabled = true) => {
+  return useRuntimeQuery({
+    queryKey: ['engineer-360-report', id],
+    queryFn: () => api.engineer360Report(id!),
+    enabled: enabled && !!id,
+    // Once a report is ready, the data is immutable. Aggressive cache.
+    staleTime: 5 * 60_000,
+  });
+};
+
+// Pre-fetch the cost / token estimate for a (period_start, period_end)
+// window. Used by retry buttons so the user sees what a re-generation
+// will cost before clicking. Cached aggressively because the corpus
+// shape rarely changes within a single session.
+export const useEngineer360Estimate = (
+  periodStart: string | null,
+  periodEnd: string | null,
+  enabled = true,
+) => {
+  return useRuntimeQuery({
+    queryKey: ['engineer-360-estimate', periodStart, periodEnd],
+    queryFn: () => api.engineer360Estimate({
+      period_start: periodStart!,
+      period_end:   periodEnd!,
+    }),
+    enabled: enabled && !!periodStart && !!periodEnd,
+    staleTime: 5 * 60_000,
+  });
+};
+
 // ─── Library — slow-changing knowledge surfaces ─────────────────────────────
 
 export const useLibraryCatalogue = (enabled = true) => {

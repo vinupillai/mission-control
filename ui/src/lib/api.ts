@@ -1304,9 +1304,26 @@ function withRuntime(path: string): string {
   return `${path}${sep}runtime=${encodeURIComponent(activeRuntime())}`;
 }
 
+/**
+ * Error thrown by `get` / `post` / `del` when the server returns non-2xx.
+ * Callers can `instanceof Error` for the message, or inspect `.detail` /
+ * `.status` to branch on structured error codes (e.g. `sdk_missing`).
+ */
+export interface ApiError extends Error {
+  status: number;
+  detail: unknown;
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(withRuntime(path), { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`${path} → ${res.status}`);
+  if (!res.ok) {
+    let detail: unknown = '';
+    try { detail = (await res.json()).detail ?? ''; } catch { detail = ''; }
+    const err = new Error(`${path} → ${res.status}`) as ApiError;
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
+  }
   return (await res.json()) as T;
 }
 
@@ -1317,9 +1334,16 @@ async function post<TReq, TRes>(path: string, body: TReq): Promise<TRes> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    let detail: string;
+    let detail: unknown = '';
     try { detail = (await res.json()).detail ?? ''; } catch { detail = ''; }
-    throw new Error(`${path} → ${res.status}${detail ? `: ${detail}` : ''}`);
+    const detailStr = typeof detail === 'string' ? detail :
+      (detail && typeof detail === 'object' && 'message' in detail
+        ? String((detail as { message?: unknown }).message ?? '')
+        : JSON.stringify(detail));
+    const err = new Error(`${path} → ${res.status}${detailStr ? `: ${detailStr}` : ''}`) as ApiError;
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
   }
   return (await res.json()) as TRes;
 }
@@ -1330,9 +1354,16 @@ async function del<TRes>(path: string): Promise<TRes> {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
-    let detail: string;
+    let detail: unknown = '';
     try { detail = (await res.json()).detail ?? ''; } catch { detail = ''; }
-    throw new Error(`${path} → ${res.status}${detail ? `: ${detail}` : ''}`);
+    const detailStr = typeof detail === 'string' ? detail :
+      (detail && typeof detail === 'object' && 'message' in detail
+        ? String((detail as { message?: unknown }).message ?? '')
+        : JSON.stringify(detail));
+    const err = new Error(`${path} → ${res.status}${detailStr ? `: ${detailStr}` : ''}`) as ApiError;
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
   }
   return (await res.json()) as TRes;
 }
@@ -1454,6 +1485,248 @@ export type PracticeResponse = {
   citations: PracticeDimensionState;
   transmission: PracticeDimensionState;
   error?: string;
+};
+
+// ────────────────────────────────────────────────────────────────────────
+// Engineer 360 — monthly ceremonial reports
+// ────────────────────────────────────────────────────────────────────────
+
+export type EngineerInsightEvidence = {
+  session_id: string;
+  turn_idx: number;
+  quote: string;
+};
+
+export type EngineerInsight = {
+  id: string;
+  title: string;
+  diagnosis: string;
+  evidence: EngineerInsightEvidence[];
+  remedy: string;
+  confidence: 'low' | 'medium' | 'high';
+};
+
+export type EngineerPresetName = 'premium' | 'balanced' | 'economy';
+
+export type EngineerPresetEstimate = {
+  preset: EngineerPresetName;
+  blurb: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  breakdown: Array<{
+    stage: 'synopsis' | 'story' | 'patterns' | 'forward';
+    model: string;            // alias passed to CLI ('opus' / 'sonnet' / 'haiku')
+    concrete_model: string;   // resolved model name from live rate cache
+    effort: string;           // 'low' / 'medium' / 'high'
+    input_tokens: number;
+    output_tokens: number;
+    input_per_m: number;
+    output_per_m: number;
+    cost_usd: number;
+  }>;
+};
+
+export type EngineerEstimateResponse = {
+  period_start: string;
+  period_end: string;
+  session_count: number;
+  prompt_count: number;
+  char_count: number;
+  token_estimate: number;
+  signature_hash: string;
+  cost: {
+    input_tokens: number;
+    output_tokens_estimated: number;
+    model: string;
+    cost_usd: number;
+  };
+  presets: Record<EngineerPresetName, EngineerPresetEstimate>;
+  exceeds_safe_budget: boolean;
+  anthropic_key_set: boolean;
+};
+
+export type EngineerReportStatus = 'generating' | 'ready' | 'failed';
+
+export type EngineerReportSummary = {
+  id: number;
+  period_label: string;
+  period_start: string;
+  period_end: string;
+  status: EngineerReportStatus;
+  generated_at: string | null;
+  cost_usd: number | null;
+  viewed_at: string | null;
+  error: string | null;
+};
+
+export type EngineerStatusResponse = {
+  items: EngineerReportSummary[];
+  pending: number;
+  unviewed_ready: number;
+};
+
+// Engineer 360 dependencies — provider SDK availability per runtime.
+// Drives a setup affordance on the hub when the active runtime needs
+// an SDK that isn't installed yet (e.g. anthropic for Claude Code).
+export type EngineerDependencyEntry = {
+  module: string;
+  package: string;
+  min_version: string;
+  purpose: string;
+  version?: string;     // present on `installed` rows
+  install_cmd?: string; // present on `missing` rows
+};
+
+export type EngineerDependenciesResponse = {
+  runtime: string;
+  engineer360_supported: boolean;
+  reason?: string;
+  missing: EngineerDependencyEntry[];
+  installed: EngineerDependencyEntry[];
+};
+
+export type EngineerInstallSdkResponse = {
+  ok: boolean;
+  log: string;
+  message?: string;
+  error?: string;
+  results: { package: string; spec: string; ok: boolean; returncode: number }[];
+  dependencies: EngineerDependenciesResponse;
+};
+
+export type EngineerAggregates = {
+  totals: {
+    sessions: number;
+    tool_calls: number;
+    tokens_in: number;
+    tokens_out: number;
+    tokens_cache: number;
+    cost_usd: number;
+    active_days: number;
+    window_days: number;
+    errors: number;
+  };
+  top_projects: Array<{ name: string; sessions: number; tokens: number; cost: number }>;
+  top_tools: Array<{ name: string; count: number; share: number }>;
+  hour_distribution: number[];   // 24 buckets
+  weekday_distribution: number[]; // 7 buckets, Mon=0..Sun=6
+  project_switching: { avg_per_active_day: number; max_in_a_day: number; max_day: string | null };
+  standouts: {
+    longest_session?: SessionStandout;
+    costliest_session?: SessionStandout;
+    most_diverse_session?: SessionStandout & { distinct_tools: number };
+    most_active_day?: { date: string; sessions: number };
+  };
+  signatures: {
+    total_tool_calls: number;
+    delegation_rate: number;
+    planning_rate: number;
+    ask_rate: number;
+    skill_rate: number;
+  };
+  active_days: number;
+};
+
+export type SessionStandout = {
+  session_id: string;
+  project: string | null;
+  started_at: string | null;
+  duration_ms: number | null;
+  tokens: number | null;
+  cost_usd: number | null;
+  model: string | null;
+};
+
+// Map-reduce stage state — surfaced while the report is generating so
+// the UI can show "synopsizing 23/47" instead of an opaque spinner.
+export type EngineerStage =
+  | 'aggregating'
+  | 'assembling'
+  | 'synopsizing'
+  | 'story'
+  | 'patterns'
+  | 'forward'
+  | 'ready'
+  | 'failed';
+
+export type EngineerStageProgress = {
+  label: string;
+  done?: number;
+  total?: number;
+};
+
+// Rich report shape — what the diary/scroll views render. Mirrors
+// the schema enforced server-side via PATTERNS_SCHEMA + STORY_SCHEMA +
+// FORWARD_SCHEMA, merged into one document.
+export type EngineerRichReport = {
+  title: string;
+  subtitle: string;
+  editors_letter: string;
+  chapters: Array<{
+    kicker: string; title: string; body: string; pull_quote: string;
+    evidence: Array<{ session_id: string; turn_idx: number; quote: string }>;
+  }>;
+  closing: string;
+  idea_atlas: Array<{
+    id: string; label: string;
+    first_appeared: { session_id: string; turn_idx: number; quote: string };
+    echoed_in: Array<{ session_id: string; turn_idx: number; quote: string }>;
+    maturity: 'spark' | 'sketch' | 'building' | 'shipped';
+    note: string;
+  }>;
+  connections: Array<{
+    title: string;
+    session_a: { session_id: string; project: string; quote: string };
+    session_b: { session_id: string; project: string; quote: string };
+    note: string;
+  }>;
+  strengths: Array<{ name: string; evidence_quote: string; note: string }>;
+  gaps:      Array<{ name: string; evidence_quote: string; remedy: string }>;
+  innovation_seeds: Array<{
+    title: string; rationale: string; first_step: string;
+    evidence: Array<{ session_id: string; turn_idx: number; quote: string }>;
+  }>;
+  future_agenda: Array<{ title: string; why_now: string; first_action: string }>;
+  pull_quotes:   Array<{ quote: string; session_id: string }>;
+};
+
+export type EngineerReport = {
+  id: number;
+  runtime: string;
+  period_label: string;
+  period_start: string;
+  period_end: string;
+  status: EngineerReportStatus;
+  stage: EngineerStage | null;
+  stage_progress: EngineerStageProgress | null;
+  rich_report: EngineerRichReport | null;
+  generated_at: string | null;
+  viewed_at: string | null;
+  cost_usd: number | null;
+  token_input: number | null;
+  token_output: number | null;
+  elapsed_ms: number | null;
+  model: string | null;
+  error: string | null;
+  aggregates: EngineerAggregates | Record<string, never>;
+  llm_insights: EngineerInsight[];
+  llm_narrative: string | null;
+  previous: {
+    period_label: string;
+    period_start: string;
+    period_end: string;
+    totals: EngineerAggregates['totals'];
+  } | null;
+};
+
+export type EngineerGenerateResponse = {
+  id: number;
+  status: EngineerReportStatus;
+  period_label: string;
+  period_start: string;
+  period_end: string;
+  estimate: EngineerEstimateResponse['cost'];
 };
 
 export const api = {
@@ -1582,6 +1855,31 @@ export const api = {
   harnessPermissions:  () => get<HarnessPermissionsResponse>('/api/harness/permissions'),
   harnessCharter:      () => get<CharterResponse>('/api/harness/charter'),
   harnessPractice:     () => get<PracticeResponse>('/api/harness/practice'),
+  // Engineer 360° — monthly reports
+  engineer360Dependencies: () =>
+    get<EngineerDependenciesResponse>('/api/engineer-360/dependencies'),
+  engineer360InstallSdk: () =>
+    post<Record<string, never>, EngineerInstallSdkResponse>('/api/engineer-360/install-sdk', {}),
+  engineer360Status:   () =>
+    get<EngineerStatusResponse>('/api/engineer-360/status'),
+  engineer360Estimate: (body: { period_start: string; period_end: string }) =>
+    post<typeof body, EngineerEstimateResponse>('/api/engineer-360/estimate', body),
+  engineer360Generate: (body: {
+    period_start: string;
+    period_end: string;
+    period_label: string;
+    budget_usd?: number;
+    model_preset?: EngineerPresetName;
+  }) =>
+    post<typeof body, EngineerGenerateResponse>('/api/engineer-360/generate', body),
+  engineer360Report:   (id: number) =>
+    get<EngineerReport>(`/api/engineer-360/reports/${id}`),
+  engineer360MarkViewed: (id: number) =>
+    post<Record<string, never>, { ok: boolean }>(`/api/engineer-360/reports/${id}/viewed`, {}),
+  engineer360DeleteReport: (id: number) =>
+    del<{ ok: boolean }>(`/api/engineer-360/reports/${id}`),
+  engineer360CancelReport: (id: number) =>
+    post<Record<string, never>, { ok: boolean }>(`/api/engineer-360/reports/${id}/cancel`, {}),
   charterCell: (component: string, lens: string, axis_val: string) =>
     get<CharterCellDetail>(`/api/harness/charter/cell?component=${encodeURIComponent(component)}&lens=${encodeURIComponent(lens)}&axis_val=${encodeURIComponent(axis_val)}`),
   charterCellDeep: (component: string, lens: string) =>

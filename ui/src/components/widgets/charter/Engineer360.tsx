@@ -17,7 +17,6 @@ import {
   formatCost,
   formatPercent,
   formatPercentRaw,
-  formatRelativeTime,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type {
@@ -28,15 +27,12 @@ import type {
 } from '@/lib/api';
 
 /**
- * Engineer 360° — the personal-arc view. Four mini-cards:
+ * Engineer 360° — the personal-arc view. Diagnosis lead + three mini-cards:
  *
- *   1. Practice scoreboard      — 5 dimensions, compact rows w/ status dot
- *   2. Knowledge breadth        — primitives stacked-bar by tier
- *   3. This-week's wins         — applied / removed / dispatched in last 7d
- *   4. Personal bests           — lowest $/task, peak cache hit, longest streak
- *
- * Each mini-card uses a different visual paradigm (rows · bar · list · PRs)
- * so the section reads as four answers, not one wall.
+ *   Lead: archetype + next-step nudge
+ *   1. Practice scoreboard — 5 dimensions, compact rows w/ status dot
+ *   2. Knowledge breadth   — primitives stacked-bar by tier
+ *   3. Personal bests      — lowest $/task, peak cache hit, longest streak
  */
 
 const PRACTICE_THRESHOLDS = {
@@ -83,16 +79,39 @@ export function Engineer360() {
 
   const allReady = !!(practice && charter && actions && usage);
 
+  // Lift the smart inferences above the layout so the diagnosis card sits
+  // first (the lead) and the supporting cards (records, this-week) follow
+  // as evidence. Replaces the previous 4-equal-cards grid that read as a
+  // stat dump without a takeaway.
+  const archetype = practice ? deriveArchetype(practice) : null;
+  const nextStep = (practice && charter && actions)
+    ? deriveNextStep(practice, charter.primitives ?? [], actions.items ?? [])
+    : null;
+
   return (
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">Engineer 360°</CardTitle>
         <CardDescription className="text-xs">
-          Your harness practice over time — what you've ranged across, where you ship, and the records you've set
+          Your harness archetype, where you're underinvested, and the records you've set
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 lg:grid-cols-4">
+      <CardContent className="space-y-3">
+        {/* Lead row — the diagnosis. "You're a Reader-Builder" + the
+            specific weakest-dimension call-out + the recommended next
+            step. This is the smart synthesis the previous design lacked. */}
+        {practice && archetype && nextStep ? (
+          <DiagnosisRow archetype={archetype} nextStep={nextStep} />
+        ) : (
+          <LoadingState label="Synthesising profile…" height="h-[80px]" />
+        )}
+
+        {/* Evidence row — three columns. Practice scoreboard remains as
+            the operational detail behind the archetype. Knowledge breadth
+            shows doctrine coverage. Personal bests anchor the records.
+            "This week" got folded into TodaysBrief (no longer needed
+            here). */}
+        <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
           {practice ? (
             <PracticeMini practice={practice} />
           ) : (
@@ -102,11 +121,6 @@ export function Engineer360() {
             <KnowledgeBreadthMini primitives={charter.primitives ?? []} />
           ) : (
             <LoadingState label="Knowledge breadth…" height="h-[220px]" />
-          )}
-          {actions ? (
-            <ThisWeekMini actions={actions.items ?? []} />
-          ) : (
-            <LoadingState label="This week…" height="h-[220px]" />
           )}
           {actions && usage ? (
             <PersonalBestsMini actions={actions.items ?? []} days={usage.days ?? []} />
@@ -121,6 +135,213 @@ export function Engineer360() {
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+// ─── Diagnosis lead — archetype + next-step ────────────────────────────────
+
+type Archetype = {
+  label: string;
+  blurb: string;
+  active: PracticeDim[];
+  inactive: PracticeDim[];
+};
+
+type NextStep = {
+  title: string;
+  reason: string;
+};
+
+const DIM_DISPLAY: Record<PracticeDim, string> = {
+  techniques:   'Techniques',
+  reading:      'Reading',
+  shipped:      'Shipping',
+  citations:    'Citations',
+  transmission: 'Transmission',
+};
+
+/**
+ * Distil the practice scoreboard into a one-word archetype.
+ * Active = a dimension where the user has at least one entry in the
+ * window. Reader-only ≠ Mentor-only ≠ Polymath. The label is the lead
+ * the user reads BEFORE they look at the per-dimension breakdown.
+ */
+function deriveArchetype(practice: PracticeResponse): Archetype {
+  const dims: PracticeDim[] = ['techniques', 'reading', 'shipped', 'citations', 'transmission'];
+  const active: PracticeDim[] = [];
+  const inactive: PracticeDim[] = [];
+  // PracticeTechniques carries adopted/candidate/null_result; the other
+  // four share a count field. Discriminate on the dim name explicitly so
+  // TS narrows the union correctly.
+  for (const d of dims) {
+    let hasActivity = false;
+    if (d === 'techniques') {
+      const t = practice.techniques;
+      hasActivity = (t.adopted + t.candidate + t.null_result) > 0;
+    } else {
+      hasActivity = practice[d].count > 0;
+    }
+    (hasActivity ? active : inactive).push(d);
+  }
+
+  const labelFor = (d: PracticeDim): string => {
+    switch (d) {
+      case 'techniques':   return 'Builder';
+      case 'reading':      return 'Reader';
+      case 'shipped':      return 'Writer';
+      case 'citations':    return 'Cited Voice';
+      case 'transmission': return 'Mentor';
+    }
+  };
+
+  if (active.length === 0) {
+    return {
+      label: 'Unstarted',
+      blurb: 'No practice entries logged yet — start with a single reading or technique.',
+      active, inactive,
+    };
+  }
+  if (active.length === dims.length) {
+    return {
+      label: 'Polymath',
+      blurb: 'All five practice dimensions active — rare and durable.',
+      active, inactive,
+    };
+  }
+  if (active.length >= 3) {
+    return {
+      label: 'Generalist',
+      blurb: `${active.length} of 5 dimensions active — broad practice, ${inactive.length} gap${inactive.length === 1 ? '' : 's'} to close.`,
+      active, inactive,
+    };
+  }
+  // 1 or 2 active — name them.
+  const composite = active.map(labelFor).join('-');
+  return {
+    label: composite,
+    blurb: `${active.length} of 5 dimensions active. Strongest in ${active.map((d) => DIM_DISPLAY[d]).join(' + ')}.`,
+    active, inactive,
+  };
+}
+
+/**
+ * Pick the single most actionable thing the engineer should do next. Walks
+ * a priority cascade: (1) install one priority primitive if doctrine has
+ * priorities and none are deployed; (2) close the weakest practice
+ * dimension if there's an obvious zero; (3) refresh a stale dimension
+ * that was once active; (4) keep going.
+ */
+function deriveNextStep(
+  practice: PracticeResponse,
+  primitives: CharterPrimitive[],
+  actions: ActionLogRow[],
+): NextStep {
+  const deployed = primitives.filter((p) => p.tier === 'deployed').length;
+  const priorities = primitives.filter((p) => p.tier === 'priority');
+
+  // 1. Doctrine priority gap — a tier='priority' primitive that hasn't
+  // been deployed is the highest-leverage next step.
+  if (priorities.length > 0 && deployed < primitives.length) {
+    const top = [...priorities].sort((a, b) => b.leverage - a.leverage)[0];
+    return {
+      title: `Install "${top.title}"`,
+      reason: `Top-priority charter gap · ${top.component} component · est. ${top.effort_minutes < 60 ? `${top.effort_minutes}m` : `~${Math.round(top.effort_minutes / 60)}h`}`,
+    };
+  }
+
+  // 2. Empty practice dimension — name the first one that has no entries.
+  const dims: PracticeDim[] = ['shipped', 'citations', 'transmission', 'reading', 'techniques'];
+  for (const d of dims) {
+    let empty = false;
+    if (d === 'techniques') {
+      const t = practice.techniques;
+      empty = (t.adopted + t.candidate + t.null_result) === 0;
+    } else {
+      empty = practice[d].count === 0;
+    }
+    if (empty) {
+      return {
+        title: `Open your ${DIM_DISPLAY[d]} dimension`,
+        reason: nextStepReason(d),
+      };
+    }
+  }
+
+  // 3. Stale dimension — past the "due" threshold for any dim.
+  for (const d of dims) {
+    const slice = practice[d];
+    const daysAgo = slice.last_days_ago;
+    if (daysAgo != null && daysAgo > PRACTICE_THRESHOLDS[d].due) {
+      return {
+        title: `Refresh ${DIM_DISPLAY[d]}`,
+        reason: `Last entry ${daysAgo}d ago — past the ${PRACTICE_THRESHOLDS[d].due}d staleness threshold.`,
+      };
+    }
+  }
+
+  // 4. Recent installs but doctrine still light — keep building.
+  const recent7d = actions.filter((a) => {
+    const ts = a.applied_at ?? a.created_at;
+    if (!ts) return false;
+    return new Date(ts).getTime() >= Date.now() - 7 * 86_400_000 && a.status === 'applied';
+  }).length;
+  return {
+    title: 'Keep the cadence',
+    reason: recent7d > 0
+      ? `${recent7d} install${recent7d === 1 ? '' : 's'} this week — practice cadence is live.`
+      : 'No installs this week — pick the next priority primitive when ready.',
+  };
+}
+
+function nextStepReason(d: PracticeDim): string {
+  switch (d) {
+    case 'shipped':      return 'Convert one technique into a public-facing artefact.';
+    case 'citations':    return 'Reference any past technique in a new piece of work.';
+    case 'transmission': return 'Share one technique with a teammate or mentee.';
+    case 'reading':      return 'Add one source to ~/dna/reading-log.';
+    case 'techniques':   return 'Adopt one new technique from the registry.';
+  }
+}
+
+function DiagnosisRow({ archetype, nextStep }: { archetype: Archetype; nextStep: NextStep }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      {/* Archetype card */}
+      <div className="flex flex-col gap-1.5 rounded-md border bg-chart-2/[0.04] p-3">
+        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <Trophy className="h-3 w-3 text-chart-2" />
+          Archetype
+        </div>
+        <div className="text-base font-semibold leading-tight text-foreground">
+          You're a {archetype.label}
+        </div>
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          {archetype.blurb}
+        </p>
+        {archetype.inactive.length > 0 && archetype.label !== 'Unstarted' && (
+          <div className="num mt-1 text-[10px] text-muted-foreground">
+            Quiet dimensions:{' '}
+            <span className="text-foreground">
+              {archetype.inactive.map((d) => DIM_DISPLAY[d]).join(' · ')}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Next-step card */}
+      <div className="flex flex-col gap-1.5 rounded-md border border-chart-1/30 bg-chart-1/[0.06] p-3">
+        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <CheckCircle2 className="h-3 w-3 text-chart-1" />
+          Next step
+        </div>
+        <div className="text-base font-semibold leading-tight text-foreground">
+          {nextStep.title}
+        </div>
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          {nextStep.reason}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -274,6 +495,27 @@ function KnowledgeBreadthMini({ primitives }: { primitives: CharterPrimitive[] }
   const deployed = counts.deployed;
   const pct = total > 0 ? deployed / total : 0;
 
+  // Empty doctrine — the previous "0 of 0 · 0% of doctrine" read as
+  // misleading data (you can't have 0% of zero). Special-case to a
+  // genuine empty state with a directional nudge.
+  if (total === 0) {
+    return (
+      <MiniShell title="Knowledge breadth">
+        <div className="flex flex-col gap-2">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">deployed</div>
+            <div className="num text-lg font-semibold tracking-tight text-muted-foreground">—</div>
+          </div>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            Doctrine YAML hasn't mapped any primitives yet. Extend{' '}
+            <code className="rounded bg-muted px-1 font-mono text-[10px]">harness-doctrine-map.yml</code>{' '}
+            to start tracking coverage.
+          </p>
+        </div>
+      </MiniShell>
+    );
+  }
+
   return (
     <MiniShell title="Knowledge breadth">
       <div className="flex flex-col gap-2">
@@ -314,47 +556,6 @@ function KnowledgeBreadthMini({ primitives }: { primitives: CharterPrimitive[] }
         </div>
         <ChartLegend items={TIER_LEGEND} className="text-[9px]" />
       </div>
-    </MiniShell>
-  );
-}
-
-// ─── Mini 3 — This week's wins ─────────────────────────────────────────────
-
-function ThisWeekMini({ actions }: { actions: ActionLogRow[] }) {
-  const cutoff = Date.now() - 7 * 24 * 60 * 60_000;
-  const recent = actions.filter((a) => {
-    const ts = a.applied_at ?? a.created_at;
-    if (!ts) return false;
-    const t = new Date(ts).getTime();
-    return !Number.isNaN(t) && t >= cutoff;
-  });
-
-  return (
-    <MiniShell title="This week">
-      {recent.length === 0 ? (
-        <p className="text-[11px] italic text-muted-foreground">
-          Quiet week — no harness changes in 7d.
-        </p>
-      ) : (
-        <ul className="space-y-1">
-          {recent.slice(0, 5).map((a) => (
-            <li key={a.id} className="flex items-baseline justify-between gap-2 text-[11px]">
-              <span className="inline-flex items-center gap-1.5 truncate text-foreground/85">
-                <span className={cn('text-[12px] leading-none', a.status === 'applied' ? 'text-chart-2' : 'text-muted-foreground')}>
-                  {a.status === 'applied' ? '✓' : '−'}
-                </span>
-                <span className="truncate">{a.kind} · {shortLabel(a.target_path)}</span>
-              </span>
-              <span className="num shrink-0 text-[10px] text-muted-foreground">
-                {formatRelativeTime(a.applied_at ?? a.created_at)}
-              </span>
-            </li>
-          ))}
-          {recent.length > 5 && (
-            <li className="text-[10px] text-muted-foreground">+{formatCount(recent.length - 5)} more</li>
-          )}
-        </ul>
-      )}
     </MiniShell>
   );
 }
@@ -548,6 +749,3 @@ function parseDateKey(key: string): Date {
   return new Date(y, (m ?? 1) - 1, d ?? 1);
 }
 
-function shortLabel(p: string): string {
-  return p.replace(/^\/Users\/[^/]+/, '~').split('/').slice(-2).join('/');
-}

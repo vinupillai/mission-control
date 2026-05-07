@@ -7,6 +7,7 @@ import {
   Boxes,
   CalendarDays,
   Cog,
+  Compass,
   History,
   Library,
   Network,
@@ -15,7 +16,7 @@ import {
   UserCircle,
 } from 'lucide-react';
 import { useGlobalCockpitAlert } from '@/hooks/useGlobalCockpitAlert';
-import { useRuntimes } from '@/hooks/useApi';
+import { useEngineer360Status, useRuntimes } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
 
 // Bell-sticky behaviour: when an alert is firing on a non-Live screen, the
@@ -45,11 +46,12 @@ import { RuntimeSwitcher } from './RuntimeSwitcher';
 
 type IconType = typeof Activity;
 const hubIcons: Record<string, IconType> = {
-  '/today':   CalendarDays,
-  '/live':    Radio,
-  '/context': Boxes,
-  '/harness': Network,
-  '/library': Library,
+  '/today':       CalendarDays,
+  '/live':        Radio,
+  '/context':     Boxes,
+  '/harness':     Network,
+  '/library':     Library,
+  '/engineer-360': Compass,
 };
 
 const systemIcons: Record<string, IconType> = {
@@ -60,11 +62,12 @@ const systemIcons: Record<string, IconType> = {
 };
 
 const hubItems = [
-  { path: '/today',   label: 'Today',   blurb: 'Daily landing' },
-  { path: '/live',    label: 'Live',    blurb: 'Right-now mode' },
-  { path: '/context', label: 'Context', blurb: 'Pillar — context mgmt' },
-  { path: '/harness', label: 'Harness', blurb: 'Pillar — engineering' },
-  { path: '/library', label: 'Library', blurb: 'Knowledge record' },
+  { path: '/today',        label: 'Today',       blurb: 'Daily landing' },
+  { path: '/live',         label: 'Live',        blurb: 'Right-now mode' },
+  { path: '/context',      label: 'Context',     blurb: 'Pillar — context mgmt' },
+  { path: '/harness',      label: 'Harness',     blurb: 'Pillar — engineering' },
+  { path: '/library',      label: 'Library',     blurb: 'Knowledge record' },
+  { path: '/engineer-360', label: 'Engineer 360',blurb: 'Behavioural signatures' },
 ];
 
 const systemItems = [
@@ -130,6 +133,12 @@ export function AppSidebar() {
     (r) => r.lifecycle_status === 'discovered' && r.present,
   ).length;
 
+  // Engineer 360 — show pending generations + unviewed-ready dots so the
+  // user knows when a report finishes while they're elsewhere.
+  const { data: e360Status } = useEngineer360Status();
+  const e360Pending = e360Status?.pending ?? 0;
+  const e360Unviewed = e360Status?.unviewed_ready ?? 0;
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -186,12 +195,28 @@ export function AppSidebar() {
                   elevatedTop?.severity === 'critical' ? 'bg-destructive text-destructive-foreground'
                   : elevatedTop?.severity === 'warn'   ? 'bg-chart-1 text-foreground'
                   : 'bg-muted text-muted-foreground';
+                const showE360Badge = item.path === '/engineer-360' && (e360Pending > 0 || e360Unviewed > 0);
                 return (
                   <SidebarMenuItem key={item.path}>
                     <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
                       <Link to={item.path}>
                         <Icon />
                         <span>{item.label}</span>
+                        {showE360Badge && (
+                          <span className="ml-auto inline-flex items-center gap-1 group-data-[collapsible=icon]:hidden">
+                            {e360Pending > 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-chart-1/40 bg-chart-1/[0.1] px-1.5 py-[1px] text-[10px] font-medium text-chart-1">
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-chart-1" />
+                                <span className="num">{e360Pending}</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-chart-2/40 bg-chart-2/[0.1] px-1.5 py-[1px] text-[10px] font-medium text-chart-2">
+                                <span className="h-1.5 w-1.5 rounded-full bg-chart-2" />
+                                <span className="num">{e360Unviewed}</span>
+                              </span>
+                            )}
+                          </span>
+                        )}
                         {showBell && (
                           <span className="ml-auto inline-flex items-center gap-1 group-data-[collapsible=icon]:hidden">
                             <Bell className={cn(

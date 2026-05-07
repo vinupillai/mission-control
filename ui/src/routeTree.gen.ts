@@ -17,6 +17,7 @@ import { Route as NotesArchiveRouteImport } from './routes/notes-archive'
 import { Route as LiveRouteImport } from './routes/live'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as HarnessRouteImport } from './routes/harness'
+import { Route as Engineer360RouteImport } from './routes/engineer-360'
 import { Route as EStopRouteImport } from './routes/e-stop'
 import { Route as CostDetailRouteImport } from './routes/cost-detail'
 import { Route as ContextRouteImport } from './routes/context'
@@ -25,6 +26,7 @@ import { Route as AuthorRouteImport } from './routes/author'
 import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as Engineer360IndexRouteImport } from './routes/engineer-360.index'
 import { Route as ToolDetailToolRouteImport } from './routes/tool-detail.$tool'
 import { Route as SessionIdRouteImport } from './routes/session.$id'
 import { Route as SealIdRouteImport } from './routes/seal/$id'
@@ -32,6 +34,7 @@ import { Route as ReplayIdRouteImport } from './routes/replay.$id'
 import { Route as ProjectSlugRouteImport } from './routes/project.$slug'
 import { Route as PatternsIdRouteImport } from './routes/patterns.$id'
 import { Route as NotesIdRouteImport } from './routes/notes/$id'
+import { Route as Engineer360IdRouteImport } from './routes/engineer-360.$id'
 import { Route as DetailTechniqueRouteImport } from './routes/detail.$technique'
 import { Route as DecisionIdRouteImport } from './routes/decision.$id'
 import { Route as HarnessCharterComponentLensRouteImport } from './routes/harness.charter.$component.$lens'
@@ -76,6 +79,11 @@ const HarnessRoute = HarnessRouteImport.update({
   path: '/harness',
   getParentRoute: () => rootRouteImport,
 } as any)
+const Engineer360Route = Engineer360RouteImport.update({
+  id: '/engineer-360',
+  path: '/engineer-360',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EStopRoute = EStopRouteImport.update({
   id: '/e-stop',
   path: '/e-stop',
@@ -116,6 +124,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const Engineer360IndexRoute = Engineer360IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => Engineer360Route,
+} as any)
 const ToolDetailToolRoute = ToolDetailToolRouteImport.update({
   id: '/tool-detail/$tool',
   path: '/tool-detail/$tool',
@@ -151,6 +164,11 @@ const NotesIdRoute = NotesIdRouteImport.update({
   path: '/notes/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const Engineer360IdRoute = Engineer360IdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => Engineer360Route,
+} as any)
 const DetailTechniqueRoute = DetailTechniqueRouteImport.update({
   id: '/detail/$technique',
   path: '/detail/$technique',
@@ -177,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/context': typeof ContextRoute
   '/cost-detail': typeof CostDetailRoute
   '/e-stop': typeof EStopRoute
+  '/engineer-360': typeof Engineer360RouteWithChildren
   '/harness': typeof HarnessRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
@@ -187,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/today': typeof TodayRoute
   '/decision/$id': typeof DecisionIdRoute
   '/detail/$technique': typeof DetailTechniqueRoute
+  '/engineer-360/$id': typeof Engineer360IdRoute
   '/notes/$id': typeof NotesIdRoute
   '/patterns/$id': typeof PatternsIdRoute
   '/project/$slug': typeof ProjectSlugRoute
@@ -194,6 +214,7 @@ export interface FileRoutesByFullPath {
   '/seal/$id': typeof SealIdRoute
   '/session/$id': typeof SessionIdRoute
   '/tool-detail/$tool': typeof ToolDetailToolRoute
+  '/engineer-360/': typeof Engineer360IndexRoute
   '/harness/charter/$component/$lens': typeof HarnessCharterComponentLensRoute
 }
 export interface FileRoutesByTo {
@@ -215,6 +236,7 @@ export interface FileRoutesByTo {
   '/today': typeof TodayRoute
   '/decision/$id': typeof DecisionIdRoute
   '/detail/$technique': typeof DetailTechniqueRoute
+  '/engineer-360/$id': typeof Engineer360IdRoute
   '/notes/$id': typeof NotesIdRoute
   '/patterns/$id': typeof PatternsIdRoute
   '/project/$slug': typeof ProjectSlugRoute
@@ -222,6 +244,7 @@ export interface FileRoutesByTo {
   '/seal/$id': typeof SealIdRoute
   '/session/$id': typeof SessionIdRoute
   '/tool-detail/$tool': typeof ToolDetailToolRoute
+  '/engineer-360': typeof Engineer360IndexRoute
   '/harness/charter/$component/$lens': typeof HarnessCharterComponentLensRoute
 }
 export interface FileRoutesById {
@@ -234,6 +257,7 @@ export interface FileRoutesById {
   '/context': typeof ContextRoute
   '/cost-detail': typeof CostDetailRoute
   '/e-stop': typeof EStopRoute
+  '/engineer-360': typeof Engineer360RouteWithChildren
   '/harness': typeof HarnessRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
@@ -244,6 +268,7 @@ export interface FileRoutesById {
   '/today': typeof TodayRoute
   '/decision/$id': typeof DecisionIdRoute
   '/detail/$technique': typeof DetailTechniqueRoute
+  '/engineer-360/$id': typeof Engineer360IdRoute
   '/notes/$id': typeof NotesIdRoute
   '/patterns/$id': typeof PatternsIdRoute
   '/project/$slug': typeof ProjectSlugRoute
@@ -251,6 +276,7 @@ export interface FileRoutesById {
   '/seal/$id': typeof SealIdRoute
   '/session/$id': typeof SessionIdRoute
   '/tool-detail/$tool': typeof ToolDetailToolRoute
+  '/engineer-360/': typeof Engineer360IndexRoute
   '/harness/charter/$component/$lens': typeof HarnessCharterComponentLensRoute
 }
 export interface FileRouteTypes {
@@ -264,6 +290,7 @@ export interface FileRouteTypes {
     | '/context'
     | '/cost-detail'
     | '/e-stop'
+    | '/engineer-360'
     | '/harness'
     | '/library'
     | '/live'
@@ -274,6 +301,7 @@ export interface FileRouteTypes {
     | '/today'
     | '/decision/$id'
     | '/detail/$technique'
+    | '/engineer-360/$id'
     | '/notes/$id'
     | '/patterns/$id'
     | '/project/$slug'
@@ -281,6 +309,7 @@ export interface FileRouteTypes {
     | '/seal/$id'
     | '/session/$id'
     | '/tool-detail/$tool'
+    | '/engineer-360/'
     | '/harness/charter/$component/$lens'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -302,6 +331,7 @@ export interface FileRouteTypes {
     | '/today'
     | '/decision/$id'
     | '/detail/$technique'
+    | '/engineer-360/$id'
     | '/notes/$id'
     | '/patterns/$id'
     | '/project/$slug'
@@ -309,6 +339,7 @@ export interface FileRouteTypes {
     | '/seal/$id'
     | '/session/$id'
     | '/tool-detail/$tool'
+    | '/engineer-360'
     | '/harness/charter/$component/$lens'
   id:
     | '__root__'
@@ -320,6 +351,7 @@ export interface FileRouteTypes {
     | '/context'
     | '/cost-detail'
     | '/e-stop'
+    | '/engineer-360'
     | '/harness'
     | '/library'
     | '/live'
@@ -330,6 +362,7 @@ export interface FileRouteTypes {
     | '/today'
     | '/decision/$id'
     | '/detail/$technique'
+    | '/engineer-360/$id'
     | '/notes/$id'
     | '/patterns/$id'
     | '/project/$slug'
@@ -337,6 +370,7 @@ export interface FileRouteTypes {
     | '/seal/$id'
     | '/session/$id'
     | '/tool-detail/$tool'
+    | '/engineer-360/'
     | '/harness/charter/$component/$lens'
   fileRoutesById: FileRoutesById
 }
@@ -349,6 +383,7 @@ export interface RootRouteChildren {
   ContextRoute: typeof ContextRoute
   CostDetailRoute: typeof CostDetailRoute
   EStopRoute: typeof EStopRoute
+  Engineer360Route: typeof Engineer360RouteWithChildren
   HarnessRoute: typeof HarnessRouteWithChildren
   LibraryRoute: typeof LibraryRoute
   LiveRoute: typeof LiveRoute
@@ -426,6 +461,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HarnessRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engineer-360': {
+      id: '/engineer-360'
+      path: '/engineer-360'
+      fullPath: '/engineer-360'
+      preLoaderRoute: typeof Engineer360RouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/e-stop': {
       id: '/e-stop'
       path: '/e-stop'
@@ -482,6 +524,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engineer-360/': {
+      id: '/engineer-360/'
+      path: '/'
+      fullPath: '/engineer-360/'
+      preLoaderRoute: typeof Engineer360IndexRouteImport
+      parentRoute: typeof Engineer360Route
+    }
     '/tool-detail/$tool': {
       id: '/tool-detail/$tool'
       path: '/tool-detail/$tool'
@@ -531,6 +580,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engineer-360/$id': {
+      id: '/engineer-360/$id'
+      path: '/$id'
+      fullPath: '/engineer-360/$id'
+      preLoaderRoute: typeof Engineer360IdRouteImport
+      parentRoute: typeof Engineer360Route
+    }
     '/detail/$technique': {
       id: '/detail/$technique'
       path: '/detail/$technique'
@@ -555,6 +611,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface Engineer360RouteChildren {
+  Engineer360IdRoute: typeof Engineer360IdRoute
+  Engineer360IndexRoute: typeof Engineer360IndexRoute
+}
+
+const Engineer360RouteChildren: Engineer360RouteChildren = {
+  Engineer360IdRoute: Engineer360IdRoute,
+  Engineer360IndexRoute: Engineer360IndexRoute,
+}
+
+const Engineer360RouteWithChildren = Engineer360Route._addFileChildren(
+  Engineer360RouteChildren,
+)
+
 interface HarnessRouteChildren {
   HarnessCharterComponentLensRoute: typeof HarnessCharterComponentLensRoute
 }
@@ -575,6 +645,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContextRoute: ContextRoute,
   CostDetailRoute: CostDetailRoute,
   EStopRoute: EStopRoute,
+  Engineer360Route: Engineer360RouteWithChildren,
   HarnessRoute: HarnessRouteWithChildren,
   LibraryRoute: LibraryRoute,
   LiveRoute: LiveRoute,

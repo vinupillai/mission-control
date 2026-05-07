@@ -118,8 +118,10 @@ export function VitalsRow() {
                     </span>
                     <span aria-hidden className={cn('h-2 w-2 rounded-full ring-2', STATE_DOT[v.state])} />
                   </div>
-                  <span className="num text-sm font-semibold leading-tight">{v.metric}</span>
-                  <span className="text-[10px] text-muted-foreground">{v.trend}</span>
+                  <span className="num text-base font-semibold leading-tight">{v.metric}</span>
+                  <span className="line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+                    {v.trend}
+                  </span>
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-[280px]">
@@ -191,15 +193,29 @@ function computeVitals({
   const coverage = total > 0 ? deployed / total : 0;
   const covState: VitalState = coverage < 0.25 ? 'red' : coverage < 0.5 ? 'yellow' : 'green';
 
+  // Cost ratio — used in both metric (delta) and trend semantics.
+  const costDeltaPct = (costRatio - 1) * 100;
+
   return [
     {
       id: 'loop',
       label: 'Loop',
       icon: <Repeat className="h-3 w-3" />,
       state: loopState,
-      metric: `p95 ${formatCount(loopP95)} iters`,
-      trend: prematureCount > 0 ? `${formatCount(prematureCount)} premature wraps` : 'no premature wraps',
-      tooltip: 'p95 of tool_count per session over 30d. Red >80, Yellow 40-80, Green ≤40. Premature wraps = sessions where the model spoke without acting.',
+      // Metric shows the number with its unit; the qualifier rides on the
+      // trend line so the headline doesn't truncate at narrow widths.
+      metric: `${formatCount(loopP95)} iters`,
+      trend:
+        prematureCount > 0
+          ? `p95 · ${formatCount(prematureCount)} sessions wrapped early — investigate`
+          : loopState === 'red'
+            ? `p95 · loops are very long — consider sprint contracts to chunk the work`
+            : loopState === 'yellow'
+              ? `p95 · loops trending long — scope check before next session`
+              : `p95 · loop length healthy`,
+      tooltip:
+        'p95 of tool_count per session over 30d. Red >80, Yellow 40–80, Green ≤40. ' +
+        'Premature wraps = sessions where the model spoke without acting.',
       tabValue: 'loop',
     },
     {
@@ -208,8 +224,15 @@ function computeVitals({
       icon: <Wrench className="h-3 w-3" />,
       state: toolsState,
       metric: formatPercentRaw(toolErrRate * 100),
-      trend: `${formatCount(totalErrors)} of ${formatCount(totalCalls)} calls`,
-      tooltip: 'Aggregate tool error rate across the top 12 tools over 30d. Red >5%, Yellow 2-5%, Green ≤2%.',
+      trend:
+        toolsState === 'red'
+          ? `${formatCount(totalErrors)} of ${formatCount(totalCalls)} calls failed — install application-legibility hook`
+          : toolsState === 'yellow'
+            ? `${formatCount(totalErrors)} of ${formatCount(totalCalls)} calls failed — check top-error tool`
+            : `${formatCount(totalErrors)} of ${formatCount(totalCalls)} calls clean`,
+      tooltip:
+        'Aggregate tool error rate across the top 12 tools over 30d. ' +
+        'Red >5%, Yellow 2–5%, Green ≤2%.',
       tabValue: 'tools',
     },
     {
@@ -217,9 +240,17 @@ function computeVitals({
       label: 'Context',
       icon: <Brain className="h-3 w-3" />,
       state: contextState,
-      metric: `${formatCount(pressureDays)} pressure d`,
-      trend: `${formatPercentRaw(pressureShare * 100)} of last 30d`,
-      tooltip: 'Days where total tokens > 500K — the threshold where a context reset would have helped. Red >30%, Yellow 15-30%, Green ≤15%.',
+      // No truncation: "25 of 30 days" stays one line at narrow widths.
+      metric: `${formatCount(pressureDays)} of ${formatCount(usageDays.length)} days`,
+      trend:
+        contextState === 'red'
+          ? `≥500K tokens routinely — install a context-anxiety hook`
+          : contextState === 'yellow'
+            ? `≥500K tokens often — /compact earlier in the loop`
+            : `≥500K tokens rare — context budget healthy`,
+      tooltip:
+        'Days where total tokens > 500K — the threshold where a context reset would have helped. ' +
+        'Red >30% of days, Yellow 15–30%, Green ≤15%.',
       tabValue: 'context',
     },
     {
@@ -228,8 +259,17 @@ function computeVitals({
       icon: <ShieldCheck className="h-3 w-3" />,
       state: permState,
       metric: formatPercentRaw(denyRate * 100),
-      trend: 'deny rate · 30d',
-      tooltip: 'Permission deny rate over 30d. Red >10%, Yellow 3-10%, Green ≤3%. High deny rate = harness is fighting the model.',
+      trend:
+        permState === 'red'
+          ? `30d deny rate — harness is fighting the model, widen the fence`
+          : permState === 'yellow'
+            ? `30d deny rate — review the most-denied tool`
+            : denyRate === 0
+              ? `30d deny rate — clean fence`
+              : `30d deny rate — fence holding`,
+      tooltip:
+        'Permission deny rate over 30d. Red >10%, Yellow 3–10%, Green ≤3%. ' +
+        'High deny rate = harness is fighting the model.',
       tabValue: 'permissions',
     },
     {
@@ -237,9 +277,16 @@ function computeVitals({
       label: 'Cost',
       icon: <DollarSign className="h-3 w-3" />,
       state: costState,
-      metric: formatCost(last7Avg),
-      trend: `${formatPercentRaw(costRatio * 100)} of 30d avg`,
-      tooltip: 'Last 7d daily-cost average vs trailing 30d daily-cost average. Red >150%, Yellow 115-150%, Green ≤115%.',
+      metric: `${formatCost(last7Avg)}/day`,
+      trend:
+        costState === 'red'
+          ? `${costDeltaPct >= 0 ? '+' : ''}${costDeltaPct.toFixed(0)}% vs 30d avg — investigate spike`
+          : costState === 'yellow'
+            ? `${costDeltaPct >= 0 ? '+' : ''}${costDeltaPct.toFixed(0)}% vs 30d avg — watch the trajectory`
+            : `tracking 30d avg`,
+      tooltip:
+        'Last 7d daily-cost average vs trailing 30d daily-cost average. ' +
+        'Red >150%, Yellow 115–150%, Green ≤115%.',
       tabValue: 'context',
     },
     {
@@ -247,9 +294,23 @@ function computeVitals({
       label: 'Coverage',
       icon: <Package className="h-3 w-3" />,
       state: covState,
-      metric: `${formatCount(deployed)} / ${formatCount(total)}`,
-      trend: `${formatPercentRaw(coverage * 100)} doctrine`,
-      tooltip: 'Charter primitives deployed vs total mapped in the doctrine YAML. Red <25%, Yellow 25-50%, Green ≥50%.',
+      // Special-case: 0/0 means "doctrine YAML hasn't mapped any primitives".
+      // "0 / 0 · 0% doctrine" is actively misleading (can't have 0% of zero).
+      metric:
+        total === 0
+          ? '—'
+          : `${formatCount(deployed)} / ${formatCount(total)}`,
+      trend:
+        total === 0
+          ? `no primitives mapped — extend doctrine YAML`
+          : covState === 'red'
+            ? `${formatPercentRaw(coverage * 100)} of doctrine deployed — start installing primitives`
+            : covState === 'yellow'
+              ? `${formatPercentRaw(coverage * 100)} of doctrine deployed — keep building`
+              : `${formatPercentRaw(coverage * 100)} of doctrine deployed`,
+      tooltip:
+        'Charter primitives deployed vs total mapped in the doctrine YAML. ' +
+        'Red <25%, Yellow 25–50%, Green ≥50%.',
       tabValue: 'charter',
     },
   ];

@@ -181,6 +181,12 @@ const SAMPLE_THRESHOLD = 20;
 
 function CurveCard({ data }: { data: ContextDegradation }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  // hoverX  — raw cursor X (viewBox space), drives the crosshair line so
+  //           it tracks the pointer pixel-perfect rather than stepping
+  //           bin-to-bin.
+  // hoverIdx — nearest-bin index, drives chip live values + intersection
+  //           rings (those need to land on the actual data point).
+  const [hoverX, setHoverX] = useState<number | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [visible, setVisible] = useState<Set<SeriesKey>>(
     new Set(['error', 'retry', 'latency']),
@@ -242,7 +248,7 @@ function CurveCard({ data }: { data: ContextDegradation }) {
     return best;
   }, [data.bins]);
 
-  function svgIdxFromEvent(e: React.MouseEvent<SVGSVGElement>): number | null {
+  function svgHoverFromEvent(e: React.MouseEvent<SVGSVGElement>): { x: number; idx: number } | null {
     const svg = svgRef.current;
     if (!svg || data.bins.length === 0) return null;
     const rect = svg.getBoundingClientRect();
@@ -251,9 +257,10 @@ function CurveCard({ data }: { data: ContextDegradation }) {
     if (vbX < PAD_L || vbX > W - PAD_R) return null;
     const innerW = W - PAD_L - PAD_R;
     const stepX = data.bins.length > 1 ? innerW / (data.bins.length - 1) : 0;
-    if (stepX === 0) return 0;
-    const raw = (vbX - PAD_L) / stepX;
-    return Math.max(0, Math.min(data.bins.length - 1, Math.round(raw)));
+    const idx = stepX === 0
+      ? 0
+      : Math.max(0, Math.min(data.bins.length - 1, Math.round((vbX - PAD_L) / stepX)));
+    return { x: vbX, idx };
   }
 
   return (
@@ -388,10 +395,16 @@ function CurveCard({ data }: { data: ContextDegradation }) {
             role="img"
             aria-label="Long-context degradation curve"
             onMouseMove={(e) => {
-              const idx = svgIdxFromEvent(e);
-              if (idx !== hoverIdx) setHoverIdx(idx);
+              const h = svgHoverFromEvent(e);
+              if (!h) {
+                if (hoverX !== null) setHoverX(null);
+                if (hoverIdx !== null) setHoverIdx(null);
+                return;
+              }
+              if (h.x !== hoverX) setHoverX(h.x);
+              if (h.idx !== hoverIdx) setHoverIdx(h.idx);
             }}
-            onMouseLeave={() => setHoverIdx(null)}
+            onMouseLeave={() => { setHoverX(null); setHoverIdx(null); }}
           >
             {/* Left axis spine */}
             <line x1={PAD_L} x2={PAD_L} y1={PAD_T} y2={baseline} stroke="hsl(var(--border))" vectorEffect="non-scaling-stroke" />
@@ -501,12 +514,12 @@ function CurveCard({ data }: { data: ContextDegradation }) {
               );
             })()}
 
-            {/* Hover crosshair — single vertical dashed line through the chart.
-                Driven by onMouseMove on the SVG (no rect hit-zones — same
-                pattern as FillChart). */}
-            {hoverIdx != null && (
+            {/* Hover crosshair — tracks the cursor's raw X, no day/bin
+                stepping. Intersection rings below still snap to the
+                nearest bin so they land on real data. */}
+            {hoverX != null && (
               <line
-                x1={built.xAt(hoverIdx)} x2={built.xAt(hoverIdx)}
+                x1={hoverX} x2={hoverX}
                 y1={PAD_T} y2={baseline}
                 stroke="hsl(var(--foreground))"
                 strokeWidth={1}
@@ -619,24 +632,26 @@ function SeriesChip({
 }) {
   const meta = SERIES_META[seriesKey];
   const active = visible.has(seriesKey);
+  // Fixed-width column so chip + sub-line stay put as the live value
+  // changes length on hover.
   return (
-    <div className="flex flex-col items-stretch gap-0.5">
+    <div className="flex w-[120px] shrink-0 flex-col items-stretch gap-0.5">
       <button
         type="button"
         onClick={onToggle}
         aria-pressed={active}
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] transition-colors',
+          'inline-flex w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] transition-colors',
           active
             ? 'border-foreground/20 bg-card hover:bg-accent/40'
             : 'border-dashed opacity-50 hover:opacity-100',
         )}
       >
-        <span className="h-2 w-2 rounded-sm" style={{ background: meta.color }} />
+        <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: meta.color }} />
         <span className="capitalize">{meta.label}</span>
       </button>
-      <div className="num pl-2.5 text-[9px] tabular-nums text-muted-foreground">
-        <span className="text-foreground">{value}</span>
+      <div className="num truncate pl-2.5 text-[9px] tabular-nums text-foreground">
+        {value}
       </div>
     </div>
   );
