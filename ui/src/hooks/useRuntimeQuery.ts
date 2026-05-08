@@ -26,7 +26,6 @@
  * forgets to use this wrapper is the one bug class this file exists to
  * make impossible — there is no third option.
  */
-import { useEffect, useRef } from 'react';
 import {
   useQuery,
   useQueries,
@@ -35,31 +34,6 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { usePreference } from '@/lib/preferences';
-
-/**
- * Layout-shift diagnostic — when enabled, every refetch logs a one-line
- * console entry: queryKey + dataUpdatedAt + a cheap content fingerprint.
- *
- * Toggle via `localStorage.setItem('mc:debug:refetch', '1')` in DevTools.
- * Disable with `localStorage.removeItem('mc:debug:refetch')`. Off by
- * default so production users don't get noisy consoles.
- *
- * To diagnose scroll-jump-on-refetch, enable, scroll to a stable
- * position, wait for the jump, then check console — the queryKey logged
- * around that timestamp is the candidate component to stabilise.
- *
- * The fingerprint is `JSON.stringify(data).length` — same length on two
- * refetches means data shape didn't change (≈ no layout impact); growing
- * length means new items / longer strings → likely DOM growth.
- */
-function isRefetchDebugEnabled(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem('mc:debug:refetch') === '1';
-  } catch {
-    return false;
-  }
-}
 
 /** Read the active runtime id from the same localStorage key the
  *  workspace switcher writes. Returns 'claude_code' as the default when
@@ -88,34 +62,7 @@ export function useRuntimeQuery<
 ): UseQueryResult<TData, TError> {
   const runtimeKey = useRuntimeKey();
   const composedKey = [...options.queryKey, runtimeKey] as QueryKey;
-  const result = useQuery({ ...options, queryKey: composedKey });
-
-  // Refetch instrumentation — fires when `dataUpdatedAt` advances (i.e.
-  // a fetch returned data, not just a re-render). Off by default; enable
-  // via `localStorage.setItem('mc:debug:refetch', '1')`.
-  const lastUpdated = useRef<number | null>(null);
-  useEffect(() => {
-    if (!isRefetchDebugEnabled()) return;
-    const t = result.dataUpdatedAt ?? 0;
-    if (t === 0 || t === lastUpdated.current) return;
-    const isFirst = lastUpdated.current === null;
-    lastUpdated.current = t;
-    let fingerprint = 0;
-    try {
-      fingerprint = JSON.stringify(result.data ?? null).length;
-    } catch {
-      fingerprint = -1;  // circular / non-serialisable
-    }
-    const tag = isFirst ? '[refetch:initial]' : '[refetch:update]';
-    // console.log (not .debug) so it shows at default DevTools log level —
-    // .debug is hidden unless the user enables 'Verbose' in the filter.
-    // eslint-disable-next-line no-console
-    console.log(
-      `${tag} key=${composedKey.join('::')} fp=${fingerprint} at=${new Date(t).toISOString()}`,
-    );
-  }, [result.dataUpdatedAt, result.data, composedKey]);
-
-  return result;
+  return useQuery({ ...options, queryKey: composedKey });
 }
 
 /** Parallel-queries variant. Each entry's queryKey gets the runtime
