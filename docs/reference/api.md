@@ -100,11 +100,9 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/harness/graph?range=` | Continuous-physics entity graph |
 | `GET /api/harness/skills?range=` | Skills surface data |
 | `GET /api/harness/mcp?range=` | MCP-server data |
 | `GET /api/harness/subagents?range=&limit=` | Sub-agent lineage tree + budgets |
-| `GET /api/harness/permissions` | Permission audit log + boundary map |
 | `GET /api/harness/experiments` | A/B harness presets + active runs |
 | `GET /api/harness/charter` | Charter doctrine matrix |
 | `GET /api/harness/charter/cell?component=&lens=&axis_val=` | Single matrix cell drill |

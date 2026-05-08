@@ -51,20 +51,6 @@ Component 2 — tool execution surface. `HarnessToolsTab`. Reads `/api/tools/by-
 
 Apply paths: from a tool row, you can promote a "use this tool more" pattern, write a wrapper skill, or install a usage hook.
 
-## `Permissions` tab
-
-Component 3. `HarnessPermissionsTab`. Reads `/api/harness/permissions`.
-
-- Permission audit log — every permission grant and use.
-- Sandbox boundary map — what the runtime is allowed to touch (filesystem roots, network, processes).
-- Drift detector — surfaces when actual access patterns drift from the declared boundary.
-
-Capability gate: `requires: ['permissions']`.
-
-## `Context` tab
-
-Component 4. `HarnessContextTab`. Bridges to the Context hub but viewed through the harness lens — token budget configuration, anxiety policy (when to compact vs reset), reset-vs-compaction effectiveness.
-
 ## `Extensibility` tab
 
 Component 5. `HarnessExtensibilityTab`. Hooks / skills / plugins / MCP graduated by cost-tier. Each tier:
@@ -84,12 +70,6 @@ Component 7. `HarnessSubagentsTab`. Reads `/api/harness/subagents`.
 - Cost amortization — sub-agent ROI (does this sub-agent save more than it costs to run?).
 
 Capability gate: `requires: ['subagents_anthropic_style']`. Hidden on Codex (which models the same concept differently — "goals").
-
-## `Graph` tab
-
-Cross-cut. `HarnessGraphTab`. Reads `/api/harness/graph`.
-
-Continuous-physics entity graph: nodes are skills / hooks / tools / projects / sub-agents; edges are usage relationships weighted by recency. Drift forensics overlays surface "which entity changed recently and broke a downstream relationship".
 
 ## How to read the hub
 

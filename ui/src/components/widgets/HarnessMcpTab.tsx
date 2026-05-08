@@ -7,7 +7,10 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessMcp } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import { formatCount, formatCountUnit, formatPercent, formatDuration } from '@/lib/format';
 import { usePreference } from '@/lib/preferences';
 import type { HarnessMcpServer, McpHistogramBin, Range } from '@/lib/api';
@@ -21,12 +24,36 @@ const RANGES: { value: Range; label: string }[] = [
 export function HarnessMcpTab() {
   const [{ value: range }, setRange] = usePreference('range.harness');
   const { data, isLoading } = useHarnessMcp(range);
+  const [unusedDrillOpen, setUnusedDrillOpen] = useState(false);
+  useRestoreDrill((d) => { if (d.kind === 'unused-mcp') setUnusedDrillOpen(true); });
 
   const servers = data?.servers ?? [];
+  const unusedServers = useMemo(
+    () => servers.filter((s) => s.calls === 0),
+    [servers],
+  );
+
+  // The unused-MCP insight (folded in from the deleted Extensibility tab on
+  // 2026-05-09). Every registered MCP server ships its tool schemas to the
+  // model on every prompt — idle servers tax the loop without paying back.
+  const insights: Insight[] = useMemo(() => {
+    const out: Insight[] = [];
+    if (unusedServers.length > 0) {
+      out.push({
+        observation: `${formatCount(unusedServers.length)} MCP server${unusedServers.length === 1 ? '' : 's'} haven't been called in this range.`,
+        recommendation: 'Disable unused servers — their tool schemas bloat every prompt regardless.',
+        severity: 'opportunity',
+        ctaLabel: 'Review unused MCP',
+        onCta: () => setUnusedDrillOpen(true),
+      });
+    }
+    return out;
+  }, [unusedServers]);
 
   return (
     <div className="space-y-6">
       <Header range={range} onRange={(v) => setRange({ value: v })} summary={data?.summary} />
+      <InsightStrip insights={insights} loading={isLoading} />
       {isLoading ? (
         <Skeleton className="h-[440px] w-full rounded-lg" />
       ) : servers.length === 0 ? (
@@ -36,7 +63,64 @@ export function HarnessMcpTab() {
           {servers.map((s) => <ServerCard key={s.server} server={s} />)}
         </div>
       )}
+      <UnusedMcpDrill
+        open={unusedDrillOpen}
+        onClose={() => setUnusedDrillOpen(false)}
+        servers={unusedServers}
+      />
     </div>
+  );
+}
+
+// ─── Unused MCP servers drill ──────────────────────────────────────────────
+
+function UnusedMcpDrill({
+  open, onClose, servers,
+}: {
+  open: boolean;
+  onClose: () => void;
+  servers: HarnessMcpServer[];
+}) {
+  const sections: DrillSection[] = [
+    {
+      title: 'Servers with zero calls in this range',
+      body: servers.length === 0 ? (
+        <p className="text-[11px] italic text-muted-foreground">All MCP servers earned at least one call.</p>
+      ) : (
+        <ul className="divide-y rounded-md border">
+          {servers.map((s) => (
+            <li key={s.server} className="flex items-center justify-between px-3 py-2 text-xs">
+              <span className="truncate font-medium">{s.server}</span>
+              <span className="num text-[10px] text-muted-foreground">
+                {formatCount(s.tool_count)} tool{s.tool_count === 1 ? '' : 's'} · 0 calls
+              </span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      title: 'Why this matters',
+      body: (
+        <p className="text-xs text-muted-foreground">
+          Every MCP server ships its tool schemas to the model on every prompt — the schema itself is
+          the cost, not the calls. Idle servers tax every loop iteration without paying back.
+        </p>
+      ),
+    },
+  ];
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker="Unused MCP servers"
+      title={`${formatCount(servers.length)} server${servers.length === 1 ? '' : 's'} unused`}
+      description="Disable them in your MCP config to shrink the per-prompt tool schema."
+      sections={sections}
+      returnLabel={'MCP · unused servers'}
+      returnTo={'/harness?tab=mcp'}
+      returnDrill={{ kind: 'unused-mcp', id: 'all' }}
+    />
   );
 }
 
@@ -53,7 +137,6 @@ function Header({
         <div>
           <div className="flex items-center">
             <h2 className="text-base font-semibold">MCP servers</h2>
-            <Badge variant="outline" className="ml-2 text-[10px]">Component 5 · MCP tier</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
             Distribution of latency · violin shape highlights the long tail

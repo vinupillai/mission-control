@@ -39,20 +39,20 @@ const ContextCacheTab        = lazy(() => import('@/components/widgets/ContextCa
 const ContextHealthTab       = lazy(() => import('@/components/widgets/ContextHealthTab').then((m) => ({ default: m.ContextHealthTab })));
 const ContextDegradationTab  = lazy(() => import('@/components/widgets/ContextDegradationTab').then((m) => ({ default: m.ContextDegradationTab })));
 const LiveNowTab             = lazy(() => import('@/components/widgets/LiveNowTab').then((m) => ({ default: m.LiveNowTab })));
-const HarnessGraphTab        = lazy(() => import('@/components/widgets/HarnessGraphTab').then((m) => ({ default: m.HarnessGraphTab })));
 const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
-// TODO: Re-import HarnessSkillsTab, HarnessMcpTab as content sources for Extensibility in Dispatch 4.
 // Detectors retired in Dispatch 5; backend endpoint stays for future fold-in
 // to per-component sensor sections.
 // HarnessCohortsTab is now mounted under /library?tab=cohorts (Dispatch 5).
 const HarnessCohortsTab      = lazy(() => import('@/components/widgets/HarnessCohortsTab').then((m) => ({ default: m.HarnessCohortsTab })));
-const HarnessPermissionsTab  = lazy(() => import('@/components/widgets/HarnessPermissionsTab').then((m) => ({ default: m.HarnessPermissionsTab })));
+// MCP + Skills restored as standalone harness tabs 2026-05-09 — replaced
+// the Extensibility shell which mixed YAML doctrine inventory with
+// telemetry. Each now carries a zero-call insight (idle MCP / idle skills).
+const HarnessMcpTab          = lazy(() => import('@/components/widgets/HarnessMcpTab').then((m) => ({ default: m.HarnessMcpTab })));
+const HarnessSkillsTab       = lazy(() => import('@/components/widgets/HarnessSkillsTab').then((m) => ({ default: m.HarnessSkillsTab })));
 const HarnessOverviewTab     = lazy(() => import('@/components/widgets/HarnessOverviewTab').then((m) => ({ default: m.HarnessOverviewTab })));
 const HarnessCharterTab      = lazy(() => import('@/components/widgets/HarnessCharterTab').then((m) => ({ default: m.HarnessCharterTab })));
 const HarnessLoopTab          = lazy(() => import('@/components/widgets/HarnessLoopTab').then((m) => ({ default: m.HarnessLoopTab })));
 const HarnessToolsTab         = lazy(() => import('@/components/widgets/HarnessToolsTab').then((m) => ({ default: m.HarnessToolsTab })));
-const HarnessContextTab       = lazy(() => import('@/components/widgets/HarnessContextTab').then((m) => ({ default: m.HarnessContextTab })));
-const HarnessExtensibilityTab = lazy(() => import('@/components/widgets/HarnessExtensibilityTab').then((m) => ({ default: m.HarnessExtensibilityTab })));
 import { KpiTile } from '@/components/widgets/KpiTile';
 import { AttentionBanner } from '@/components/widgets/AttentionBanner';
 import { DailyBriefingCard } from '@/components/widgets/DailyBriefingCard';
@@ -92,8 +92,29 @@ type RouteStubProps = {
  *  home with cost-aligned `cache_bust` + `stuck_loop` kinds).
  */
 const STALE_TAB_REDIRECTS: Record<string, { to: string; search?: Record<string, string> }> = {
-  'context:patterns':  { to: '/library', search: { tab: 'patterns' } },
-  'library:learnings': { to: '/library', search: { tab: 'patterns' } },
+  'context:patterns':       { to: '/library',  search: { tab: 'patterns' } },
+  'library:learnings':      { to: '/library',  search: { tab: 'patterns' } },
+  // Permissions tab retired 2026-05-08 — backend fabricated grant rows
+  // (`grant_seeds`); only deny telemetry was real, and that surfaces on
+  // Tools as permission-shaped errors. No safe replacement on Harness.
+  'harness:permissions':    { to: '/harness', search: { tab: 'tools' } },
+  // Context tab retired 2026-05-09 — duplicated /context heavily (the
+  // tab itself even cross-linked there). Primitives slice is already
+  // covered by Charter's DoctrinePrimitives.
+  'harness:context':        { to: '/context', search: { tab: 'health' } },
+  // Sub-agents is capability-gated to `subagents_anthropic_style` —
+  // when the active runtime doesn't emit lineage UUIDs, the sub-agent
+  // doctrine on Charter is the conceptually closest substitute.
+  'harness:subagents':      { to: '/harness', search: { tab: 'charter' } },
+  // Extensibility tab retired 2026-05-09 — its only real telemetry was
+  // the unused-MCP card. MCP tab restored with that insight folded into
+  // its header; Skills tab restored alongside with the same paradigm.
+  'harness:extensibility':  { to: '/harness', search: { tab: 'mcp' } },
+  // Graph tab retired 2026-05-09 — radial was well-crafted craft but
+  // duplicated the project/tool/MCP rankings already on Today, Tools,
+  // and MCP, while promising drift-forensics that never shipped. Tools
+  // is the closest entity-relationship surface for stale links.
+  'harness:graph':          { to: '/harness', search: { tab: 'tools' } },
 };
 
 /**
@@ -582,8 +603,12 @@ function TabbedHubShape({
   useEffect(() => {
     const requested = search?.tab;
     if (!requested) return;
-    const known = allTabs.some((t) => t.value === requested);
-    if (known) return;
+    // `visible` (not `known`) — a tab the active runtime's capabilities
+    // filtered out (`tabs.requires` not satisfied) should also bounce, not
+    // render a hidden body. Without this, deep-links to gated tabs paint
+    // an empty Tabs body when the trigger is hidden.
+    const visible = tabs.some((t) => t.value === requested);
+    if (visible) return;
     const target = STALE_TAB_REDIRECTS[`${hubKey}:${requested}`];
     if (target) {
       navigate({ to: target.to as never, search: target.search as never, replace: true });
@@ -664,11 +689,9 @@ function renderTabBody(
     hubKey === 'harness' && tabValue === 'charter'       ? <HarnessCharterTab /> :
     hubKey === 'harness' && tabValue === 'loop'          ? <HarnessLoopTab /> :
     hubKey === 'harness' && tabValue === 'tools'         ? <HarnessToolsTab /> :
-    hubKey === 'harness' && tabValue === 'permissions'   ? <HarnessPermissionsTab /> :
-    hubKey === 'harness' && tabValue === 'context'       ? <HarnessContextTab /> :
-    hubKey === 'harness' && tabValue === 'extensibility' ? <HarnessExtensibilityTab /> :
+    hubKey === 'harness' && tabValue === 'mcp'           ? <HarnessMcpTab /> :
+    hubKey === 'harness' && tabValue === 'skills'        ? <HarnessSkillsTab /> :
     hubKey === 'harness' && tabValue === 'subagents'     ? <HarnessSubagentsTab /> :
-    hubKey === 'harness' && tabValue === 'graph'         ? <HarnessGraphTab /> :
     null;
 
   if (lazyNode) {

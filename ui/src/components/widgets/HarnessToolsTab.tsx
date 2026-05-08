@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Wrench } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
@@ -184,11 +183,9 @@ export function HarnessToolsTab() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">Tools</h2>
-            <Badge variant="outline" className="text-[10px]">Component 2 · Tool execution</Badge>
-            <Badge variant="outline" className="text-[10px]">Axiom 5 · Fail-closed</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Tool execution surface · application legibility · architectural invariants over implementation prescriptions
+            How your tools are performing — call volume, error rate, latency footprint
           </p>
         </div>
         {(loadingTools || loadingCharter) ? (
@@ -231,8 +228,10 @@ export function HarnessToolsTab() {
         </CardContent>
       </Card>
 
-      {/* Stat strip */}
-      <div className="grid gap-3 md:grid-cols-4">
+      {/* Stat strip — three cells, telemetry-grounded only. The fourth
+          slot ("Tools primitives") was a YAML-state count masquerading as
+          a vital — dropped 2026-05-09 per the systemic jargon cleanup. */}
+      <div className="grid gap-3 md:grid-cols-3">
         <StatBox kicker="Tools tracked" value={formatCount(tools.length)} sub="distinct tools · 30d" />
         <StatBox kicker="Total calls" value={formatCount(totalCalls)} tone="primary" />
         <StatBox
@@ -241,20 +240,14 @@ export function HarnessToolsTab() {
           tone={overallErrorRate > 0.05 ? 'destructive' : overallErrorRate > 0.01 ? 'warn' : 'positive'}
           sub="errors / calls · 30d"
         />
-        <StatBox
-          kicker="Tools primitives"
-          value={formatCount(primitives.length)}
-          tone="muted"
-          sub="mapped to Component 2"
-        />
       </div>
 
-      {/* Primitives ranked */}
+      {/* Recommended primitives — install affordances ranked by leverage. */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Tools primitives</CardTitle>
+          <CardTitle className="text-sm">Recommended primitives</CardTitle>
           <CardDescription className="text-xs">
-            Application legibility · invariant linters · architectural constraints — sorted by leverage
+            Hooks &amp; skills that improve tool reliability — sorted by leverage
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -262,7 +255,7 @@ export function HarnessToolsTab() {
             <LoadingState label="Loading tools primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
-              No primitives mapped to <code>component: tools</code> yet.
+              No tool-related primitives in your charter yet.
             </p>
           ) : (
             <ul className="space-y-2">
@@ -290,21 +283,31 @@ export function HarnessToolsTab() {
         open={deadToolsOpen}
         onClose={() => setDeadToolsOpen(false)}
         deadTools={deadTools}
+        onRowClick={(toolName) => {
+          setDeadToolsOpen(false);
+          drillToToolDetail(toolName, 'Tools · unused');
+        }}
       />
     </div>
   );
 }
 
-// ─── Tool drill sheet ──────────────────────────────────────────────────────
-
-// ─── Dead tools drill (in place, no navigation) ───────────────────────────
+// ─── Dead tools drill ──────────────────────────────────────────────────────
+//
+// Each row is now a button that drills to /tool-detail/{tool} — closes the
+// dead-end-list anti-pattern flagged in the audit. The user can inspect
+// the tool's full picture (last seen, parent server, error rate over time)
+// before deciding whether to disable it. Disable mechanics live with the
+// owning surface (MCP server config for mcp__* tools, settings.json for
+// built-ins) so the drill is informational, not action-on-row.
 
 function DeadToolsDrill({
-  open, onClose, deadTools,
+  open, onClose, deadTools, onRowClick,
 }: {
   open: boolean;
   onClose: () => void;
   deadTools: ToolRow[];
+  onRowClick: (toolName: string) => void;
 }) {
   return (
     <DrillSheet
@@ -312,7 +315,7 @@ function DeadToolsDrill({
       onOpenChange={(o) => { if (!o) onClose(); }}
       kicker="Unused tools"
       title={`${formatCount(deadTools.length)} tool${deadTools.length === 1 ? '' : 's'} unused in 30d`}
-      description="These tools have zero calls — every prompt still ships their schema."
+      description="These tools have zero calls — every prompt still ships their schema. Click a row to inspect the tool's full footprint before disabling."
       sections={[
         {
           title: 'Unused tools',
@@ -321,12 +324,28 @@ function DeadToolsDrill({
           ) : (
             <ul className="divide-y rounded-md border">
               {deadTools.map((t) => (
-                <li key={t.tool_name} className="flex items-center justify-between px-3 py-2 text-xs">
-                  <span className="truncate font-medium">{t.tool_name}</span>
-                  <span className="num text-[10px] text-muted-foreground">0 calls</span>
+                <li key={t.tool_name}>
+                  <button
+                    type="button"
+                    onClick={() => onRowClick(t.tool_name)}
+                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/30"
+                  >
+                    <span className="truncate font-medium">{t.tool_name}</span>
+                    <span className="num text-[10px] text-muted-foreground">0 calls · view detail →</span>
+                  </button>
                 </li>
               ))}
             </ul>
+          ),
+        },
+        {
+          title: 'How to disable',
+          body: (
+            <p className="text-xs text-muted-foreground">
+              MCP-prefixed tools (<code className="font-mono text-[10px]">mcp__server__name</code>) come from the named MCP server —
+              disable the server in your MCP config to stop shipping its schemas. Built-in tools are pruned via
+              the runtime's allowlist.
+            </p>
           ),
         },
       ]}

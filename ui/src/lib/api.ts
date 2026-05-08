@@ -847,29 +847,6 @@ export type HarnessCohortPreview = {
   daily: { date: string; sessions: number; tokens: number; cost_usd: number }[];
 };
 
-export type HarnessPermissionRing = {
-  id: 'user' | 'sandbox' | 'kernel';
-  label: string;
-  description: string;
-  permitted: string[];
-  denied: string[];
-};
-
-export type HarnessAuditEntry = {
-  ts: string;
-  outcome: 'grant' | 'deny';
-  actor: string;
-  tool: string;
-  ring: 'user' | 'sandbox' | 'kernel';
-  reason: string;
-};
-
-export type HarnessPermissionsResponse = {
-  rings: HarnessPermissionRing[];
-  audit: HarnessAuditEntry[];
-  summary: { grants_30d: number; denies_30d: number; deny_rate: number };
-};
-
 export type Health = {
   ok: boolean;
   uptime_s: number;
@@ -885,27 +862,6 @@ export type Health = {
 };
 
 // ─── Harness hub ────────────────────────────────────────────────────────────
-
-export type HarnessNodeKind = 'project' | 'tool' | 'mcp' | 'model';
-
-export type HarnessNode = {
-  id: string;
-  kind: HarnessNodeKind;
-  label: string;
-  calls: number;
-  sessions: number;
-  errors?: number;
-  server?: string;
-};
-
-export type HarnessEdge = { source: string; target: string; calls: number };
-
-export type HarnessGraphResponse = {
-  range: Range;
-  summary: { nodes: number; edges: number; projects: number; tools: number; mcp: number; models: number };
-  nodes: HarnessNode[];
-  edges: HarnessEdge[];
-};
 
 export type SkillTier = 'manual' | 'supervised' | 'autonomous';
 
@@ -1894,8 +1850,6 @@ export const api = {
   project: (slug: string, range: Range = '30d') =>
     // slug can contain '/' so don't double-encode it; pass the raw path.
     get<ProjectDetail>(`/api/projects/${slug}?range=${range}`),
-  harnessGraph:     (range: Range = '30d') =>
-    get<HarnessGraphResponse>(`/api/harness/graph?range=${range}`),
   harnessSkills:    (range: Range = '30d') =>
     get<HarnessSkillsResponse>(`/api/harness/skills?range=${range}`),
   harnessMcp:       (range: Range = '30d') =>
@@ -1905,7 +1859,6 @@ export const api = {
   harnessDetectors:    () => get<HarnessDetectorsResponse>('/api/harness/detectors'),
   harnessCohort:       (filter: string) =>
     get<HarnessCohortPreview>(`/api/harness/cohorts/preview?filter=${encodeURIComponent(filter)}`),
-  harnessPermissions:  () => get<HarnessPermissionsResponse>('/api/harness/permissions'),
   harnessCharter:      () => get<CharterResponse>('/api/harness/charter'),
   harnessPractice:     () => get<PracticeResponse>('/api/harness/practice'),
   // Engineer 360° — monthly reports

@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Network } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
@@ -9,7 +8,6 @@ import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
-import { findPrimitiveById, findPriorityGapInComponent } from '@/components/widgets/charter/findPrimitive';
 import { useHarnessCharter, useHarnessSubagents } from '@/hooks/useApi';
 import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatDuration, formatPercent } from '@/lib/format';
@@ -46,7 +44,6 @@ export function HarnessSubagentsTab() {
     () => (charter?.primitives ?? []).filter((p) => p.component === 'sub-agents'),
     [charter],
   );
-  const allPrimitives = charter?.primitives ?? [];
 
   // Aggregate parents → children into project × agent-type pairs. This is the
   // same data the chord visualised, but as a ranked list — every row reads
@@ -103,12 +100,27 @@ export function HarnessSubagentsTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
-  // The lineage UUID isn't yet emitted by Claude Code's session log, so the
-  // endpoint returns supported='lineage_uuid_unsupported' or zero children for
-  // every project. Detect both: empty data is the more common case.
+  // The lineage UUID isn't always emitted by the runtime's session log; in
+  // that case the endpoint returns supported='lineage_uuid_unsupported' and
+  // there is no meaningful data to render. Empty data WITH lineage support
+  // (i.e. the user just hasn't dispatched sub-agents recently) falls
+  // through to the populated branch's empty state — which is honest.
   const lineageSupported = subagents?.summary?.supported;
   const isLineageUnsupported =
-    !loadingSubagents && (lineageSupported === 'lineage_uuid_unsupported' || childTotal === 0);
+    !loadingSubagents && lineageSupported === 'lineage_uuid_unsupported';
+
+  // When lineage isn't emitted, redirect to Charter — sub-agent doctrine
+  // lives there, and a "confession card" inside an empty tab is worse UX
+  // than letting the user land on the conceptually closest substitute.
+  // Capability gating in routes.ts hides the tab entirely for runtimes
+  // that don't model sub-agents at all (e.g. Codex); this redirect catches
+  // the per-runtime-version case where the capability is declared but the
+  // emit-shape isn't there yet.
+  useEffect(() => {
+    if (isLineageUnsupported) {
+      navigate({ to: '/harness', search: { tab: 'charter' } as never, replace: true });
+    }
+  }, [isLineageUnsupported, navigate]);
 
   // Drill into the project page that owns the concentrated dispatches. The
   // /project/$slug route accepts the raw project name; the API uses the same
@@ -177,98 +189,10 @@ export function HarnessSubagentsTab() {
   }, [pairs, childTotal, avgMs, errRate, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLineageUnsupported) {
-    const roiPrim =
-      findPrimitiveById(allPrimitives, 'subagent-roi-detector')
-      ?? findPriorityGapInComponent(allPrimitives, 'sub-agents');
-    return (
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <Network className="h-5 w-5 text-muted-foreground" />
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold">Sub-agents</h2>
-              <Badge variant="outline" className="text-[10px]">Component 7 · Sub-agent coordination</Badge>
-              <Badge variant="outline" className="text-[10px]">Axiom 2 · Graduated layering</Badge>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Sub-agent dispatch ROI · planner / generator / evaluator triad · 7× context budget rule
-            </p>
-          </div>
-        </div>
-
-        <Card className="border-dashed">
-          <CardContent className="space-y-4 py-8">
-            <div className="text-center">
-              <Network className="mx-auto h-8 w-8 text-muted-foreground" />
-              <h3 className="mt-3 text-sm font-medium">Sub-agent dispatch lineage isn't tracked yet</h3>
-              <p className="mx-auto mt-1 max-w-md text-[11px] text-muted-foreground">
-                Your Claude Code session log doesn't yet expose lineage UUIDs that link
-                parent sessions to dispatched sub-agents. This is normal for current builds —
-                sub-agent observability is a near-future capability.
-                {lineageSupported ? (
-                  <> Endpoint reports <code className="rounded border bg-background px-1 py-0.5 text-[10px]">{lineageSupported}</code>.</>
-                ) : null}
-              </p>
-            </div>
-            <div className="mx-auto max-w-2xl space-y-2">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                What you can do today
-              </p>
-              <InsightStrip
-                insights={[
-                  {
-                    observation: 'Sub-agent ROI tracking requires a lineage hook.',
-                    recommendation: 'Install a sub-agent ROI detector hook to log dispatches as they happen.',
-                    severity: 'opportunity',
-                    ctaLabel: roiPrim ? truncateLabel(`Install ${roiPrim.title}`) : undefined,
-                    onCta: roiPrim ? () => setApplyTarget(roiPrim) : undefined,
-                  },
-                  {
-                    observation: 'Anthropic\'s planner-generator-evaluator triad is the canonical sub-agent topology.',
-                    recommendation: 'Adopt this pattern for complex tasks — it overcomes self-evaluation bias.',
-                    severity: 'info',
-                    ctaLabel: 'Read the doctrine',
-                    onCta: () => {
-                      const key = pushReturnContext({
-                        label: 'Sub-agents · seeking doctrine',
-                        to: '/harness?tab=subagents',
-                      });
-                      navigate({ to: `/harness?tab=charter&return=${key}` as never });
-                    },
-                  },
-                ]}
-              />
-            </div>
-
-            {primitives.length > 0 && (
-              <div className="mx-auto max-w-2xl">
-                <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Sub-agent primitives in your charter
-                </p>
-                <ul className="space-y-2">
-                  {[...primitives]
-                    .sort((a, b) => b.leverage - a.leverage)
-                    .map((p) => (
-                      <PrimitiveRow key={p.id} primitive={p} onApply={() => setApplyTarget(p)} />
-                    ))}
-                </ul>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {action && applyTarget ? (
-          <ActionConfirmSheet
-            open={!!applyTarget}
-            onOpenChange={(o) => !o && setApplyTarget(null)}
-            action={action}
-            kind={action.kind}
-            onApplied={onApplied}
-          />
-        ) : null}
-      </div>
-    );
+    // useEffect above is mid-flight redirecting to /harness?tab=charter.
+    // Render nothing — a flash of the loading skeleton is the wrong UX for
+    // a tab we're choosing to hide, not load.
+    return null;
   }
 
   return (
@@ -279,8 +203,6 @@ export function HarnessSubagentsTab() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">Sub-agents</h2>
-            <Badge variant="outline" className="text-[10px]">Component 7 · Sub-agent coordination</Badge>
-            <Badge variant="outline" className="text-[10px]">Axiom 2 · Graduated layering</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
             Sub-agent dispatch ROI · planner / generator / evaluator triad · 7× context budget rule
@@ -318,8 +240,10 @@ export function HarnessSubagentsTab() {
         </CardContent>
       </Card>
 
-      {/* Stat strip */}
-      <div className="grid gap-3 md:grid-cols-4">
+      {/* Stat strip — three telemetry-grounded cells. The fourth slot
+          ("Sub-agent primitives") was a YAML-state count masquerading as
+          a vital — dropped 2026-05-09 per the systemic jargon cleanup. */}
+      <div className="grid gap-3 md:grid-cols-3">
         <StatBox
           kicker="Parent sessions"
           value={formatCount(parentTotal)}
@@ -337,18 +261,12 @@ export function HarnessSubagentsTab() {
           tone={errRate > 0.05 ? 'destructive' : 'positive'}
           sub={`${formatCount(errorTotal)} of ${formatCount(childTotal)}`}
         />
-        <StatBox
-          kicker="Sub-agent primitives"
-          value={formatCount(primitives.length)}
-          tone="muted"
-          sub="mapped to Component 7"
-        />
       </div>
 
-      {/* Primitives ranked */}
+      {/* Recommended primitives — install affordances ranked by leverage. */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Sub-agent primitives</CardTitle>
+          <CardTitle className="text-sm">Recommended primitives</CardTitle>
           <CardDescription className="text-xs">
             ROI detector · evaluator template · sprint contract · planner-generator-evaluator triad — sorted by leverage
           </CardDescription>
@@ -358,7 +276,7 @@ export function HarnessSubagentsTab() {
             <LoadingState label="Loading sub-agent primitives…" height="h-32" />
           ) : primitives.length === 0 ? (
             <p className="text-[11px] italic text-muted-foreground">
-              No primitives mapped to <code>component: sub-agents</code> yet.
+              No sub-agent primitives in your charter yet.
             </p>
           ) : (
             <ul className="space-y-2">
@@ -383,10 +301,6 @@ export function HarnessSubagentsTab() {
       ) : null}
     </div>
   );
-}
-
-function truncateLabel(label: string, max = 28): string {
-  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 // ─── Ranked dispatch list ──────────────────────────────────────────────────

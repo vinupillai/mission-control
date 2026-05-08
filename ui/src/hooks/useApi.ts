@@ -474,16 +474,6 @@ export function useHourDetail(hour: number | null, days = 14) {
 
 // ─── Harness hub ────────────────────────────────────────────────────────────
 
-export const useHarnessGraph = (range: Range = '30d', enabled = true) => {
-  return useRuntimeQuery({
-    queryKey: ['harness-graph', range],
-    queryFn: () => api.harnessGraph(range),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-    enabled,
-  });
-};
-
 export const useHarnessSkills = (range: Range = '30d', enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['harness-skills', range],
@@ -530,16 +520,6 @@ export const useHarnessCohort = (filter: string, enabled = true) => {
     queryFn: () => api.harnessCohort(filter),
     refetchInterval: 60_000,
     staleTime: 30_000,
-    enabled,
-  });
-};
-
-export const useHarnessPermissions = (enabled = true) => {
-  return useRuntimeQuery({
-    queryKey: ['harness-permissions'],
-    queryFn: api.harnessPermissions,
-    refetchInterval: 30_000,
-    staleTime: 15_000,
     enabled,
   });
 };

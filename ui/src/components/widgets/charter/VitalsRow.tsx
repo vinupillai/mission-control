@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { ShieldCheck, Brain, Repeat, Wrench, DollarSign } from 'lucide-react';
+import { Brain, Repeat, Wrench, DollarSign } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
@@ -9,13 +9,12 @@ import {
   useUsage,
   useByTool,
   useSessions,
-  useHarnessPermissions,
 } from '@/hooks/useApi';
 import { formatCount, formatCost, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
- * 5-cell traffic-light strip — the "is everything OK?" answer at a glance.
+ * 4-cell traffic-light strip — the "is everything OK?" answer at a glance.
  *
  * Each cell summarises one harness component into a green/yellow/red verdict
  * plus one supporting metric and a trend qualifier. Hover surfaces the rule
@@ -23,9 +22,13 @@ import { cn } from '@/lib/utils';
  *
  * Previously a 6th "Coverage" cell measured charter primitives deployed /
  * total mapped — but that's MC's own catalog completion, not user
- * engineering state. Same metric is shown in the Investment backlog at
- * the bottom of the page where it belongs. Dropped 2026-05-08 as part of
- * the systemic above-fold cleanup.
+ * engineering state. Dropped 2026-05-08.
+ *
+ * Permissions cell dropped 2026-05-08: deny rate fed from
+ * `useHarnessPermissions` was `denies / (grants + denies)` where grants
+ * were fabricated by `grant_seeds` server-side — a misleading vital.
+ * Mission Control has no grant telemetry source; permission-shaped tool
+ * errors surface in the Tools cell as part of the aggregate error rate.
  */
 
 type VitalState = 'green' | 'yellow' | 'red';
@@ -38,7 +41,9 @@ type Vital = {
   metric: string;
   trend: string;
   tooltip: string;
-  tabValue: string;
+  /** Full destination path including any ?tab= search. Click handler
+   *  routes here verbatim — no string concat in the click site. */
+  to: string;
 };
 
 const STATE_TONE: Record<VitalState, string> = {
@@ -65,17 +70,16 @@ export function VitalsRow() {
   const { data: usage } = useUsage('30d');
   const { data: byTool } = useByTool('30d', 12);
   const { data: sessions } = useSessions('30d', 50);
-  const { data: permissions } = useHarnessPermissions();
 
-  const ready = !!(summary && usage && byTool && sessions && permissions);
+  const ready = !!(summary && usage && byTool && sessions);
   if (!ready) {
-    // Render the same 5-cell grid shape with labelled placeholders so the page
+    // Render the same 4-cell grid shape with labelled placeholders so the page
     // doesn't reflow when data arrives — kickers tell the user what's coming.
-    const KICKERS = ['Loop', 'Tools', 'Context', 'Permissions', 'Cost'];
+    const KICKERS = ['Loop', 'Tools', 'Context', 'Cost'];
     return (
       <Card>
         <CardContent className="p-3">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             {KICKERS.map((k) => (
               <LoadingStatBox key={k} kicker={k} />
             ))}
@@ -90,7 +94,6 @@ export function VitalsRow() {
     usageDays: usage?.days ?? [],
     byTool: byTool?.items ?? [],
     sessions: sessions?.items ?? [],
-    denyRate: permissions?.summary.deny_rate ?? 0,
   });
 
   const greens = vitals.filter((v) => v.state === 'green').length;
@@ -101,13 +104,13 @@ export function VitalsRow() {
   return (
     <Card>
       <CardContent className="p-3">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {vitals.map((v) => (
             <Tooltip key={v.id}>
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => navigate({ to: '/harness', search: { tab: v.tabValue } as never })}
+                  onClick={() => navigate({ to: v.to as never })}
                   className={cn(
                     'flex flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     STATE_TONE[v.state],
@@ -148,13 +151,12 @@ export function VitalsRow() {
 // ─── verdict computation ────────────────────────────────────────────────────
 
 function computeVitals({
-  summary, usageDays, byTool, sessions, denyRate,
+  summary, usageDays, byTool, sessions,
 }: {
   summary: ReturnType<typeof useSummary>['data'];
   usageDays: NonNullable<ReturnType<typeof useUsage>['data']>['days'];
   byTool: NonNullable<ReturnType<typeof useByTool>['data']>['items'];
   sessions: NonNullable<ReturnType<typeof useSessions>['data']>['items'];
-  denyRate: number;
 }): Vital[] {
   // Loop — p95 of tool_count per session
   const toolCounts = sessions.map((s) => s.tool_count).sort((a, b) => a - b);
@@ -177,9 +179,6 @@ function computeVitals({
   ).length;
   const pressureShare = usageDays.length > 0 ? pressureDays / usageDays.length : 0;
   const contextState: VitalState = pressureShare > 0.3 ? 'red' : pressureShare > 0.15 ? 'yellow' : 'green';
-
-  // Permissions — deny rate
-  const permState: VitalState = denyRate > 0.1 ? 'red' : denyRate > 0.03 ? 'yellow' : 'green';
 
   // Cost — last 7d daily avg vs trailing 30d daily avg
   const costs = usageDays.map((d) => d.cost_usd);
@@ -212,7 +211,7 @@ function computeVitals({
       tooltip:
         'p95 of tool_count per session over 30d. Red >80, Yellow 40–80, Green ≤40. ' +
         'Premature wraps = sessions where the model spoke without acting.',
-      tabValue: 'loop',
+      to: '/harness?tab=loop',
     },
     {
       id: 'tools',
@@ -229,7 +228,7 @@ function computeVitals({
       tooltip:
         'Aggregate tool error rate across the top 12 tools over 30d. ' +
         'Red >5%, Yellow 2–5%, Green ≤2%.',
-      tabValue: 'tools',
+      to: '/harness?tab=tools',
     },
     {
       id: 'context',
@@ -247,26 +246,7 @@ function computeVitals({
       tooltip:
         'Days where total tokens > 500K — the threshold where a context reset would have helped. ' +
         'Red >30% of days, Yellow 15–30%, Green ≤15%.',
-      tabValue: 'context',
-    },
-    {
-      id: 'permissions',
-      label: 'Permissions',
-      icon: <ShieldCheck className="h-3 w-3" />,
-      state: permState,
-      metric: formatPercentRaw(denyRate * 100),
-      trend:
-        permState === 'red'
-          ? `30d deny rate — harness is fighting the model, widen the fence`
-          : permState === 'yellow'
-            ? `30d deny rate — review the most-denied tool`
-            : denyRate === 0
-              ? `30d deny rate — clean fence`
-              : `30d deny rate — fence holding`,
-      tooltip:
-        'Permission deny rate over 30d. Red >10%, Yellow 3–10%, Green ≤3%. ' +
-        'High deny rate = harness is fighting the model.',
-      tabValue: 'permissions',
+      to: '/context?tab=health',
     },
     {
       id: 'cost',
@@ -283,7 +263,7 @@ function computeVitals({
       tooltip:
         'Last 7d daily-cost average vs trailing 30d daily-cost average. ' +
         'Red >150%, Yellow 115–150%, Green ≤115%.',
-      tabValue: 'context',
+      to: '/cost-detail',
     },
   ];
 

@@ -1,9 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Repeat } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
 import { Takeaway } from '@/components/widgets/charter/Takeaway';
@@ -14,7 +12,7 @@ import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter, useSessions } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
-import { formatCount, formatPercentRaw } from '@/lib/format';
+import { formatCount, formatPercentRaw, formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -51,6 +49,10 @@ export function HarnessLoopTab() {
   const { data: byTool } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
   const [longLoopDrillOpen, setLongLoopDrillOpen] = useState(false);
+  // Per-day and per-bucket session-list drills — make the trend-dots and
+  // histogram bars clickable instead of inert. Audit recommendation 2026-05-09.
+  const [daySessionDrill, setDaySessionDrill] = useState<{ date: string; sessions: SessionRow[] } | null>(null);
+  const [bucketSessionDrill, setBucketSessionDrill] = useState<{ bucket: IterationBucket; sessions: SessionRow[] } | null>(null);
 
   // Re-open the long-loop drill when the user navigates back via ReturnBanner.
   useRestoreDrill((drill) => {
@@ -93,6 +95,33 @@ export function HarnessLoopTab() {
   // p50 / p95 daily series for the right card. Group by local-date string
   // off `started_at`, compute median + p95 of tool_count per day.
   const dailyTrend = useMemo(() => buildDailyTrend(sessions, 28), [sessions]);
+
+  // Sessions grouped by local date — used by the trend-dot click drill.
+  const sessionsByDate = useMemo(() => {
+    const map = new Map<string, SessionRow[]>();
+    for (const s of sessions) {
+      if (!s.started_at) continue;
+      const d = new Date(s.started_at);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const arr = map.get(key) ?? [];
+      arr.push(s);
+      map.set(key, arr);
+    }
+    return map;
+  }, [sessions]);
+
+  // Sessions grouped by iteration bucket — used by the histogram click drill.
+  const sessionsByBucket = useMemo(() => {
+    const arr: SessionRow[][] = ITERATION_BUCKETS.map(() => []);
+    for (const s of sessions) {
+      const i = ITERATION_BUCKETS.findIndex(
+        (b) => s.tool_count >= b.lo && (b.hi === null || s.tool_count <= b.hi),
+      );
+      if (i >= 0) arr[i].push(s);
+    }
+    return arr;
+  }, [sessions]);
 
   const onApplied = () => {
     if (applyTarget) toast.success(`Installed ${applyTarget.title}`);
@@ -172,8 +201,6 @@ export function HarnessLoopTab() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">Loop</h2>
-            <Badge variant="outline" className="text-[10px]">Component 1 · Agent loop</Badge>
-            <Badge variant="outline" className="text-[10px]">Axiom 1 · Model reasons, harness enforces</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
             Reasoning loop health · iteration count · premature-wrap detection
@@ -207,7 +234,14 @@ export function HarnessLoopTab() {
                 No sessions in this range.
               </p>
             ) : (
-              <IterationHistogram counts={histogram} />
+              <IterationHistogram
+                counts={histogram}
+                onBucketClick={(i) => {
+                  if (sessionsByBucket[i].length > 0) {
+                    setBucketSessionDrill({ bucket: ITERATION_BUCKETS[i], sessions: sessionsByBucket[i] });
+                  }
+                }}
+              />
             )}
             <ChartLegend
               className="mt-3"
@@ -235,7 +269,13 @@ export function HarnessLoopTab() {
                 Not enough daily history yet.
               </p>
             ) : (
-              <IterationTrendChart points={dailyTrend.points} />
+              <IterationTrendChart
+                points={dailyTrend.points}
+                onPointClick={(date) => {
+                  const dayRows = sessionsByDate.get(date) ?? [];
+                  if (dayRows.length > 0) setDaySessionDrill({ date, sessions: dayRows });
+                }}
+              />
             )}
             <ChartLegend
               className="mt-3"
@@ -249,26 +289,9 @@ export function HarnessLoopTab() {
         </Card>
       </div>
 
-      {/* Loop stats — operational body */}
-      <div className="grid gap-3 md:grid-cols-3">
-        <StatBox
-          kicker="Median iterations"
-          value={formatCount(loopStats.medianIters)}
-          sub={`of ${formatCount(loopStats.sampledSessions)} sessions · 30d`}
-        />
-        <StatBox
-          kicker="P95 iterations"
-          value={formatCount(loopStats.p95Iters)}
-          tone="primary"
-          sub="upper-tail loop length"
-        />
-        <StatBox
-          kicker="Premature-wrap rate"
-          value={formatPercentRaw(loopStats.prematureRate * 100)}
-          tone={loopStats.prematureRate > PREMATURE_WRAP_THRESHOLD ? 'destructive' : 'positive'}
-          sub="sessions with no tool calls"
-        />
-      </div>
+      {/* Loop stat strip retired 2026-05-09 — Median / P95 / Premature-wrap
+          all duplicate the same numbers shown above the harness tabs in
+          VitalsRow. The histogram + trend chart ARE the operational body. */}
 
       {action && applyTarget ? (
         <ActionConfirmSheet
@@ -287,7 +310,96 @@ export function HarnessLoopTab() {
         loopStats={loopStats}
         tools={byTool?.items ?? []}
       />
+
+      <SessionListDrill
+        open={daySessionDrill != null}
+        onClose={() => setDaySessionDrill(null)}
+        kicker="Sessions on day"
+        title={daySessionDrill ? daySessionDrill.date : ''}
+        description={daySessionDrill ? `${formatCount(daySessionDrill.sessions.length)} session${daySessionDrill.sessions.length === 1 ? '' : 's'} on this date` : ''}
+        sessions={daySessionDrill?.sessions ?? []}
+        navigate={navigate}
+      />
+
+      <SessionListDrill
+        open={bucketSessionDrill != null}
+        onClose={() => setBucketSessionDrill(null)}
+        kicker="Iteration bucket"
+        title={bucketSessionDrill ? `${bucketSessionDrill.bucket.label} tool calls` : ''}
+        description={bucketSessionDrill ? `${formatCount(bucketSessionDrill.sessions.length)} session${bucketSessionDrill.sessions.length === 1 ? '' : 's'} in this bucket` : ''}
+        sessions={bucketSessionDrill?.sessions ?? []}
+        navigate={navigate}
+      />
     </div>
+  );
+}
+
+// ─── Session list drill — used by both trend-dot and histogram clicks ─────
+
+function SessionListDrill({
+  open, onClose, kicker, title, description, sessions, navigate,
+}: {
+  open: boolean;
+  onClose: () => void;
+  kicker: string;
+  title: string;
+  description: string;
+  sessions: SessionRow[];
+  navigate: ReturnType<typeof useNavigate>;
+}) {
+  // Sort newest first; cap visible to 30 to avoid overflowing the sheet —
+  // long-tail days produce 100+ rows and the user wants the most recent.
+  const ranked = useMemo(
+    () => [...sessions].sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? '')).slice(0, 30),
+    [sessions],
+  );
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker={kicker}
+      title={title}
+      description={description}
+      sections={[
+        {
+          title: 'Sessions',
+          body: ranked.length === 0 ? (
+            <p className="text-[11px] italic text-muted-foreground">No sessions to list.</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {ranked.map((s) => {
+                const startedShort = s.started_at?.slice(11, 16) ?? '—';
+                return (
+                  <li key={s.session_id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigate({ to: `/session/${encodeURIComponent(s.session_id)}` as never });
+                      }}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/30"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="num text-[10px] text-muted-foreground">{startedShort}</span>{' '}
+                        <span className="truncate font-mono text-[11px]">{s.session_id.slice(0, 8)}</span>
+                      </div>
+                      <span className="num text-[10px] text-muted-foreground">
+                        {formatCount(s.tool_count)} tools · {formatDuration(s.duration_ms ?? 0)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {sessions.length > ranked.length ? (
+                <li className="px-3 py-2 text-[10px] italic text-muted-foreground">
+                  +{formatCount(sessions.length - ranked.length)} more not shown
+                </li>
+              ) : null}
+            </ul>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -381,7 +493,7 @@ function LongLoopDrill({
 
 // ─── Histogram viz ─────────────────────────────────────────────────────────
 
-function IterationHistogram({ counts }: { counts: number[] }) {
+function IterationHistogram({ counts, onBucketClick }: { counts: number[]; onBucketClick: (bucketIndex: number) => void }) {
   const max = Math.max(...counts, 1);
   const total = counts.reduce((s, n) => s + n, 0);
   const W = 480;
@@ -391,76 +503,106 @@ function IterationHistogram({ counts }: { counts: number[] }) {
   const plotH = H - PAD.top - PAD.bottom;
   const bandW = plotW / counts.length;
   const ticks = [0, 0.5, 1].map((r) => Math.round(max * r));
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const hoverShare = hoverIdx != null && total > 0 ? counts[hoverIdx] / total : 0;
+  const hoverBucket = hoverIdx != null ? ITERATION_BUCKETS[hoverIdx] : null;
 
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      className="w-full"
-      role="img"
-      aria-label="Iteration distribution histogram"
-    >
-      <g transform={`translate(${PAD.left}, ${PAD.top})`}>
-        {/* Y ticks + gridlines */}
-        {ticks.map((t, i) => {
-          const y = plotH - (t / max) * plotH;
-          return (
-            <g key={i}>
-              <line x1={0} x2={plotW} y1={y} y2={y} className="stroke-border/40" strokeDasharray="2 3" />
-              <text x={-6} y={y} textAnchor="end" dy="0.35em" className="fill-muted-foreground" fontSize="9">
-                {formatCount(t)}
-              </text>
-            </g>
-          );
-        })}
+    <div className="space-y-1.5">
+      {/* Live-style scrubber strip — mirrors LiveCockpitChart's pattern.
+          Idle: instructional placeholder. Hovering: bucket label + count
+          + share. Click hint when the bucket has sessions to drill into. */}
+      <ChartScrubber idle={hoverIdx == null} idleHint="hover a bar to read its bucket · click to view sessions">
+        {hoverBucket && (
+          <>
+            <span className="num font-medium text-foreground">{hoverBucket.label} tool calls</span>
+            <span aria-hidden className="text-muted-foreground/50">·</span>
+            <span className="num text-foreground/85">{formatCount(counts[hoverIdx!])} sessions</span>
+            <span className="num text-muted-foreground">{formatPercentRaw(hoverShare * 100)}</span>
+            {counts[hoverIdx!] > 0 ? (
+              <span className="ml-auto text-[10px] text-muted-foreground">click to view sessions</span>
+            ) : null}
+          </>
+        )}
+      </ChartScrubber>
 
-        {/* Bars */}
-        {counts.map((n, i) => {
-          const h = (n / max) * plotH;
-          const x = i * bandW + 4;
-          const w = bandW - 8;
-          const y = plotH - h;
-          const isPremature = i === 0;
-          const fillCls = isPremature ? 'fill-chart-5' : 'fill-chart-2';
-          const share = total > 0 ? n / total : 0;
-          return (
-            <Tooltip key={i}>
-              <TooltipTrigger asChild>
-                <g>
-                  <rect
-                    x={x}
-                    y={y}
-                    width={w}
-                    height={Math.max(h, 1)}
-                    rx={2}
-                    className={cn(fillCls, 'transition-opacity hover:opacity-80')}
-                  />
-                  <text
-                    x={x + w / 2}
-                    y={plotH + 14}
-                    textAnchor="middle"
-                    className="fill-muted-foreground"
-                    fontSize="9"
-                  >
-                    {ITERATION_BUCKETS[i].label}
-                  </text>
-                </g>
-              </TooltipTrigger>
-              <TooltipContent>
-                <div className="space-y-0.5 text-[11px]">
-                  <div className="font-medium">{ITERATION_BUCKETS[i].label} tool calls</div>
-                  <div className="num text-muted-foreground">
-                    {formatCount(n)} sessions · {formatPercentRaw(share * 100)}
-                  </div>
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        role="img"
+        aria-label="Iteration distribution histogram"
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        <g transform={`translate(${PAD.left}, ${PAD.top})`}>
+          {/* Y ticks + gridlines */}
+          {ticks.map((t, i) => {
+            const y = plotH - (t / max) * plotH;
+            return (
+              <g key={i}>
+                <line x1={0} x2={plotW} y1={y} y2={y} className="stroke-border/40" strokeDasharray="2 3" />
+                <text x={-6} y={y} textAnchor="end" dy="0.35em" className="fill-muted-foreground" fontSize="9">
+                  {formatCount(t)}
+                </text>
+              </g>
+            );
+          })}
 
-        {/* Baseline */}
-        <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
-      </g>
-    </svg>
+          {/* Bars */}
+          {counts.map((n, i) => {
+            const h = (n / max) * plotH;
+            const x = i * bandW + 4;
+            const w = bandW - 8;
+            const y = plotH - h;
+            const isPremature = i === 0;
+            const fillCls = isPremature ? 'fill-chart-5' : 'fill-chart-2';
+            const isHovered = hoverIdx === i;
+            return (
+              <g
+                key={i}
+                onMouseEnter={() => setHoverIdx(i)}
+                onClick={() => n > 0 && onBucketClick(i)}
+                style={{ cursor: n > 0 ? 'pointer' : 'default' }}
+              >
+                <rect
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={Math.max(h, 1)}
+                  rx={2}
+                  className={cn(fillCls, 'transition-opacity', isHovered ? 'opacity-100' : 'opacity-90 hover:opacity-100')}
+                />
+                <text
+                  x={x + w / 2}
+                  y={plotH + 14}
+                  textAnchor="middle"
+                  className={cn('fill-muted-foreground', isHovered && 'fill-foreground')}
+                  fontSize="9"
+                >
+                  {ITERATION_BUCKETS[i].label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Hover crosshair — vertical guide on the hovered bar */}
+          {hoverIdx != null && (
+            <line
+              x1={hoverIdx * bandW + bandW / 2}
+              x2={hoverIdx * bandW + bandW / 2}
+              y1={0} y2={plotH}
+              className="stroke-foreground/40"
+              strokeWidth={0.75}
+              strokeDasharray="2 3"
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Baseline */}
+          <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
+        </g>
+      </svg>
+    </div>
   );
 }
 
@@ -510,7 +652,7 @@ function buildDailyTrend(sessions: SessionRow[], days: number): DailyTrend {
   return { points, earlyP95Avg, lateP95Avg, delta: lateP95Avg - earlyP95Avg };
 }
 
-function IterationTrendChart({ points }: { points: DailyPoint[] }) {
+function IterationTrendChart({ points, onPointClick }: { points: DailyPoint[]; onPointClick: (date: string) => void }) {
   const W = 480;
   const H = 220;
   const PAD = { top: 12, right: 12, bottom: 28, left: 28 };
@@ -524,100 +666,152 @@ function IterationTrendChart({ points }: { points: DailyPoint[] }) {
     points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(pick(p))}`).join(' ');
 
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [hoverX, setHoverX] = useState<number | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  // Find the nearest data point to the cursor's x — same idiom as
+  // LiveCockpitChart so a continuous hover always selects something.
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const svg = svgRef.current;
+    if (!svg || points.length === 0) return;
+    const rect = svg.getBoundingClientRect();
+    const xPx = e.clientX - rect.left;
+    const xVbInner = (xPx / rect.width) * W - PAD.left;
+    if (xVbInner < 0 || xVbInner > plotW) { setHoverIdx(null); return; }
+    let best = 0; let bestDist = Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const d = Math.abs(xAt(i) - xVbInner);
+      if (d < bestDist) { bestDist = d; best = i; }
+    }
+    setHoverIdx(best);
+  };
+
+  const hovered = hoverIdx != null ? points[hoverIdx] : null;
 
   return (
-    <svg
-      ref={svgRef}
-      viewBox={`0 0 ${W} ${H}`}
-      className="w-full"
-      role="img"
-      aria-label="Iteration p50/p95 trend"
-      style={{ cursor: 'crosshair' }}
-      onMouseMove={(e) => {
-        const svg = svgRef.current;
-        if (!svg) return;
-        const rect = svg.getBoundingClientRect();
-        const xPx = e.clientX - rect.left;
-        const xVbInner = (xPx / rect.width) * W - PAD.left;
-        if (xVbInner < 0 || xVbInner > plotW) { setHoverX(null); return; }
-        setHoverX(xVbInner);
-      }}
-      onMouseLeave={() => setHoverX(null)}
-    >
-      <g transform={`translate(${PAD.left}, ${PAD.top})`}>
-        {ticks.map((t, i) => {
-          const y = yAt(t);
-          return (
-            <g key={i}>
-              <line x1={0} x2={plotW} y1={y} y2={y} className="stroke-border/40" strokeDasharray="2 3" />
-              <text x={-6} y={y} textAnchor="end" dy="0.35em" className="fill-muted-foreground" fontSize="9">
-                {formatCount(t)}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* p50 line */}
-        <path d={linePath((p) => p.p50)} className="fill-none stroke-chart-2" strokeWidth={1.5} />
-        {/* p95 line */}
-        <path d={linePath((p) => p.p95)} className="fill-none stroke-chart-5" strokeWidth={1.5} />
-
-        {/* Points + tooltips on p95 (the more meaningful series) */}
-        {points.map((p, i) => (
-          <Tooltip key={p.date}>
-            <TooltipTrigger asChild>
-              <g>
-                <circle cx={xAt(i)} cy={yAt(p.p50)} r={2.5} className="fill-chart-2" />
-                <circle cx={xAt(i)} cy={yAt(p.p95)} r={2.5} className="fill-chart-5" />
-                <rect
-                  x={xAt(i) - 8}
-                  y={0}
-                  width={16}
-                  height={plotH}
-                  className="fill-transparent"
-                />
-              </g>
-            </TooltipTrigger>
-            <TooltipContent>
-              <div className="space-y-0.5 text-[11px]">
-                <div className="font-medium">{p.date}</div>
-                <div className="num text-muted-foreground">
-                  p50 {formatCount(p.p50)} · p95 {formatCount(p.p95)} · {formatCount(p.n)} sessions
-                </div>
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        ))}
-
-        {/* Hover crosshair — uniform with FillChart, cockpit, degradation
-            curve, and cumulative cost trajectory. The per-point dots above
-            still drive the precise per-day tooltip. */}
-        {hoverX != null && (
-          <line
-            x1={hoverX} x2={hoverX} y1={0} y2={plotH}
-            className="stroke-foreground/45"
-            strokeWidth={1}
-            strokeDasharray="2 3"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
-
-        <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
-
-        {/* X axis: first / last labels only — keeps it readable. */}
-        {points.length > 0 && (
+    <div className="space-y-1.5">
+      {/* Live-style scrubber strip — date + p50 + p95 + N sessions. */}
+      <ChartScrubber idle={hovered == null} idleHint="hover the chart to read p50 / p95 by day · click to view sessions">
+        {hovered && (
           <>
-            <text x={0} y={plotH + 14} textAnchor="start" className="fill-muted-foreground" fontSize="9">
-              {points[0].date.slice(5)}
-            </text>
-            <text x={plotW} y={plotH + 14} textAnchor="end" className="fill-muted-foreground" fontSize="9">
-              {points[points.length - 1].date.slice(5)}
-            </text>
+            <span className="num font-medium text-foreground">{hovered.date}</span>
+            <span aria-hidden className="text-muted-foreground/50">·</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="text-chart-2">p50</span>
+              <span className="num text-foreground/95">{formatCount(hovered.p50)}</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="text-chart-5">p95</span>
+              <span className="num text-foreground/95">{formatCount(hovered.p95)}</span>
+            </span>
+            <span className="num text-muted-foreground">{formatCount(hovered.n)} sessions</span>
+            <span className="ml-auto text-[10px] text-muted-foreground">click to view sessions</span>
           </>
         )}
-      </g>
-    </svg>
+      </ChartScrubber>
+
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        role="img"
+        aria-label="Iteration p50/p95 trend"
+        style={{ cursor: 'crosshair' }}
+        onMouseMove={onMove}
+        onMouseLeave={() => setHoverIdx(null)}
+        onClick={() => { if (hovered) onPointClick(hovered.date); }}
+      >
+        <g transform={`translate(${PAD.left}, ${PAD.top})`}>
+          {ticks.map((t, i) => {
+            const y = yAt(t);
+            return (
+              <g key={i}>
+                <line x1={0} x2={plotW} y1={y} y2={y} className="stroke-border/40" strokeDasharray="2 3" />
+                <text x={-6} y={y} textAnchor="end" dy="0.35em" className="fill-muted-foreground" fontSize="9">
+                  {formatCount(t)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* p50 line */}
+          <path d={linePath((p) => p.p50)} className="fill-none stroke-chart-2" strokeWidth={1.5} />
+          {/* p95 line */}
+          <path d={linePath((p) => p.p95)} className="fill-none stroke-chart-5" strokeWidth={1.5} />
+
+          {/* Per-day dots. The hovered day's dots scale up + outline so the
+              user has visual feedback that matches the scrubber readout. */}
+          {points.map((p, i) => {
+            const isHovered = hoverIdx === i;
+            return (
+              <g key={p.date} pointerEvents="none">
+                <circle cx={xAt(i)} cy={yAt(p.p50)} r={isHovered ? 4 : 2.5}
+                        className={cn('fill-chart-2', isHovered && 'stroke-background')}
+                        strokeWidth={isHovered ? 1.5 : 0} />
+                <circle cx={xAt(i)} cy={yAt(p.p95)} r={isHovered ? 4 : 2.5}
+                        className={cn('fill-chart-5', isHovered && 'stroke-background')}
+                        strokeWidth={isHovered ? 1.5 : 0} />
+              </g>
+            );
+          })}
+
+          {/* Hover crosshair anchored to the snapped point — uniform with
+              the cockpit / degradation / cost surfaces. */}
+          {hoverIdx != null && (
+            <line
+              x1={xAt(hoverIdx)} x2={xAt(hoverIdx)} y1={0} y2={plotH}
+              className="stroke-foreground/45"
+              strokeWidth={1}
+              strokeDasharray="2 3"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          )}
+
+          <line x1={0} x2={plotW} y1={plotH} y2={plotH} className="stroke-border" />
+
+          {/* X axis: first / last labels only — keeps it readable. */}
+          {points.length > 0 && (
+            <>
+              <text x={0} y={plotH + 14} textAnchor="start" className="fill-muted-foreground" fontSize="9">
+                {points[0].date.slice(5)}
+              </text>
+              <text x={plotW} y={plotH + 14} textAnchor="end" className="fill-muted-foreground" fontSize="9">
+                {points[points.length - 1].date.slice(5)}
+              </text>
+            </>
+          )}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+// ─── Live-style scrubber strip ─────────────────────────────────────────────
+//
+// Mirrors LiveCockpitChart's scrubber: idle = instructional placeholder,
+// active = live readout of values at the hover point. Sits above the chart,
+// never over the data, so values are readable at all times during hover.
+
+function ChartScrubber({
+  idle, idleHint, children,
+}: {
+  idle: boolean;
+  idleHint: string;
+  children?: React.ReactNode;
+}) {
+  if (idle) {
+    return (
+      <div className="flex h-7 items-center gap-2 rounded-md border border-dashed border-border/50 bg-muted/15 px-2.5 text-[10.5px] text-muted-foreground">
+        <span className="font-medium">hover the chart</span>
+        <span aria-hidden>·</span>
+        <span>{idleHint}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-7 flex-wrap items-center gap-x-3 gap-y-0 rounded-md border border-border/60 bg-popover/95 px-2.5 text-[11px]">
+      {children}
+    </div>
   );
 }
 

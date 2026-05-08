@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { ArrowUp, Hand, Eye, Sparkles } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -6,7 +7,10 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { StatBox } from '@/components/widgets/StatBox';
+import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
+import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useHarnessSkills } from '@/hooks/useApi';
+import { useRestoreDrill } from '@/lib/use-restore-drill';
 import {
   formatCount, formatPercent, formatDuration, formatRelativeTime,
 } from '@/lib/format';
@@ -40,11 +44,32 @@ const TIERS: TierMeta[] = [
 export function HarnessSkillsTab() {
   const [{ value: range }, setRange] = usePreference('range.harness');
   const { data, isLoading } = useHarnessSkills(range);
+  const [unusedDrillOpen, setUnusedDrillOpen] = useState(false);
+  useRestoreDrill((d) => { if (d.kind === 'unused-skills') setUnusedDrillOpen(true); });
 
   const items = data?.items ?? [];
   const promotionCandidates = items.filter((s) => s.promote);
   const totalCalls = items.reduce((s, x) => s + x.calls, 0);
   const totalErrors = items.reduce((s, x) => s + x.errors, 0);
+
+  // Never-invoked skills — the same zero-call signal the MCP tab surfaces,
+  // extended to skills per the audit. Skills installed but never called are
+  // dead weight in the catalogue; the user should disable / uninstall them.
+  const unusedSkills = useMemo(() => items.filter((s) => s.calls === 0), [items]);
+
+  const insights: Insight[] = useMemo(() => {
+    const out: Insight[] = [];
+    if (unusedSkills.length > 0) {
+      out.push({
+        observation: `${formatCount(unusedSkills.length)} skill${unusedSkills.length === 1 ? '' : 's'} never invoked in this range.`,
+        recommendation: 'Idle skills add catalogue noise without earning their slot — review and disable.',
+        severity: 'opportunity',
+        ctaLabel: 'Review unused skills',
+        onCta: () => setUnusedDrillOpen(true),
+      });
+    }
+    return out;
+  }, [unusedSkills]);
 
   const byTier = (id: SkillTier) => items.filter((s) => s.tier === id);
 
@@ -57,6 +82,8 @@ export function HarnessSkillsTab() {
         totalCalls={totalCalls}
         totalErrors={totalErrors}
       />
+
+      <InsightStrip insights={insights} loading={isLoading} />
 
       {isLoading ? (
         <Skeleton className="h-[440px] w-full rounded-lg" />
@@ -89,7 +116,68 @@ export function HarnessSkillsTab() {
           </CardContent>
         </Card>
       )}
+      <UnusedSkillsDrill
+        open={unusedDrillOpen}
+        onClose={() => setUnusedDrillOpen(false)}
+        skills={unusedSkills}
+      />
     </div>
+  );
+}
+
+// ─── Never-invoked skills drill ────────────────────────────────────────────
+
+function UnusedSkillsDrill({
+  open, onClose, skills,
+}: {
+  open: boolean;
+  onClose: () => void;
+  skills: HarnessSkill[];
+}) {
+  const sections: DrillSection[] = [
+    {
+      title: 'Skills with zero invocations in this range',
+      body: skills.length === 0 ? (
+        <p className="text-[11px] italic text-muted-foreground">Every skill was called at least once.</p>
+      ) : (
+        <ul className="divide-y rounded-md border">
+          {skills.map((s) => (
+            <li key={s.id} className="flex items-center justify-between px-3 py-2 text-xs">
+              <div className="min-w-0">
+                <span className="truncate font-medium">{s.label}</span>
+                <span className="ml-2 text-[10px] uppercase tracking-wider text-muted-foreground">{s.tier}</span>
+              </div>
+              <span className="num text-[10px] text-muted-foreground">
+                last used {s.last_ts ? formatRelativeTime(s.last_ts) : 'never'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      title: 'Why this matters',
+      body: (
+        <p className="text-xs text-muted-foreground">
+          A skill the model never reaches for is a skill the model has forgotten about. Either the
+          discovery prompt is wrong, the use case is gone, or the skill never earned its slot.
+          Disabling reduces catalogue noise on every loop.
+        </p>
+      ),
+    },
+  ];
+  return (
+    <DrillSheet
+      open={open}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      kicker="Unused skills"
+      title={`${formatCount(skills.length)} skill${skills.length === 1 ? '' : 's'} never invoked`}
+      description="Review whether each skill should be disabled or its discovery prompt rewritten."
+      sections={sections}
+      returnLabel={'Skills · unused'}
+      returnTo={'/harness?tab=skills'}
+      returnDrill={{ kind: 'unused-skills', id: 'all' }}
+    />
   );
 }
 
@@ -106,7 +194,6 @@ function Header({
         <div>
           <div className="flex items-center">
             <h2 className="text-base font-semibold">Skill catalogue</h2>
-            <Badge variant="outline" className="ml-2 text-[10px]">Component 5 · Skill tier</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
             Detected from tool patterns · graduated by autonomy tier
