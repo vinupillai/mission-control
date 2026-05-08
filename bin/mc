@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Mission Control CLI launcher.
+#
+# Resolves to scripts/cli.py inside the repo, regardless of where this
+# wrapper is symlinked. Symlink it onto your PATH:
+#
+#   ln -s "$(pwd)/bin/mc" ~/.local/bin/mc
+#
+# `mc --help` for the command list.
+set -euo pipefail
+
+# Follow symlinks to find the real wrapper, then resolve the repo root.
+src="${BASH_SOURCE[0]}"
+while [[ -L "$src" ]]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  [[ "$src" != /* ]] && src="$dir/$src"
+done
+repo_root="$(cd -P "$(dirname "$src")/.." && pwd)"
+
+# Prefer python3 from PATH; honour MC_PYTHON when set so users with a venv
+# (or a non-default homebrew interpreter) can pin it without editing this file.
+py="${MC_PYTHON:-python3}"
+exec "$py" "$repo_root/scripts/cli.py" "$@"

@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+"""Mission Control CLI — `mc`.
+
+Thin client over the FastAPI server at MC_SERVER (default
+http://127.0.0.1:8765). Stdlib-only so it runs without venv setup —
+argparse + urllib + json + sqlite3.
+
+Commands:
+    mc status                   server + DB + sync + runtimes overview
+    mc doctor                   diagnostic checks (exit 1 on red)
+    mc runtimes                 list registered runtimes
+    mc sync [--force] [-r]      trigger an ingest pass
+    mc summary [--range R]      KPIs for the active runtime
+    mc sessions [--limit N]     recent sessions
+    mc tasks list [--status S]  recent ops_tasks rows
+    mc tasks show <id>          single task detail
+    mc tasks new --prompt P     enqueue a task for the dispatcher
+    mc rates [--refresh]        rate-card status / refresh
+
+Global flags:
+    --server URL                override MC_SERVER
+    -r, --runtime ID            override MC_RUNTIME (default claude_code)
+    --json                      machine-readable JSON instead of tables
+    --no-color                  force plain output
+
+Env:
+    MC_SERVER       default http://127.0.0.1:8765
+    MC_RUNTIME      default claude_code
+    MC_DATA_DIR     default ~/.mission-control
+    NO_COLOR        any value disables ANSI colour
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+# ── defaults ────────────────────────────────────────────────────────────
+
+DEFAULT_SERVER = os.environ.get("MC_SERVER", "http://127.0.0.1:8765")
+DEFAULT_RUNTIME = os.environ.get("MC_RUNTIME", "claude_code")
+DATA_DIR = Path(os.environ.get("MC_DATA_DIR") or str(Path.home() / ".mission-control"))
+DB_PATH = DATA_DIR / "mission-control.db"
+HTTP_TIMEOUT_S = float(os.environ.get("MC_HTTP_TIMEOUT", "10"))
+
+# ── ANSI helpers ────────────────────────────────────────────────────────
+
+_USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _set_color(on: bool) -> None:
+    global _USE_COLOR
+    _USE_COLOR = on
+
+
+def _c(code: str, s: str) -> str:
+    return f"\x1b[{code}m{s}\x1b[0m" if _USE_COLOR else s
+
+
+def green(s: str) -> str:  return _c("32", s)
+def red(s: str) -> str:    return _c("31", s)
+def yellow(s: str) -> str: return _c("33", s)
+def cyan(s: str) -> str:   return _c("36", s)
+def dim(s: str) -> str:    return _c("2", s)
+def bold(s: str) -> str:   return _c("1", s)
+
+
+def _strip_ansi(s: str) -> str:
+    return _ANSI.sub("", s)
+
+# ── HTTP ────────────────────────────────────────────────────────────────
+
+
+class APIError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _request(server: str, method: str, path: str,
+             *, params: dict | None = None, body: dict | None = None) -> Any:
+    url = server.rstrip("/") + path
+    if params:
+        clean = {k: v for k, v in params.items() if v is not None}
+        if clean:
+            url += ("&" if "?" in url else "?") + urllib.parse.urlencode(clean)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, method=method, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        body_text = e.read().decode("utf-8", errors="replace") if e.fp else ""
+        try:
+            detail = json.loads(body_text).get("detail") or body_text
+        except Exception:
+            detail = body_text
+        raise APIError(e.code, f"{e.code} {detail or e.reason}") from None
+    except urllib.error.URLError as e:
+        raise APIError(0, f"server unreachable at {server} ({e.reason})") from None
+
+
+def _get(server: str, path: str, **params: Any) -> Any:
+    return _request(server, "GET", path, params=params)
+
+
+def _post(server: str, path: str, body: dict | None = None, **params: Any) -> Any:
+    return _request(server, "POST", path, params=params, body=body or {})
+
+# ── formatting ──────────────────────────────────────────────────────────
+
+
+def _humanize_age(value: Any) -> str:
+    if value in (None, "", 0):
+        return dim("—") if value is None else f"{value}"
+    if isinstance(value, (int, float)):
+        secs = float(value)
+    else:
+        try:
+            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            secs = (datetime.now(timezone.utc) - dt).total_seconds()
+        except Exception:
+            return str(value)
+    if secs < 60:    return f"{int(secs)}s ago"
+    if secs < 3600:  return f"{int(secs/60)}m ago"
+    if secs < 86400: return f"{secs/3600:.1f}h ago"
+    return f"{secs/86400:.1f}d ago"
+
+
+def _humanize_duration(secs: float) -> str:
+    if secs < 60:    return f"{int(secs)}s"
+    if secs < 3600:  return f"{int(secs/60)}m {int(secs%60)}s"
+    if secs < 86400: return f"{int(secs/3600)}h {int((secs%3600)/60)}m"
+    return f"{int(secs/86400)}d {int((secs%86400)/3600)}h"
+
+
+def _humanize_int(n: int | float | None) -> str:
+    if n is None:
+        return dim("—")
+    return f"{int(n):,}"
+
+
+def _humanize_money(n: float | None) -> str:
+    if n is None:
+        return dim("—")
+    return f"$ {float(n):,.2f}"
+
+
+def _truncate(s: str, n: int) -> str:
+    if not s:
+        return ""
+    s = s.replace("\n", " ").strip()
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _table(headers: list[str], rows: list[list[Any]]) -> str:
+    norm_rows = [[str(c) if c is not None else "" for c in r] for r in rows]
+    widths = [len(h) for h in headers]
+    for r in norm_rows:
+        for i, cell in enumerate(r):
+            widths[i] = max(widths[i], len(_strip_ansi(cell)))
+    out = ["  ".join(bold(h.ljust(widths[i])) for i, h in enumerate(headers))]
+    for r in norm_rows:
+        cells = []
+        for i, cell in enumerate(r):
+            pad = widths[i] - len(_strip_ansi(cell))
+            cells.append(cell + " " * pad)
+        out.append("  ".join(cells))
+    return "\n".join(out)
+
+
+def _emit(args: argparse.Namespace, payload: Any, render: Callable[[Any], None]) -> None:
+    if getattr(args, "json", False):
+        json.dump(payload, sys.stdout, indent=2, default=str)
+        sys.stdout.write("\n")
+    else:
+        render(payload)
+
+
+def _status_dot(status: str) -> str:
+    return {
+        "pending":   yellow("●"),
+        "running":   cyan("●"),
+        "done":      green("●"),
+        "completed": green("●"),
+        "failed":    red("●"),
+        "cancelled": dim("●"),
+    }.get(status, dim("●"))
+
+# ── commands ────────────────────────────────────────────────────────────
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    health = _get(args.server, "/api/health")
+    runtimes = _get(args.server, "/api/runtimes")
+    payload = {"server": args.server, "health": health, "runtimes": runtimes}
+
+    def render(p: dict) -> None:
+        h, rt = p["health"], p["runtimes"]
+        ok = green("● up") if h.get("ok") else red("● down")
+        print(f"{ok}  {bold(args.server)}  {dim('uptime ' + _humanize_duration(h.get('uptime_s') or 0))}")
+        print(f"  sessions   {_humanize_int(h.get('sessions_indexed'))}"
+              f"   tools {_humanize_int(h.get('tool_calls_indexed'))}"
+              f"   usage-days {_humanize_int(h.get('usage_days_indexed'))}")
+        sync = h.get("last_sync") or {}
+        last = sync.get("at")
+        counts = sync.get("counts") or {}
+        dur = sync.get("duration_ms")
+        print(f"  last sync  {_humanize_age(last)}"
+              + (f"   {dim('took ' + str(dur) + 'ms')}" if dur is not None else "")
+              + (f"   {dim(json.dumps(counts, separators=(',', ':')))}" if counts else ""))
+        print(f"  db         {dim(str(DB_PATH))}")
+
+        items = rt.get("items") or []
+        if items:
+            print()
+            print(bold("Runtimes:"))
+            rows = []
+            for r in items:
+                present = green("✓") if r.get("present") else red("✗")
+                ingest = yellow("⏵") if r.get("ingesting") else " "
+                rows.append([
+                    f"{present}{ingest}",
+                    r.get("id") or "",
+                    r.get("label") or "",
+                    r.get("lifecycle_status") or dim("—"),
+                    r.get("version") or dim("—"),
+                    _humanize_age(r.get("last_activity")),
+                ])
+            print(_table(["", "id", "label", "state", "version", "last activity"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Run a battery of checks. Exit code 0 if all pass, 1 otherwise."""
+    checks: list[tuple[str, bool, str]] = []
+
+    # 1. server reachable
+    health: dict | None = None
+    try:
+        health = _get(args.server, "/api/health")
+        checks.append(("server reachable", bool(health and health.get("ok")), args.server))
+    except APIError as e:
+        checks.append(("server reachable", False, str(e)))
+
+    # 2. DB exists + writable directory
+    db_exists = DB_PATH.exists()
+    checks.append(("db file present", db_exists, str(DB_PATH) if db_exists else f"missing: {DB_PATH}"))
+    dir_writable = DATA_DIR.exists() and os.access(DATA_DIR, os.W_OK)
+    checks.append(("data dir writable", dir_writable, str(DATA_DIR)))
+
+    # 3. ops_tasks table reachable (lazy-created so absence is OK)
+    if db_exists:
+        try:
+            conn = sqlite3.connect(DB_PATH, timeout=5.0)
+            conn.row_factory = sqlite3.Row
+            row = conn.execute("SELECT COUNT(*) AS n FROM sessions").fetchone()
+            checks.append(("sessions table readable", True, f"{row['n']:,} rows"))
+            conn.close()
+        except Exception as e:
+            checks.append(("sessions table readable", False, str(e)))
+
+    # 4. last sync within 5 min
+    if health:
+        sync = health.get("last_sync") or {}
+        last = sync.get("at")
+        if last:
+            try:
+                dt = datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age = (datetime.now(timezone.utc) - dt).total_seconds()
+                checks.append(("sync recent (≤ 5 min)", age <= 300,
+                               f"{int(age)}s ago" if age <= 300 else f"stale ({_humanize_duration(age)})"))
+            except Exception as e:
+                checks.append(("sync recent (≤ 5 min)", False, f"unparseable timestamp: {last} ({e})"))
+        else:
+            checks.append(("sync recent (≤ 5 min)", False, "never synced"))
+
+    # 5. at least one runtime detected
+    try:
+        rt = _get(args.server, "/api/runtimes")
+        items = rt.get("items") or []
+        present = [r for r in items if r.get("present")]
+        checks.append(("runtimes detected", bool(present),
+                       f"{len(present)}/{len(items)} present: " + ", ".join(r.get("id") for r in present)))
+    except APIError as e:
+        checks.append(("runtimes detected", False, str(e)))
+
+    # 6. rates cache fresh-ish (warning only — counts as ok if source != error)
+    try:
+        rates = _get(args.server, "/api/rates")
+        source = rates.get("source") or ""
+        age = rates.get("cache_age_seconds")
+        ok = source not in ("error", "")
+        msg = f"source={source}" + (f", age {_humanize_duration(age)}" if age is not None else "")
+        checks.append(("rates cache loaded", ok, msg))
+    except APIError as e:
+        checks.append(("rates cache loaded", False, str(e)))
+
+    payload = {"checks": [{"name": n, "ok": ok, "detail": d} for n, ok, d in checks]}
+    failed = [c for c in checks if not c[1]]
+
+    def render(_: Any) -> None:
+        for name, ok, detail in checks:
+            mark = green("✓") if ok else red("✗")
+            print(f"  {mark}  {name.ljust(28)} {dim(detail)}")
+        print()
+        if failed:
+            print(red(f"✗ {len(failed)} of {len(checks)} checks failed"))
+        else:
+            print(green(f"✓ all {len(checks)} checks passed"))
+
+    _emit(args, payload, render)
+    return 1 if failed else 0
+
+
+def cmd_runtimes(args: argparse.Namespace) -> int:
+    rt = _get(args.server, "/api/runtimes")
+
+    def render(p: dict) -> None:
+        items = p.get("items") or []
+        if not items:
+            print(dim("no runtimes registered"))
+            return
+        rows = []
+        for r in items:
+            present = green("✓") if r.get("present") else red("✗")
+            ingest = yellow("⏵") if r.get("ingesting") else " "
+            caps = r.get("capabilities") or []
+            rows.append([
+                f"{present}{ingest}",
+                r.get("id") or "",
+                r.get("label") or "",
+                r.get("lifecycle_status") or dim("—"),
+                r.get("version") or dim("—"),
+                _humanize_age(r.get("last_activity")),
+                _truncate(", ".join(caps), 48),
+            ])
+        print(_table(["", "id", "label", "state", "version", "last activity", "capabilities"], rows))
+
+    _emit(args, rt, render)
+    return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    runtime = args.runtime if args.scope_runtime else None
+    payload = _post(args.server, "/api/sync",
+                    params={"force": "true" if args.force else None,
+                            "runtime": runtime})
+
+    def render(p: dict) -> None:
+        last = (p.get("last_sync") or {})
+        counts = last.get("counts") or {}
+        dur = last.get("duration_ms")
+        flags = []
+        if p.get("force"):     flags.append("force")
+        if p.get("runtime"):   flags.append(f"runtime={p['runtime']}")
+        flag_str = f" [{', '.join(flags)}]" if flags else ""
+        print(f"{green('✓')} sync ok{flag_str}"
+              + (f"  {dim(str(dur) + 'ms')}" if dur is not None else "")
+              + (f"  {dim(json.dumps(counts, separators=(',', ':')))}" if counts else ""))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/summary",
+                   range=args.range, runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        rng = p.get("range") or "—"
+        print(bold(f"Summary  ·  {rng}  ·  {args.runtime}"))
+        print(f"  {dim('window')}      {p.get('start_date')} → {p.get('end_date')}")
+        print(f"  sessions    {_humanize_int(p.get('sessions'))}")
+        breakdown = (
+            f"in={_humanize_int(p.get('input_tokens'))} "
+            f"out={_humanize_int(p.get('output_tokens'))} "
+            f"cache_r={_humanize_int(p.get('cache_read_tokens'))} "
+            f"cache_c={_humanize_int(p.get('cache_create_tokens'))}"
+        )
+        print(f"  tokens      {_humanize_int(p.get('total_tokens'))}  {dim(breakdown)}")
+        chr_ = p.get("cache_hit_rate")
+        chr_pct = f"{chr_*100:.1f}%" if chr_ is not None else "—"
+        print(f"  cache hit   {chr_pct}")
+        print(f"  cost        {_humanize_money(p.get('cost_usd'))}")
+        print(f"  tool calls  {_humanize_int(p.get('tool_calls'))}"
+              + (f"  {red('errors=' + str(p.get('errors')))}" if p.get("errors") else ""))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_sessions(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/sessions",
+                   range=args.range, limit=args.limit, runtime=args.runtime,
+                   project=args.project, model=args.model)
+
+    def render(p: dict) -> None:
+        items = p.get("items") or []
+        s = p.get("summary") or {}
+        print(dim(f"{p.get('total', 0)} sessions in window · "
+                  f"tokens={_humanize_int(s.get('tokens'))} · "
+                  f"cost={_humanize_money(s.get('cost_usd'))} · "
+                  f"projects={s.get('projects')}"))
+        if not items:
+            print(dim("(no sessions)"))
+            return
+        rows = []
+        for r in items:
+            sid = (r.get("session_id") or "")[:8]
+            proj = _truncate((r.get("project") or "—").replace(str(Path.home()), "~"), 36)
+            model = _truncate(r.get("model") or "—", 22)
+            rows.append([
+                sid,
+                _humanize_age(r.get("started_at")),
+                proj,
+                model,
+                _humanize_int(r.get("total_tokens")),
+                _humanize_money(r.get("cost_usd")),
+                _humanize_int(r.get("tool_count")),
+                red(str(r.get("error_count"))) if r.get("error_count") else "0",
+            ])
+        print(_table(
+            ["id", "started", "project", "model", "tokens", "cost", "tools", "errs"],
+            rows,
+        ))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_tasks_list(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/tasks",
+                   limit=args.limit, runtime=args.runtime)
+    items = payload.get("items") or []
+    if args.status:
+        items = [r for r in items if r.get("status") == args.status]
+
+    def render(_: dict) -> None:
+        if not items:
+            print(dim("(no tasks)"))
+            return
+        rows = []
+        for r in items:
+            rows.append([
+                r.get("id"),
+                _status_dot(r.get("status") or "") + " " + (r.get("status") or "—"),
+                r.get("mode") or "—",
+                _humanize_age(r.get("created_at")),
+                _truncate(r.get("model") or "—", 18),
+                _truncate(r.get("prompt") or "", 56),
+            ])
+        print(_table(["id", "status", "mode", "created", "model", "prompt"], rows))
+
+    _emit(args, {"items": items}, render)
+    return 0
+
+
+def cmd_tasks_show(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/tasks", limit=200, runtime=args.runtime)
+    rows = payload.get("items") or []
+    match = next((r for r in rows if r.get("id") == args.task_id), None)
+    if not match:
+        # Fallback: query DB directly (in case task is older than the API's window).
+        if DB_PATH.exists():
+            try:
+                conn = sqlite3.connect(DB_PATH, timeout=5.0)
+                conn.row_factory = sqlite3.Row
+                r = conn.execute(
+                    """SELECT id, prompt, mode, status, cwd, model,
+                              created_at, claimed_at, completed_at, session_id, error, runtime
+                       FROM ops_tasks WHERE id = ?""",
+                    (args.task_id,),
+                ).fetchone()
+                conn.close()
+                match = dict(r) if r else None
+            except sqlite3.OperationalError:
+                match = None
+    if not match:
+        print(red(f"task {args.task_id} not found"))
+        return 1
+
+    def render(t: dict) -> None:
+        print(bold(f"Task #{t.get('id')}") + dim(f"  ({t.get('runtime')}, {t.get('mode')})"))
+        print(f"  status     {_status_dot(t.get('status') or '')} {t.get('status')}")
+        print(f"  created    {t.get('created_at')}  {dim(_humanize_age(t.get('created_at')))}")
+        if t.get("claimed_at"):
+            print(f"  claimed    {t.get('claimed_at')}  {dim(_humanize_age(t.get('claimed_at')))}")
+        if t.get("completed_at"):
+            print(f"  completed  {t.get('completed_at')}  {dim(_humanize_age(t.get('completed_at')))}")
+        if t.get("session_id"):
+            print(f"  session    {t.get('session_id')}")
+        if t.get("model"):
+            print(f"  model      {t.get('model')}")
+        if t.get("cwd"):
+            print(f"  cwd        {t.get('cwd')}")
+        print(f"  prompt:")
+        for line in (t.get("prompt") or "").splitlines() or [""]:
+            print(f"    {line}")
+        if t.get("error"):
+            print(red("  error:"))
+            for line in str(t.get("error")).splitlines():
+                print(f"    {line}")
+
+    _emit(args, match, render)
+    return 0
+
+
+def cmd_tasks_new(args: argparse.Namespace) -> int:
+    body = {"prompt": args.prompt, "mode": args.mode}
+    if args.cwd:
+        body["cwd"] = args.cwd
+    if args.model:
+        body["model"] = args.model
+    payload = _post(args.server, "/api/tasks", body=body, runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        print(f"{green('✓')} task #{p.get('id')} queued"
+              f"  {dim('(' + (p.get('status') or '') + ', ' + args.mode + ', ' + args.runtime + ')')}")
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_rates(args: argparse.Namespace) -> int:
+    if args.refresh:
+        payload = _post(args.server, "/api/rates/refresh",
+                        params={"force": "true" if args.force else None})
+    else:
+        payload = _get(args.server, "/api/rates")
+
+    def render(p: dict) -> None:
+        if args.refresh:
+            ok = p.get("ok")
+            mark = green("✓") if ok else red("✗")
+            err = p.get("error")
+            print(f"{mark} rates refresh{' (forced)' if args.force else ''}"
+                  + (f"  {red(err)}" if err else "")
+                  + f"  {dim(json.dumps(p.get('last_refresh') or {}, default=str))}")
+            return
+        last = p.get("last_refresh") or {}
+        print(f"  source     {p.get('source')}")
+        age = p.get("cache_age_seconds")
+        print(f"  cache age  {_humanize_duration(age) if age is not None else '—'}")
+        print(f"  upstream   {p.get('upstream') or '—'}")
+        print(f"  last       {_humanize_age(last.get('at'))}"
+              + (f"  {dim('took ' + str(last.get('duration_ms')) + 'ms')}"
+                 if last.get('duration_ms') is not None else ""))
+
+    _emit(args, payload, render)
+    return 0
+
+# ── argparse ────────────────────────────────────────────────────────────
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="mc",
+        description="Mission Control CLI — observe and control the local dashboard.",
+    )
+    p.add_argument("--server", default=DEFAULT_SERVER,
+                   help=f"Server URL (default {DEFAULT_SERVER}; env MC_SERVER)")
+    p.add_argument("-r", "--runtime", default=DEFAULT_RUNTIME, dest="runtime",
+                   help=f"Runtime id (default {DEFAULT_RUNTIME}; env MC_RUNTIME)")
+    p.add_argument("--json", action="store_true", help="Emit JSON instead of tables")
+    p.add_argument("--no-color", action="store_true", help="Disable ANSI colour")
+
+    subs = p.add_subparsers(dest="cmd", required=True, metavar="<command>")
+
+    s = subs.add_parser("status", help="Server + DB + sync + runtimes overview")
+    s.set_defaults(func=cmd_status)
+
+    s = subs.add_parser("doctor", help="Diagnostic checks (exit 1 on red)")
+    s.set_defaults(func=cmd_doctor)
+
+    s = subs.add_parser("runtimes", help="List registered runtimes")
+    s.set_defaults(func=cmd_runtimes)
+
+    s = subs.add_parser("sync", help="Trigger an ingest pass")
+    s.add_argument("--force", action="store_true",
+                   help="Full re-parse (clears the incremental cursor)")
+    s.add_argument("--scope-runtime", action="store_true",
+                   help="Restrict to the active runtime (default: all runtimes)")
+    s.set_defaults(func=cmd_sync)
+
+    s = subs.add_parser("summary", help="KPIs for the active runtime")
+    s.add_argument("--range", choices=["today", "7d", "30d", "all"], default="today")
+    s.set_defaults(func=cmd_summary)
+
+    s = subs.add_parser("sessions", help="Recent sessions")
+    s.add_argument("--limit", type=int, default=20)
+    s.add_argument("--range", choices=["today", "7d", "30d", "all"], default="30d")
+    s.add_argument("--project", help="Filter by project slug")
+    s.add_argument("--model", help="Filter by model id")
+    s.set_defaults(func=cmd_sessions)
+
+    s = subs.add_parser("rates", help="Rate-card status / refresh")
+    s.add_argument("--refresh", action="store_true", help="Trigger a refresh")
+    s.add_argument("--force", action="store_true", help="With --refresh: bypass freshness check")
+    s.set_defaults(func=cmd_rates)
+
+    tasks = subs.add_parser("tasks", help="Manage the dispatcher's task queue")
+    tasks_sub = tasks.add_subparsers(dest="task_cmd", required=True, metavar="<subcommand>")
+
+    t = tasks_sub.add_parser("list", help="Recent tasks")
+    t.add_argument("--limit", type=int, default=50)
+    t.add_argument("--status", choices=["pending", "running", "done", "completed", "failed", "cancelled"])
+    t.set_defaults(func=cmd_tasks_list)
+
+    t = tasks_sub.add_parser("show", help="Task detail")
+    t.add_argument("task_id", type=int)
+    t.set_defaults(func=cmd_tasks_show)
+
+    t = tasks_sub.add_parser("new", help="Enqueue a task")
+    t.add_argument("--prompt", required=True, help="Prompt text")
+    t.add_argument("--mode", choices=["stream", "classic"], default="stream",
+                   help="stream (interactive, default) or classic (one-shot)")
+    t.add_argument("--cwd", help="Working directory override")
+    t.add_argument("--model", help="Model id override")
+    t.set_defaults(func=cmd_tasks_new)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.no_color:
+        _set_color(False)
+    try:
+        return int(args.func(args) or 0)
+    except APIError as e:
+        sys.stderr.write(red(f"error: {e}\n"))
+        if e.status == 0:
+            sys.stderr.write(dim(f"hint: start the server with `python3 scripts/server.py`\n"))
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

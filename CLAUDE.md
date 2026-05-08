@@ -57,7 +57,7 @@ Linear / Raycast / Vercel. Dark theme palette. Paired cards use subgrid + `[grid
 - MCP drill-down animates smoothly.
 - Queued Interactive task runs end-to-end.
 - Emergency stop kills only dispatched children.
-- `cc doctor` exits 0.
+- `mc doctor` exits 0 (CLI: `bin/mc` → `scripts/cli.py`; install via `ln -s "$(pwd)/bin/mc" ~/.local/bin/mc`).
 - `npx playwright test` passes.
 
 ## Workspace context

@@ -15,7 +15,7 @@ A local-only dashboard that observes AI coding runtimes — **Claude Code**, **C
 | [Features →](docs/features/)                           | Every hub, every screen, every widget — what it shows and how to read it                                      |
 | [Architecture →](docs/architecture/)                   | System shape, runtime adapter, database, ingest pipeline, visualisation grammar                               |
 | [Reference →](docs/reference/)                         | API endpoint catalogue, glossary                                                                              |
-| [Operations →](docs/operations/)                       | Day-to-day commands, security posture                                                                         |
+| [Operations →](docs/operations/)                       | Day-to-day commands, the [`mc` CLI](docs/operations/cli.md), security posture                                 |
 | [Engineering →](docs/engineering/)                     | Coding rules, Playwright test harness                                                                         |
 
 Every screen, every feature, every endpoint is reachable in **at most 2 clicks** — root README → section → doc.
