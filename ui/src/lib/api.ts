@@ -1125,7 +1125,7 @@ export type ActionsLogResponse = {
 // Wave-2 patterns intelligence — forensic detectors with evidence + actions
 // ────────────────────────────────────────────────────────────────────────────
 
-export type PatternKind = 'cache_bust' | 'stuck_loop' | 'skill_emergence';
+export type PatternKind = 'cache_bust' | 'stuck_loop' | 'skill_emergence' | 'instruction_decay';
 export type PatternImpactKind = 'cost' | 'time' | 'errors';
 export type PatternImpactHorizon = 'day' | 'week' | 'month' | 'historical';
 export type PatternRange = '7d' | '30d' | 'all';
@@ -1169,11 +1169,23 @@ export type PatternImpact = {
   counterfactual: string;
 };
 
+/** Action verbs a pattern can recommend. `ActionKind` covers installable
+ *  primitives (skill / hook / agent / memory / claude_md / command).
+ *  `'review'` is the new no-install verb — surfaces patterns whose
+ *  remediation is *navigate to evidence*, not *install a primitive*.
+ *  `instruction_decay` is the first inhabitant: the user reviews the
+ *  flagged session rather than installing a fix. */
+export type PatternActionKind = ActionKind | 'review';
+
 export type PatternRecommendedAction = {
-  kind: ActionKind;
+  kind: PatternActionKind;
   label: string;
-  description: string;
-  payload: Record<string, unknown>;
+  description?: string;
+  payload?: Record<string, unknown>;
+  /** Review-action only: which session to drill into. */
+  target_session_id?: string;
+  /** Review-action only: project breadcrumb hint. */
+  project?: string | null;
 } | null;
 
 export type PatternIntelligence = {

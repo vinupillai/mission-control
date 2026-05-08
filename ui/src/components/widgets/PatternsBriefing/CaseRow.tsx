@@ -3,7 +3,7 @@ import { ActionButton } from '@/components/widgets/ActionButton';
 import { buildActionRequest } from '@/components/widgets/PatternDetailPage';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ImpactPill } from './ImpactPill';
-import type { PatternIntelligence, PatternKind } from '@/lib/api';
+import type { ActionKind, PatternIntelligence, PatternKind } from '@/lib/api';
 import { formatPercent, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -34,7 +34,12 @@ export function CaseRow({
   const tone = TONE[pattern.kind];
   const conf = pattern.confidence;
   const action = pattern.recommended_action;
-  const request = action ? buildActionRequest(action.kind, action.payload as Record<string, unknown>) : null;
+  // 'review' verb is a navigation, not an installable action — don't try
+  // to build an ActionRequest for it. The CaseRow's inline Apply button
+  // is suppressed for review patterns; the user clicks the row to drill.
+  const request = action && action.kind !== 'review'
+    ? buildActionRequest(action.kind as ActionKind, (action.payload ?? {}) as Record<string, unknown>)
+    : null;
 
   const isTwoLine = Boolean(previewLine);
 
@@ -119,7 +124,7 @@ export function CaseRow({
       {action && request ? (
         <ActionButton
           label="Apply"
-          kind={action.kind}
+          kind={action.kind as ActionKind}
           action={request}
           variant="outline"
           size="sm"
@@ -133,7 +138,8 @@ export function CaseRow({
 // ────────────────────────────────────────────────────────────────────────────
 
 const TONE: Record<PatternKind, { barClass: string }> = {
-  cache_bust:      { barClass: 'bg-chart-5' },
-  stuck_loop:      { barClass: 'bg-chart-1' },
-  skill_emergence: { barClass: 'bg-chart-2' },
+  cache_bust:        { barClass: 'bg-chart-5' },
+  stuck_loop:        { barClass: 'bg-chart-1' },
+  skill_emergence:   { barClass: 'bg-chart-2' },
+  instruction_decay: { barClass: 'bg-destructive' },
 };

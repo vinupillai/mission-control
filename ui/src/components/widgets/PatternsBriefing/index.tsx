@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Inbox, Wrench, Sparkles, Brain, FileText, Terminal, Bot } from 'lucide-react';
+import { Inbox, Wrench, Sparkles, Brain, FileText, Terminal, Bot, ShieldAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -17,6 +17,7 @@ import { formatCost, formatDuration, formatTokens, formatCount } from '@/lib/for
 import { pushReturnContext } from '@/lib/return-context';
 import type {
   ActionKind,
+  PatternEvidence,
   PatternIntelligence,
   PatternRange,
 } from '@/lib/api';
@@ -70,7 +71,9 @@ export function PatternsBriefing() {
 
   // Default group resolves at render time. Highest aggregate impact wins;
   // ties break toward Hooks (cost-recovery wins) > Skills > Memory > rest.
-  const defaultGroup = useMemo<ActionKind | null>(() => {
+  // Returns GroupAction (ActionKind | 'review') since instruction_decay
+  // patterns route to the new Review verb tab.
+  const defaultGroup = useMemo<GroupAction | null>(() => {
     if (visibleGroups.length === 0) return null;
     const ranked = [...visibleGroups].sort((a, b) => {
       const aImpact = a.patterns.reduce((sum, p) => sum + normaliseImpact(p), 0);
@@ -81,13 +84,13 @@ export function PatternsBriefing() {
     return ranked[0].action;
   }, [visibleGroups]);
 
-  const requested = search.group as ActionKind | undefined;
-  const activeGroup: ActionKind | null =
+  const requested = search.group as GroupAction | undefined;
+  const activeGroup: GroupAction | null =
     requested && visibleGroups.some((g) => g.action === requested)
       ? requested
       : defaultGroup;
 
-  const setActiveGroup = (g: ActionKind) => {
+  const setActiveGroup = (g: GroupAction) => {
     navigate({
       to: '/library',
       search: { tab: search.tab ?? 'patterns', group: g } as never,
@@ -239,8 +242,8 @@ function GroupTabStrip({
   onChange,
 }: {
   groups: GroupView[];
-  active: ActionKind;
-  onChange: (g: ActionKind) => void;
+  active: GroupAction;
+  onChange: (g: GroupAction) => void;
 }) {
   return (
     <Tabs value={active} onValueChange={(v) => onChange(v as ActionKind)}>
@@ -333,7 +336,10 @@ function ActiveGroupSection({
 // into action verbs; future kinds slot into existing groups (claude_md,
 // command, agent) without restructuring.
 
-type GroupAction = ActionKind;
+/** GroupAction extends ActionKind with `'review'` — the no-install verb
+ *  used by `instruction_decay` patterns whose remediation is *open the
+ *  flagged session and look*, not *install a primitive*. */
+type GroupAction = ActionKind | 'review';
 
 type GroupDef = {
   action: GroupAction;
@@ -403,17 +409,27 @@ const GROUP_ORDER: GroupDef[] = [
     icon: <Bot className="h-4 w-4" />,
     iconClass: 'text-foreground/80',
   },
+  {
+    action: 'review',
+    title: 'Sessions to review',
+    tabLabel: 'Review',
+    description:
+      'Sessions where the LLM auditor detected instruction-decay — tasks the agent silently dropped, rules it later violated, or claims it made without follow-through. Click any row to open the flagged session.',
+    icon: <ShieldAlert className="h-4 w-4" />,
+    iconClass: 'text-destructive',
+  },
 ];
 
 // Tie-break order for default-group resolution when aggregate impacts are
 // equal. Cost-recovery (Hooks) wins over Skills, which win over Memory.
+// Review sits last — informational, not installable.
 const TIE_BREAK: Record<GroupAction, number> = {
-  hook: 0, skill: 1, memory: 2, claude_md: 3, command: 4, agent: 5,
+  hook: 0, skill: 1, memory: 2, claude_md: 3, command: 4, agent: 5, review: 6,
 };
 
 function groupByAction(patterns: PatternIntelligence[]): Record<GroupAction, PatternIntelligence[]> {
   const out: Record<GroupAction, PatternIntelligence[]> = {
-    hook: [], skill: [], memory: [], claude_md: [], command: [], agent: [],
+    hook: [], skill: [], memory: [], claude_md: [], command: [], agent: [], review: [],
   };
   for (const p of patterns) {
     const action = resolveAction(p);
@@ -429,9 +445,10 @@ function groupByAction(patterns: PatternIntelligence[]): Record<GroupAction, Pat
 function resolveAction(p: PatternIntelligence): GroupAction | null {
   if (p.recommended_action) return p.recommended_action.kind;
   switch (p.kind) {
-    case 'cache_bust':      return 'hook';
-    case 'skill_emergence': return 'skill';
-    case 'stuck_loop':      return 'memory';
+    case 'cache_bust':        return 'hook';
+    case 'skill_emergence':   return 'skill';
+    case 'stuck_loop':        return 'memory';
+    case 'instruction_decay': return 'review';
   }
 }
 
@@ -501,6 +518,17 @@ function buildPreviewLine(p: PatternIntelligence): string {
     case 'skill_emergence': {
       const occurrences = evidence.length;
       return `${formatCount(occurrences)} occurrence${occurrences === 1 ? '' : 's'} across ${sessions} session${sessions === 1 ? '' : 's'}`;
+    }
+
+    case 'instruction_decay': {
+      const tasks = evidence.filter((e) => (e.detail as { kind?: string }).kind === 'task' || (e as PatternEvidence & { kind?: string }).kind === 'task').length;
+      const drops = evidence.filter((e) => (e.detail as { kind?: string }).kind === 'silent_drop' || (e as PatternEvidence & { kind?: string }).kind === 'silent_drop').length;
+      const violations = evidence.filter((e) => (e.detail as { kind?: string }).kind === 'rule_violation' || (e as PatternEvidence & { kind?: string }).kind === 'rule_violation').length;
+      const bits: string[] = [];
+      if (tasks) bits.push(`${tasks} task${tasks === 1 ? '' : 's'} skipped`);
+      if (drops) bits.push(`${drops} silent drop${drops === 1 ? '' : 's'}`);
+      if (violations) bits.push(`${violations} rule violation${violations === 1 ? '' : 's'}`);
+      return bits.join(' · ') || `${evidence.length} signal${evidence.length === 1 ? '' : 's'} flagged`;
     }
   }
 }

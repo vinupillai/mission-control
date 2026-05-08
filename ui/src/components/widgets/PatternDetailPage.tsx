@@ -41,6 +41,7 @@ import { ConfidencePill } from './PatternsBriefing/ConfidencePill';
 import { CacheBustView } from './PatternsBriefing/CacheBustView';
 import { StuckLoopView } from './PatternsBriefing/StuckLoopView';
 import { SkillEmergenceView } from './PatternsBriefing/SkillEmergenceView';
+import { InstructionDecayView } from './PatternsBriefing/InstructionDecayView';
 import { usePatternsIntelligence } from '@/hooks/useApi';
 import {
   formatCost,
@@ -130,9 +131,15 @@ export function PatternDetailPage({
 
   // The breadcrumb's "back to briefing" link should restore whichever group
   // the user came from. Falls back to the recommended-action verb on the
-  // pattern itself, then to a sane default per kind.
+  // pattern itself, then to a sane default per kind. The new 'review'
+  // verb (instruction_decay) doesn't map to a briefing tab, so we skip
+  // it — the kind default takes over.
+  const actionKindForGroup =
+    pattern?.recommended_action?.kind && pattern.recommended_action.kind !== 'review'
+      ? (pattern.recommended_action.kind as ActionKind)
+      : undefined;
   const resolvedGroup: ActionKind = group
-    ?? pattern?.recommended_action?.kind
+    ?? actionKindForGroup
     ?? (pattern ? defaultGroupForKind(pattern.kind) : 'hook');
 
   const goBackToLibrary = () =>
@@ -325,7 +332,7 @@ function HeaderCard({
                 variant="secondary"
                 className="num shrink-0 text-[10px] uppercase tracking-wider"
               >
-                {ACTION_KIND_LABEL[action.kind]}
+                {action.kind === 'review' ? 'review' : ACTION_KIND_LABEL[action.kind]}
               </Badge>
             )}
             <ConfidencePill confidence={pattern.confidence} />
@@ -779,6 +786,9 @@ function KindBody({
   if (pattern.kind === 'stuck_loop') {
     return <StuckLoopView pattern={pattern} instance={instance} />;
   }
+  if (pattern.kind === 'instruction_decay') {
+    return <InstructionDecayView pattern={pattern} />;
+  }
   return <SkillEmergenceView pattern={pattern} range={range} />;
 }
 
@@ -923,6 +933,7 @@ const DETECTOR_LABEL: Record<PatternKind, string> = {
   cache_bust: 'Cache-leak detector — signals checked',
   stuck_loop: 'Loop detector — signals checked',
   skill_emergence: 'Skill detector — signals checked',
+  instruction_decay: 'Instruction-decay auditor — judgment factors',
 };
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1457,6 +1468,11 @@ const VIZ_TONE: Record<PatternKind, VizTone> = {
     bg: 'bg-chart-2',
     fill: 'text-chart-2/15',
   },
+  instruction_decay: {
+    text: 'text-destructive',
+    bg: 'bg-destructive',
+    fill: 'text-destructive/15',
+  },
 };
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1486,12 +1502,28 @@ function firingTimestamps(pattern: PatternIntelligence): string[] {
 function ApplyCTA({ pattern }: { pattern: PatternIntelligence }) {
   const action = pattern.recommended_action;
   if (!action) return null;
-  const request = buildActionRequest(action.kind, action.payload as Record<string, unknown>);
+  // Review verb is a navigation, not an installable action — render the
+  // drill button instead. Used by instruction_decay patterns where the
+  // remediation is "open the session and look at what was missed."
+  if (action.kind === 'review' && action.target_session_id) {
+    return (
+      <Button
+        size="sm"
+        variant="default"
+        onClick={() =>
+          window.location.assign(`/session/${action.target_session_id}?decay_report=1`)
+        }
+      >
+        {action.label}
+      </Button>
+    );
+  }
+  const request = buildActionRequest(action.kind as ActionKind, (action.payload ?? {}) as Record<string, unknown>);
   if (!request) return null;
   return (
     <ActionButton
       label={action.label}
-      kind={action.kind}
+      kind={action.kind as ActionKind}
       action={request}
       variant="default"
       size="default"
@@ -1540,9 +1572,14 @@ function formatHeroImpact(impact: PatternImpact): string {
 
 function defaultGroupForKind(kind: PatternKind): ActionKind {
   switch (kind) {
-    case 'cache_bust':      return 'hook';
-    case 'skill_emergence': return 'skill';
-    case 'stuck_loop':      return 'memory';
+    case 'cache_bust':        return 'hook';
+    case 'skill_emergence':   return 'skill';
+    case 'stuck_loop':        return 'memory';
+    // instruction_decay's action verb is 'review', not an installable
+    // ActionKind. The breadcrumb falls back to a sane default group;
+    // 'memory' is the loosest fit (the user's response will likely be
+    // a CLAUDE.md tightening rather than a primitive install).
+    case 'instruction_decay': return 'memory';
   }
 }
 
@@ -1584,6 +1621,11 @@ const TONE: Record<PatternKind, ToneDef> = {
     iconClass: 'text-chart-2',
     icon: <Sparkles className="h-3.5 w-3.5" />,
     label: 'Emergent skill',
+  },
+  instruction_decay: {
+    iconClass: 'text-destructive',
+    icon: <ShieldAlert className="h-3.5 w-3.5" />,
+    label: 'Instruction decay',
   },
 };
 

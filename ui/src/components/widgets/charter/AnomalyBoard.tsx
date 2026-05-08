@@ -65,9 +65,10 @@ type Anomaly = {
 };
 
 const PATTERN_KIND_LABEL: Record<PatternKind, string> = {
-  cache_bust:      'cache_bust',
-  stuck_loop:      'stuck_loop',
-  skill_emergence: 'skill_emergence',
+  cache_bust:        'cache_bust',
+  stuck_loop:        'stuck_loop',
+  skill_emergence:   'skill_emergence',
+  instruction_decay: 'instruction_decay',
 };
 
 export function AnomalyBoard({

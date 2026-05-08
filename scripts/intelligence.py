@@ -980,23 +980,172 @@ def detect_skill_emergence(rng: Range) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Detector — instruction_decay
+# ---------------------------------------------------------------------------
+#
+# Reads from `instruction_decay_reports` (populated by the LLM-as-judge
+# in scripts/instruction_decay.py). No new LLM calls here — this is a
+# pure DB read that converts cached decay reports into PatternIntelligence
+# rows for the PatternsBriefing surface.
+#
+# Filter: severity in ('moderate', 'severe') — `mild` decay is recorded
+# but doesn't earn a card; `none` is the clean-marker stub. Only the
+# notable cases bubble up.
+
+def detect_instruction_decay(rng: Range, runtime: str) -> list[dict[str, Any]]:
+    """Surface cached LLM-as-judge instruction-decay reports as patterns."""
+    from db import connect, init_schema  # local import — keeps cold-start fast
+
+    cutoff = _range_to_cutoff(rng)
+
+    conn = connect()
+    init_schema(conn)
+    # The reports table is created lazily by instruction_decay.ensure_table.
+    # If the analyzer has never run, no rows; we just return [] silently.
+    try:
+        rows = conn.execute(
+            """SELECT r.session_id, r.runtime, r.generated_at, r.severity,
+                      r.payload_json, r.cost_usd, r.input_tokens, r.output_tokens,
+                      s.duration_ms, s.project, s.cwd
+                 FROM instruction_decay_reports r
+                 LEFT JOIN sessions s
+                   ON s.session_id = r.session_id AND s.runtime = r.runtime
+                WHERE r.runtime = ?
+                  AND r.severity IN ('moderate', 'severe')
+                  AND r.generated_at >= ?
+                ORDER BY r.generated_at DESC""",
+            (runtime, cutoff),
+        ).fetchall()
+    except Exception:
+        # Table doesn't exist yet — analyzer hasn't run.
+        conn.close()
+        return []
+    conn.close()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            payload = json.loads(r["payload_json"])
+        except Exception:
+            continue
+
+        tasks         = payload.get("tasks") or []
+        skipped_tasks = [t for t in tasks if not t.get("completed")]
+        silent_drops  = payload.get("silent_drops") or []
+        violations    = payload.get("violated_rules") or []
+        severity      = (r["severity"] or "none").lower()
+
+        # Confidence: severe → 0.85, moderate → 0.70 (per spec §4.1).
+        confidence = 0.85 if severity == "severe" else 0.70
+
+        # "Time" impact estimate: session duration is the upper bound on
+        # wasted effort if the user has to redo dropped work. Cheap proxy.
+        duration_min = round((r["duration_ms"] or 0) / 60_000, 1)
+
+        evidence: list[dict[str, Any]] = []
+        for t in skipped_tasks[:5]:
+            evidence.append({
+                "kind":       "task",
+                "ts":         r["generated_at"],
+                "session_id": r["session_id"],
+                "summary":    f"Skipped: {t.get('task', '')[:120]}",
+                "detail":     {
+                    "task":               t.get("task"),
+                    "user_prompt_excerpt": t.get("user_prompt_excerpt"),
+                    "user_prompt_turn":    t.get("user_prompt_turn"),
+                    "agent_claimed":       t.get("agent_claimed_complete"),
+                    "evidence":            t.get("evidence"),
+                },
+            })
+        for d in silent_drops[:5]:
+            evidence.append({
+                "kind":       "silent_drop",
+                "ts":         r["generated_at"],
+                "session_id": r["session_id"],
+                "summary":    f"Silent drop: {d.get('agent_claim', '')[:120]}",
+                "detail":     d,
+            })
+        for v in violations[:5]:
+            evidence.append({
+                "kind":       "rule_violation",
+                "ts":         r["generated_at"],
+                "session_id": r["session_id"],
+                "summary":    f"Rule violated: {v.get('rule', '')[:120]}",
+                "detail":     v,
+            })
+
+        title = payload.get("decay_summary") or f"Decay detected — {len(skipped_tasks)} skipped, {len(silent_drops)} drops"
+
+        out.append({
+            "id":           f"decay:{r['session_id']}",
+            "kind":         "instruction_decay",
+            "title":        title[:280],
+            "occurrences":  len(skipped_tasks) + len(silent_drops) + len(violations),
+            "detected_at":  r["generated_at"],
+            "confidence":   confidence,
+            "confidence_factors": [
+                f"{len(skipped_tasks)} task(s) unmatched by tool calls",
+                f"{len(silent_drops)} silent drop(s)",
+                f"{len(violations)} rule violation(s)",
+                f"session ran {duration_min} min" if duration_min else "session metadata unavailable",
+            ],
+            "impact": {
+                "kind":     "time",  # wasted effort as time
+                "estimate": duration_min if severity == "severe" else duration_min * 0.5,
+                "horizon":  "per_session",
+            },
+            "evidence": evidence,
+            "recommended_action": {
+                "kind":  "review",
+                "label": "Open session for review",
+                "target_session_id": r["session_id"],
+                # Carry the project so the breadcrumb in PatternDetailPage
+                # can show context without a follow-up fetch.
+                "project": r["project"],
+            },
+            # Per-runtime extras live nested in payload — UI reads them
+            # directly. Surface only the headline fields here.
+            "_payload": payload,  # _-prefixed; stripped by the aggregator
+        })
+    return out
+
+
+def _range_to_cutoff(rng: Range) -> str:
+    """Map a Range string to an ISO-8601 cutoff. Mirrors the windows
+    cache_bust / stuck_loops use, so all detectors share the same scope."""
+    now = datetime.now(timezone.utc)
+    days = {"7d": 7, "30d": 30, "all": 365}.get(rng, 30)
+    return (now - timedelta(days=days)).isoformat()
+
+
+# ---------------------------------------------------------------------------
 # Aggregator + cache
 # ---------------------------------------------------------------------------
 
+# Cache key includes runtime so workspace switches don't re-use the wrong
+# runtime's patterns. Each entry is keyed by `f"{rng}:{runtime}"`.
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL_S = 5 * 60
 
 
-def all_patterns(rng: Range) -> dict[str, Any]:
-    """Run all 3 detectors, sort by impact, summarise. Cached for 5 min."""
+def all_patterns(rng: Range, runtime: str | None = None) -> dict[str, Any]:
+    """Run all detectors, sort by impact, summarise. Cached for 5 min.
+
+    `runtime` param: detectors that scope by runtime (instruction_decay)
+    consume it. The cache_bust / stuck_loop / skill_emergence detectors
+    don't currently runtime-scope (they walk the live JSONL globs which
+    are inherently per-runtime via the adapter registry); they'll
+    naturally see only the active runtime's data when MC is filtered."""
     now = time.monotonic()
-    cached = _CACHE.get(rng)
+    cache_key = f"{rng}:{runtime or '*'}"
+    cached = _CACHE.get(cache_key)
     if cached and now - cached[0] < _CACHE_TTL_S:
         return cached[1]
 
     cb = detect_cache_bust(rng)
     sl = detect_stuck_loops(rng)
     se = detect_skill_emergence(rng)
+    decay = detect_instruction_decay(rng, runtime) if runtime else []
 
     # Sort by impact descending. Cost in $, time in min — normalise so a
     # $10 finding ranks ahead of a 1-min finding. Scale: 1 USD ≈ 5 min equiv.
@@ -1009,7 +1158,7 @@ def all_patterns(rng: Range) -> dict[str, Any]:
             return e
         return e
 
-    merged = sorted([*cb, *sl, *se], key=_score, reverse=True)
+    merged = sorted([*cb, *sl, *se, *decay], key=_score, reverse=True)
 
     # Strip private fields the API shouldn't expose.
     for p in merged:
@@ -1029,7 +1178,7 @@ def all_patterns(rng: Range) -> dict[str, Any]:
         "patterns": merged,
         "summary": {
             "total_patterns": len(merged),
-            "by_kind": {k: by_kind.get(k, 0) for k in ("cache_bust", "stuck_loop", "skill_emergence")},
+            "by_kind": {k: by_kind.get(k, 0) for k in ("cache_bust", "stuck_loop", "skill_emergence", "instruction_decay")},
             "total_potential_impact": {
                 "cost_usd": round(total_cost, 4),
                 "time_minutes": round(total_time, 2),
@@ -1037,7 +1186,7 @@ def all_patterns(rng: Range) -> dict[str, Any]:
             },
         },
     }
-    _CACHE[rng] = (now, out)
+    _CACHE[cache_key] = (now, out)
     return out
 
 
