@@ -57,8 +57,85 @@ def load_doctrine_map() -> list[dict[str, Any]]:
     return []
 
 
+def save_user_overrides(updates: list[dict[str, Any]]) -> int:
+    """Apply user-edits to the doctrine map and write to the user override
+    file. Bootstraps `~/.mission-control/charter/harness-doctrine-map.yml`
+    from defaults on first call.
+
+    `updates` is a list of partial primitive dicts; each MUST carry at
+    least an `id` field. Recognized fields: priority_weight,
+    effort_minutes, deployed (manual override of the auto-detected
+    deployment status — sets a `deployed_override` field that
+    is_deployed() respects).
+
+    Returns the number of primitives modified.
+    """
+    if not updates:
+        return 0
+    USER_DOCTRINE_YAML.parent.mkdir(parents=True, exist_ok=True)
+    # If the user override doesn't exist yet, bootstrap from the current
+    # effective doctrine (whatever load_doctrine_map() returns — which is
+    # legacy or default depending on what's present). This way, the user
+    # override starts as a copy of what they were already seeing, not as
+    # a sparse delta.
+    if not USER_DOCTRINE_YAML.exists():
+        primitives = load_doctrine_map()
+    else:
+        data = yaml.safe_load(USER_DOCTRINE_YAML.read_text()) or {}
+        primitives = data.get("primitives") or []
+
+    by_id = {p.get("id"): p for p in primitives if p.get("id")}
+    modified = 0
+    for upd in updates:
+        pid = upd.get("id")
+        if not pid or pid not in by_id:
+            continue
+        p = by_id[pid]
+        # Only write the editable fields back. The rest of the primitive
+        # (action template, charter address, references, etc.) is curated
+        # doctrine and not user-tunable.
+        if "priority_weight" in upd:
+            p["priority_weight"] = float(upd["priority_weight"])
+        if "effort_minutes" in upd:
+            p["effort_minutes"] = int(upd["effort_minutes"])
+        if "deployed_override" in upd:
+            # Manual override of the auto-detected deployment status.
+            # null/None clears the override (back to filesystem-detected).
+            v = upd["deployed_override"]
+            if v is None:
+                p.pop("deployed_override", None)
+            else:
+                p["deployed_override"] = bool(v)
+        modified += 1
+
+    USER_DOCTRINE_YAML.write_text(
+        yaml.safe_dump({"primitives": primitives}, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return modified
+
+
+def reset_user_overrides() -> bool:
+    """Delete the user override file so the loader falls through to
+    defaults. Returns True if a file was deleted; False if there was
+    nothing to reset."""
+    if USER_DOCTRINE_YAML.exists():
+        USER_DOCTRINE_YAML.unlink()
+        return True
+    return False
+
+
 def is_deployed(primitive: dict[str, Any]) -> bool:
-    """Scan ~/.claude/ for the install path matching this primitive."""
+    """Scan ~/.claude/ for the install path matching this primitive.
+
+    Respects user override: if `deployed_override` is set on the
+    primitive (via the in-UI editor), it wins over the filesystem
+    check. Lets the user mark a primitive as deployed/not-deployed
+    manually when the path-existence proxy is wrong (e.g. the file
+    exists but is a stale stub; or the primitive is deployed via a
+    mechanism other than file-write)."""
+    if "deployed_override" in primitive:
+        return bool(primitive["deployed_override"])
     payload = primitive.get("action", {}).get("payload_template", {})
     raw_path = payload.get("path")
     if not raw_path:

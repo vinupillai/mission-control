@@ -1,190 +1,69 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Check, Copy, FileCode } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 /**
- * First-action onboarding for an empty doctrine YAML. Replaces the four
- * 0-stat boxes (which conveyed nothing) with a path forward:
+ * Recovery affordance for the rare case where the charter loader returns
+ * zero primitives. With defaults shipped in `config/charter/`, this state
+ * should be unreachable in normal use — it indicates a broken install,
+ * a corrupt file, or the server can't read the default YAML.
  *
- *   "Your doctrine map is empty. Pick one. Paste it into the YAML."
+ * Per `feedback_zero_config_in_ui_customization`: the user should NEVER
+ * be asked to edit a file, paste a YAML snippet, or know about
+ * filesystem paths. The previous version of this card was the worst
+ * offender — three "Copy YAML" buttons + copy that explained where the
+ * file lives. Removed entirely.
  *
- * Three starter primitives — each with a copy-to-clipboard YAML snippet
- * matching the project's existing schema (id, title, description, charter,
- * component, control_type, extension_tier, action.payload_template, …).
- *
- * Why clipboard-copy and not one-click apply? The actions API installs
- * hooks/skills/agents — it does NOT edit the YAML. The YAML is the doctrine
- * map; the user owns it. So the empty-state's first action is to put a real
- * primitive *into* that file, not to install a hook detached from it.
+ * The "Reload" button hits the API to clear the charter cache and
+ * re-read the YAML from disk. If the issue is genuinely a missing
+ * default file, this won't fix it (the install is broken), but it
+ * recovers gracefully from transient issues like the file being mid-
+ * write or the server having stale state.
  */
-
-type Starter = {
-  id: string;
-  title: string;
-  oneLiner: string;
-  yaml: string;
-};
-
-const STARTERS: Starter[] = [
-  {
-    id: 'token-budget-alarm',
-    title: 'Token-budget alarm',
-    oneLiner: 'Cap context use per turn — warn at 80%, block at 95%.',
-    yaml: `  - id: token-budget-alarm
-    title: "Token-budget alarm hook"
-    description: "Hard cap per turn; warn at 80%, block at 95%"
-    charter: { axiom: 4, component: 4, improvement: 7 }
-    component: context
-    control_type: sensor
-    extension_tier: hook
-    action:
-      kind: add-hook
-      payload_template:
-        name: "token-budget-alarm"
-        event: "PreSubmit"
-        path: "~/.claude/hooks/token-budget-alarm.sh"
-        script: |
-          #!/usr/bin/env bash
-          tokens="\${CLAUDE_TURN_TOKENS:-0}"
-          if [ "$tokens" -gt 144000 ]; then echo "::budget::95"; exit 2; fi
-          if [ "$tokens" -gt 121000 ]; then echo "::budget::80"; fi
-    effort_minutes: 30
-    priority_weight: 1.0
-    patterns: [token-overflow]
-    references:
-      - source: source-openai-codex-harness-engineering
-        anchor: "#context-is-scarce"
-`,
-  },
-  {
-    id: 'context-anxiety-detector',
-    title: 'Context-anxiety detector',
-    oneLiner: 'Catch premature wrap-ups before context fills.',
-    yaml: `  - id: context-anxiety-detector
-    title: "Context-anxiety detector hook"
-    description: "Detect premature wrap-up patterns; alert before context fills"
-    charter: { axiom: 4, component: 4, improvement: null }
-    component: context
-    control_type: sensor
-    extension_tier: hook
-    action:
-      kind: add-hook
-      payload_template:
-        name: "context-anxiety-detector"
-        event: "PreSubmit"
-        path: "~/.claude/hooks/context-anxiety-detector.sh"
-        script: |
-          #!/usr/bin/env bash
-          set -e
-          if grep -qE "(I should stop here|let me wrap up|will continue later)" "\${CLAUDE_LAST_MESSAGE:-/dev/null}"; then
-            echo "::context-anxiety::detected"
-          fi
-    effort_minutes: 30
-    priority_weight: 1.0
-    patterns: [premature-wrap, stuck-loop]
-    references:
-      - source: source-anthropic-harness-design
-        anchor: "#context-management"
-`,
-  },
-  {
-    id: 'sprint-contract-skill',
-    title: 'Sprint-contract skill',
-    oneLiner: 'Negotiate testable definitions before each sprint.',
-    yaml: `  - id: sprint-contract-skill
-    title: "Sprint contract negotiator"
-    description: "Force a testable definition-of-done before sprint kickoff"
-    charter: { axiom: 2, component: 6, improvement: null }
-    component: process
-    control_type: guide
-    extension_tier: skill
-    action:
-      kind: create-skill
-      payload_template:
-        name: "sprint-contract"
-        body: |
-          # Sprint contract negotiator
-          For every new sprint, before any code, produce a testable
-          definition-of-done with explicit pass/fail criteria. Reject sprint
-          plans that lack measurable acceptance.
-    effort_minutes: 45
-    priority_weight: 0.85
-    patterns: [scope-creep, undefined-done]
-    references:
-      - source: source-fowler-harness-engineering
-        anchor: "#contracts"
-`,
-  },
-];
-
 export function CharterOnboardingCard() {
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm">Your doctrine map is empty</CardTitle>
-        <CardDescription className="text-xs">
-          The default doctrine ships in <code className="rounded bg-muted px-1 py-0.5 text-[10px]">config/charter/harness-doctrine-map.yml</code>.
-          To customise, copy it to <code className="rounded bg-muted px-1 py-0.5 text-[10px]">~/.mission-control/charter/harness-doctrine-map.yml</code> and edit there — your local file overrides the shipped default.
-          Or copy a starter below to bootstrap a fresh map.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="grid items-stretch gap-3 md:grid-cols-3">
-          {STARTERS.map((s) => (
-            <StarterCard key={s.id} starter={s} />
-          ))}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
+  const qc = useQueryClient();
+  const [reloading, setReloading] = useState(false);
 
-function StarterCard({ starter }: { starter: Starter }) {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = async () => {
+  const onReload = async () => {
+    setReloading(true);
     try {
-      await navigator.clipboard.writeText(starter.yaml);
-      setCopied(true);
-      toast.success(`Copied ${starter.title} YAML — paste into harness-doctrine-map.yml`);
-      setTimeout(() => setCopied(false), 2000);
+      await qc.invalidateQueries({ queryKey: ['harness-charter'] });
+      toast.success('Reloaded charter');
     } catch (e) {
-      toast.error(`Clipboard unavailable: ${(e as Error).message}`);
+      toast.error(`Reload failed: ${(e as Error).message}`);
+    } finally {
+      setReloading(false);
     }
   };
 
   return (
-    <div className="flex h-full flex-col gap-2 rounded-md border bg-muted/20 p-3">
-      <div className="flex items-baseline gap-1.5">
-        <FileCode className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{starter.id}</p>
-      </div>
-      <p className="text-[12px] font-medium text-foreground">{starter.title}</p>
-      <p className="text-[11px] leading-snug text-muted-foreground">{starter.oneLiner}</p>
-      <Button
-        size="sm"
-        variant="secondary"
-        onClick={onCopy}
-        className={cn(
-          'mt-auto h-7 text-[11px] transition-colors',
-          copied && 'bg-chart-2/20 text-chart-2 hover:bg-chart-2/25',
-        )}
-      >
-        {copied ? (
-          <>
-            <Check className="mr-1.5 h-3 w-3" aria-hidden />
-            Copied
-          </>
-        ) : (
-          <>
-            <Copy className="mr-1.5 h-3 w-3" aria-hidden />
-            Copy YAML
-          </>
-        )}
-      </Button>
-    </div>
+    <Card className="border-chart-1/40 bg-chart-1/[0.04]">
+      <CardHeader className="pb-3">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 text-chart-1" aria-hidden />
+          <CardTitle className="text-sm">Charter couldn't load</CardTitle>
+        </div>
+        <CardDescription className="text-xs">
+          The doctrine map didn't return any primitives. This is unusual — Mission Control
+          ships with a default doctrine that should populate this view automatically.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-center gap-2">
+        <Button size="sm" onClick={onReload} disabled={reloading}>
+          {reloading ? (
+            <><RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden />Reloading…</>
+          ) : (
+            <><RefreshCw className="mr-2 h-3.5 w-3.5" aria-hidden />Reload</>
+          )}
+        </Button>
+        <p className="text-[11px] text-muted-foreground">
+          If this persists, restart the Mission Control server. The default doctrine should
+          load on the next request.
+        </p>
+      </CardContent>
+    </Card>
   );
 }
