@@ -1,8 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { RouteStub } from '@/components/shell/RouteStub';
+import { SystemPage } from '@/components/widgets/SystemPage';
 
 export const Route = createFileRoute('/account')({
-  component: () => (
-    <RouteStub path="/account" hub="system" label="Account" blurb="Profile, version, workspace paths, danger zone" />
-  ),
+  component: () => <SystemPage variant="account" />,
 });

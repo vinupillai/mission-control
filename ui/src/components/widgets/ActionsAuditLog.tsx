@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Check, FileText, History, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronRight, FileText, History, X } from 'lucide-react';
 import {
   Sheet,
   SheetContent,
@@ -17,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useActionsLog } from '@/hooks/useApi';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DiffView } from '@/components/widgets/ActionConfirmSheet';
@@ -140,59 +139,11 @@ export function ActionsAuditLog() {
               )}
             </div>
           ) : (
-            <div className="divide-y">
+            <ul className="divide-y">
               {items.map((row) => (
-                <Tooltip key={row.id}>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => setActive(row)}
-                      className="grid w-full grid-cols-[120px_90px_1fr_90px_70px] items-center gap-3 px-6 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
-                    >
-                      <span className="num text-xs text-muted-foreground">
-                        {formatRelativeTime(row.created_at)}
-                      </span>
-                      <Badge variant="outline" className="w-fit font-mono text-[10px]">
-                        {KIND_LABEL[row.kind]}
-                      </Badge>
-                      <span className="truncate font-mono text-xs">
-                        {shortCwd(row.target_path)}
-                      </span>
-                      <StatusPill status={row.status} />
-                      <span className="num text-right text-[10px] text-muted-foreground">
-                        {row.pattern_id ? `pat ${row.pattern_id.slice(0, 8)}` : '—'}
-                      </span>
-                    </button>
-                  </TooltipTrigger>
-                  {/* side="top" + align="start" — anchored above the row's
-                      left edge. The previous side="left" launched the
-                      tooltip off the row's left side, which Radix's collision
-                      detection would relocate halfway across the screen. */}
-                  <TooltipContent
-                    side="top"
-                    align="start"
-                    sideOffset={4}
-                    className="max-w-md space-y-1 px-3 py-2 text-[11px]"
-                  >
-                    <div className="font-medium">
-                      {KIND_LABEL[row.kind]} · {row.status}
-                    </div>
-                    {row.error ? (
-                      <div className="font-mono text-destructive">{truncate(row.error, 240)}</div>
-                    ) : row.diff_text ? (
-                      <pre className="max-h-44 overflow-hidden whitespace-pre-wrap font-mono text-[10px] text-muted-foreground">
-                        {previewDiff(row.diff_text)}
-                      </pre>
-                    ) : (
-                      <div className="text-muted-foreground">No diff captured.</div>
-                    )}
-                    <div className="border-t border-border/40 pt-1 text-[10px] text-muted-foreground">
-                      Click for full diff · log is append-only (no revert)
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
+                <AuditRowItem key={row.id} row={row} onClick={() => setActive(row)} />
               ))}
-            </div>
+            </ul>
           )}
         </CardContent>
       </Card>
@@ -202,15 +153,46 @@ export function ActionsAuditLog() {
   );
 }
 
-function truncate(s: string, n: number): string {
-  return s.length <= n ? s : `${s.slice(0, n - 1)}…`;
-}
+// ────────────────────────────────────────────────────────────────────────────
+// Row — same paradigm as Skills/Tools/MCP/Outcomes rows. No hover preview;
+// click to drill into the side sheet for the full diff.
 
-// Preview the first ~12 lines of the diff so the hover stays scannable.
-function previewDiff(diff: string): string {
-  const lines = diff.split('\n');
-  const head = lines.slice(0, 12).join('\n');
-  return lines.length > 12 ? `${head}\n…(+${lines.length - 12} more lines)` : head;
+function AuditRowItem({
+  row, onClick,
+}: {
+  row: ActionLogRow;
+  onClick: () => void;
+}) {
+  const isError = row.status === 'failed';
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full items-start gap-3 px-6 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none"
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate font-mono text-xs">{shortCwd(row.target_path)}</span>
+            <Badge variant="outline" className="font-mono text-[10px]">
+              {KIND_LABEL[row.kind]}
+            </Badge>
+            <StatusPill status={row.status} />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
+            <span className="num">{formatRelativeTime(row.created_at)}</span>
+            {row.pattern_id ? (
+              <span className="num font-mono">triggered by detector {row.pattern_id.slice(0, 8)}</span>
+            ) : null}
+            {isError && row.error ? (
+              <span className="num truncate text-destructive">{row.error.slice(0, 80)}</span>
+            ) : null}
+          </div>
+        </div>
+        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground/60" aria-hidden />
+      </button>
+    </li>
+  );
 }
 
 // ────────────────────────────────────────────────────────────────────────────

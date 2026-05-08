@@ -146,9 +146,7 @@ export function SystemPage({ variant }: { variant: Variant }) {
             </CardHeader>
             <CardContent className="space-y-2 num text-xs text-muted-foreground">
               <Row k="Claude Code sessions" v="~/.claude/projects/<hash>/<sid>.jsonl" />
-              <Row k="Codex sessions"       v="~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl" />
               <Row k="SQLite store"         v="~/.mission-control/mission-control.db" />
-              <Row k="OTLP ingest"          v="POST /v1/logs · POST /v1/metrics (loopback only)" />
               <Row k="Bind address"         v="127.0.0.1:8765" />
             </CardContent>
           </Card>
