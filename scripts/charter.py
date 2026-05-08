@@ -72,14 +72,28 @@ def compute_state(conn: sqlite3.Connection) -> dict[str, Any]:
         pain_counts.append(pain)
         enriched.append({**p, "deployed": deployed, "pain": pain})
 
+    total_pain = sum(pain_counts)
     max_pain = max(pain_counts) if pain_counts else 1
     if max_pain == 0:
         max_pain = 1
 
+    # Leverage formula has two regimes:
+    #   * Detector evidence exists (total_pain > 0) — blend observed pain
+    #     with the curator's stated priority_weight, scaled by effort.
+    #     Primitives whose patterns are firing rise above quiet ones.
+    #   * No detector evidence yet (total_pain == 0) — fall back to the
+    #     curator's priority_weight alone. The Investment backlog still
+    #     populates, ranked by the doctrine YAML's stated priorities.
+    #     Once detected_patterns is populated by the intelligence pipeline,
+    #     this branch goes dormant and pain-driven ranking takes over.
+    has_pain_evidence = total_pain > 0
     for e in enriched:
         e["pain_norm"] = e["pain"] / max_pain
         effort_norm = max(e.get("effort_minutes", 30), 10) / 60.0  # hours, min 1/6
-        e["leverage"] = (e["pain_norm"] * e.get("priority_weight", 1.0)) / effort_norm
+        if has_pain_evidence:
+            e["leverage"] = (e["pain_norm"] * e.get("priority_weight", 1.0)) / effort_norm
+        else:
+            e["leverage"] = e.get("priority_weight", 1.0) / effort_norm
 
     # Priority tier — only over GAP primitives (deployed=False)
     gaps = [e for e in enriched if not e["deployed"]]
