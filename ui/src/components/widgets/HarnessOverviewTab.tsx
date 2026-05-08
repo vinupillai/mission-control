@@ -10,7 +10,6 @@ import { VitalsRow } from '@/components/widgets/charter/VitalsRow';
 import { AnomalyBoard } from '@/components/widgets/charter/AnomalyBoard';
 import { ActiveNow } from '@/components/widgets/charter/ActiveNow';
 import { NarrativeTimeline } from '@/components/widgets/charter/NarrativeTimeline';
-import { Engineer360 } from '@/components/widgets/charter/Engineer360';
 import { CostEconomy } from '@/components/widgets/charter/CostEconomy';
 import { ReliabilityScorecard } from '@/components/widgets/charter/ReliabilityScorecard';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
@@ -30,10 +29,9 @@ import type { CharterPrimitive } from '@/lib/api';
  *   2. Anomaly board         ranked list w/ inline Apply CTA
  *   3. Active now            3-card live monitor
  *   4. Harness narrative     area + line + install markers
- *   5. Engineer 360°         4-mini-card personal-arc grid
- *   6. Cost & token economy  number+sparkline / donut / ranked list
- *   7. Reliability           horizontal bars + gauge
- *   8. Investment backlog    hero card grid (top-3 priorities)
+ *   5. Cost & token economy  number+sparkline / donut / ranked list
+ *   6. Reliability           horizontal bars + gauge
+ *   7. Investment backlog    hero card grid (top-3 priorities)
  *
  * `applyTarget` routes one-click installs from AnomalyBoard + Investment
  * backlog through ActionConfirmSheet (same dispatch flow as HeroStrip).
@@ -108,10 +106,7 @@ export function HarnessOverviewTab() {
       {/* 5 · Narrative timeline */}
       <NarrativeTimeline />
 
-      {/* 6 · Engineer 360° */}
-      <Engineer360 />
-
-      {/* 7 · Cost economy */}
+      {/* 6 · Cost economy */}
       <CostEconomy />
 
       {/* 8 · Reliability scorecard */}
