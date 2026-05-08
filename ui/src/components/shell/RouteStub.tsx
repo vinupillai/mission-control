@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { SmartBack } from '@/components/shell/SmartBack';
 import { ArrowRight, ArrowUpRight, TrendingUp, Coins, Zap, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -559,8 +560,17 @@ function TabbedHubShape({
     return allTabs.filter((t) => !t.requires || t.requires.every((c) => caps.has(c)));
   }, [allTabs, metadata]);
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { tab?: string };
+  const search = useSearch({ strict: false }) as { tab?: string; return?: string };
   const active = (search?.tab as string) || tabs[0]?.value || allTabs[0].value;
+  // When the user arrived via `useDrillNav` from another surface, the
+  // URL carries `?return=<key>`. Hub tabs aren't normally drill
+  // destinations (the user reaches them via the sidebar/hub nav), but
+  // some drills target them — e.g. CostEconomy on Harness Overview drills
+  // to /context?tab=cache. Without SmartBack, the destination has no
+  // back affordance even though the return-context is in the URL.
+  // Render it conditionally so the page chrome only changes when there's
+  // genuinely something to return to.
+  const isDrillDestination = !!search?.return;
 
   // Stale-tab redirects — bookmarks for tabs we've removed land on the
   // surviving sibling that covers the same concern. Each entry pairs
@@ -593,6 +603,7 @@ function TabbedHubShape({
     const only = tabs[0] ?? allTabs[0];
     return (
       <div className="space-y-6">
+        {isDrillDestination ? <SmartBack /> : null}
         <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
         {renderTabBody(hubKey, only.value, only.label, only.blurb)}
       </div>
@@ -601,6 +612,7 @@ function TabbedHubShape({
 
   return (
     <div className="space-y-6">
+      {isDrillDestination ? <SmartBack /> : null}
       <SurfaceHeader label={label} blurb={blurb} kicker="Hub" />
 
       <Tabs
