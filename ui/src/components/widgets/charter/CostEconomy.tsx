@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState } from '@/components/widgets/charter/loading-states';
 import { useUsage, useByTool, useCacheInsights } from '@/hooks/useApi';
+import { useDrillNav } from '@/lib/use-drill-nav';
 import { formatCost, formatPercent } from '@/lib/format';
 
 /**
@@ -22,7 +22,7 @@ import { formatCost, formatPercent } from '@/lib/format';
  */
 
 export function CostEconomy() {
-  const navigate = useNavigate();
+  const drillNav = useDrillNav();
   const { data: usage } = useUsage('30d');
   const { data: tools } = useByTool('30d', 8);
   const { data: cache } = useCacheInsights('30d');
@@ -82,22 +82,35 @@ export function CostEconomy() {
             {summaryLine}
           </p>
         )}
+        {/* Drill-out buttons use useDrillNav so SmartBack on the
+            destination page knows to return here (Harness Overview)
+            instead of falling through to its hardcoded fallback. Each
+            button carries data-anchor-id so the back-pulse focuses the
+            link the user clicked from. */}
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-[11px]">
           <DrillLink
             label="$/session breakdown"
             sub="cost detail"
-            onClick={() => navigate({ to: '/cost-detail' as never })}
+            anchorId="cost-economy-drill-cost"
+            onClick={() => drillNav('/cost-detail', 'Harness · Cost economy')}
           />
           <DrillLink
             label="Cache reuse plan"
             sub="context · cache"
-            onClick={() => navigate({ to: '/context', search: { tab: 'cache' } as never })}
+            anchorId="cost-economy-drill-cache"
+            onClick={() => drillNav('/context?tab=cache', 'Harness · Cost economy')}
           />
           {ampLeader ? (
             <DrillLink
               label={`${ampLeader.tool} detail`}
               sub="top amplifier"
-              onClick={() => navigate({ to: '/tool-detail/$tool', params: { tool: ampLeader.tool } as never })}
+              anchorId="cost-economy-drill-amplifier"
+              onClick={() =>
+                drillNav(
+                  `/tool-detail/${encodeURIComponent(ampLeader.tool)}`,
+                  'Harness · Cost economy',
+                )
+              }
             />
           ) : null}
         </div>
@@ -107,15 +120,17 @@ export function CostEconomy() {
 }
 
 function DrillLink({
-  label, sub, onClick,
+  label, sub, anchorId, onClick,
 }: {
   label: string;
   sub: string;
+  anchorId: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      data-anchor-id={anchorId}
       onClick={onClick}
       className="group inline-flex items-baseline gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
     >
