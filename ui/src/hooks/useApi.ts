@@ -474,6 +474,16 @@ export function useHourDetail(hour: number | null, days = 14) {
 
 // ─── Harness hub ────────────────────────────────────────────────────────────
 
+export const useHarnessSkillRecommendations = (range: Range = '30d', enabled = true) => {
+  return useRuntimeQuery({
+    queryKey: ['harness-skill-recommendations', range],
+    queryFn: () => api.harnessSkillRecommendations(range),
+    refetchInterval: 120_000,
+    staleTime: 60_000,
+    enabled,
+  });
+};
+
 export const useHarnessSkills = (range: Range = '30d', enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['harness-skills', range],

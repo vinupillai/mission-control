@@ -1,0 +1,90 @@
+{
+  "_meta": {
+    "version": 1,
+    "updated": "2026-05-09",
+    "doc": "Curated catalogue of recommended skill patterns Mission Control surfaces on the Skills tab. Each entry is a high-leverage tool-cluster sourced from published runtime documentation, established plugins, or community patterns. The Skills tab cross-references this list against the user's `_SKILL_CATALOGUE` and observed tool usage to surface 'consider adding this' recommendations.",
+    "match_logic": "A recommendation surfaces when (a) the user does not already have a skill of the same `id` in their detected catalogue AND (b) the user's tool usage in the active range overlaps the recommendation's `tools` array — overlap_score = (count of recommended tools the user actually uses) / len(tools). Score >= 0.5 → 'high match', 0.25..0.5 → 'medium', else 'low'."
+  },
+  "recommendations": [
+    {
+      "id": "tdd-discipline",
+      "label": "Test-driven development",
+      "description": "Writes a failing test before implementation; runs the test loop on every edit until green. Catches regression intent before code change ships.",
+      "tools": ["Edit", "Bash", "Read", "Grep"],
+      "tier": "supervised",
+      "source": "anthropic-superpowers",
+      "source_url": "https://github.com/anthropic-claude-plugins/superpowers",
+      "rationale": "Test-first discipline keeps the agent honest. Without it, agents tend to write happy-path code and call it done. The TDD loop forces verification before declaration."
+    },
+    {
+      "id": "library-docs-lookup",
+      "label": "Library docs lookup",
+      "description": "Fetches up-to-date documentation for the library / framework / API the user references, instead of relying on training-cutoff knowledge.",
+      "tools": ["WebFetch", "Read"],
+      "tier": "autonomous",
+      "source": "context7-mcp",
+      "source_url": "https://github.com/upstash/context7",
+      "rationale": "Training-cutoff knowledge goes stale. A docs-lookup skill ensures the agent's library guidance reflects the version the user actually uses."
+    },
+    {
+      "id": "code-review",
+      "label": "Code review",
+      "description": "Reviews recently modified code for bugs, security issues, and convention drift. Returns ranked findings with confidence levels.",
+      "tools": ["Read", "Grep", "Glob", "Bash"],
+      "tier": "supervised",
+      "source": "anthropic-superpowers",
+      "source_url": "https://github.com/anthropic-claude-plugins/superpowers",
+      "rationale": "A second pass with structured criteria catches what the original write-pass misses. Confidence-based filtering keeps signal high."
+    },
+    {
+      "id": "plan-then-implement",
+      "label": "Plan, then implement",
+      "description": "Drafts a step-by-step plan, validates with the user, then executes the plan. Prevents the 'I'll just try this' loop that burns context.",
+      "tools": ["Read", "Grep", "TodoWrite"],
+      "tier": "supervised",
+      "source": "anthropic-skills",
+      "source_url": "https://docs.claude.com/en/docs/claude-code/skills",
+      "rationale": "Planning first compresses the loop. Free-form implementation explores; planned implementation executes. Different cost profiles."
+    },
+    {
+      "id": "git-safe-ops",
+      "label": "Git safe operations",
+      "description": "Runs git commands with safety guards — never force-pushes to main, never amends published commits, always confirms destructive operations.",
+      "tools": ["Bash"],
+      "tier": "supervised",
+      "source": "anthropic-claude-code",
+      "source_url": "https://docs.claude.com/en/docs/claude-code/overview",
+      "rationale": "Git destructive operations are irreversible. A skill that wraps git with safety preconditions prevents lost work."
+    },
+    {
+      "id": "structured-debugging",
+      "label": "Structured debugging",
+      "description": "Reproduce → bisect → root-cause → fix. Backs each fix claim with the failing assertion that's now passing, not a hand-wave.",
+      "tools": ["Bash", "Read", "Grep", "Edit"],
+      "tier": "manual",
+      "source": "anthropic-superpowers",
+      "source_url": "https://github.com/anthropic-claude-plugins/superpowers",
+      "rationale": "Debugging without structure produces speculation as commits. The reproduce-bisect-fix loop forces the agent to ground each claim."
+    },
+    {
+      "id": "spec-driven-feature",
+      "label": "Spec-driven feature",
+      "description": "Writes a short spec for new behaviour before code changes — what's in scope, what's out, success criteria. Reads back changes against the spec at the end.",
+      "tools": ["Write", "Read", "TodoWrite"],
+      "tier": "supervised",
+      "source": "anthropic-superpowers",
+      "source_url": "https://github.com/anthropic-claude-plugins/superpowers",
+      "rationale": "Specs prevent scope creep and give the user a hand-off artifact. Reading back at the end catches drift the agent didn't notice."
+    },
+    {
+      "id": "memory-protocol",
+      "label": "Persistent memory protocol",
+      "description": "Discipline for what gets written to long-lived memory (CLAUDE.md, project docs) — durable preferences and protocols, not session-specific state.",
+      "tools": ["Write", "Edit", "Read"],
+      "tier": "manual",
+      "source": "claude-code-docs",
+      "source_url": "https://docs.claude.com/en/docs/claude-code/memory",
+      "rationale": "Memory pollution is silent — every loop pays the token cost. A discipline keeps memory load-bearing instead of nostalgic."
+    }
+  ]
+}

@@ -884,6 +884,33 @@ export type HarnessSkill = {
 
 export type HarnessSkillsResponse = { range: Range; items: HarnessSkill[] };
 
+export type SkillRecommendationMatch = 'high' | 'medium' | 'low';
+
+export type SkillRecommendation = {
+  id: string;
+  label: string;
+  description: string;
+  /** Tools this recommended skill clusters. */
+  tools: string[];
+  /** Subset of `tools` the user has actually invoked in the active range. */
+  overlap_tools: string[];
+  tier: SkillTier;
+  /** Human-readable source label (e.g. 'anthropic-superpowers'). */
+  source: string;
+  /** External URL — opens to the original artifact. */
+  source_url: string;
+  /** Why this recommendation exists — copy shown in the per-row sheet. */
+  rationale: string;
+  /** Fraction of `tools` the user already invokes in range. */
+  overlap_score: number;
+  match: SkillRecommendationMatch;
+};
+
+export type SkillRecommendationsResponse = {
+  range: Range;
+  items: SkillRecommendation[];
+};
+
 export type McpHistogramBin = { lo: number; hi: number; count: number };
 
 export type HarnessMcpServer = {
@@ -1852,6 +1879,8 @@ export const api = {
     get<ProjectDetail>(`/api/projects/${slug}?range=${range}`),
   harnessSkills:    (range: Range = '30d') =>
     get<HarnessSkillsResponse>(`/api/harness/skills?range=${range}`),
+  harnessSkillRecommendations: (range: Range = '30d') =>
+    get<SkillRecommendationsResponse>(`/api/harness/skill-recommendations?range=${range}`),
   harnessMcp:       (range: Range = '30d') =>
     get<HarnessMcpResponse>(`/api/harness/mcp?range=${range}`),
   harnessSubagents: (range: Range = '30d', limit = 40) =>

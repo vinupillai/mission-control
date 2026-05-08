@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Wrench } from 'lucide-react';
+import { Wrench, Eye, Pencil, Hand, ChevronRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
+import { Badge } from '@/components/ui/badge';
 import { StatBox } from '@/components/widgets/StatBox';
-import { Takeaway } from '@/components/widgets/charter/Takeaway';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { PrimitiveRow } from '@/components/widgets/charter/PrimitiveRow';
@@ -20,8 +20,128 @@ import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import type { CharterPrimitive, ToolRow } from '@/lib/api';
 
-type SortKey = 'calls' | 'errors' | 'avg_ms' | 'share';
-type SortDir = 'asc' | 'desc';
+// ─── Risk categorisation ────────────────────────────────────────────────────
+//
+// Tools group by blast-radius the same way Skills group by trust tier.
+// The category is derived from the tool's name: built-ins use a small
+// allowlist; MCP tools (`mcp__server__verb_object`) are classified by the
+// verb segment. Falls back to 'workspace' for tools we don't recognise —
+// safe default since most third-party tools mutate state.
+
+type ToolCategory = 'safe' | 'workspace' | 'broad';
+
+type CategoryMeta = {
+  id: ToolCategory;
+  label: string;
+  headline: string;
+  blurb: string;
+  cardClass: string;
+  icon: React.ReactNode;
+};
+
+const CATEGORIES: CategoryMeta[] = [
+  {
+    id: 'safe',
+    label: 'Read-only',
+    headline: 'Information gathering · no state change',
+    blurb:
+      'Tools that observe but don\'t modify anything — file reads, search, listing, MCP get / list / read. Errors here are usually about missing inputs, not damage done.',
+    cardClass: 'border-chart-2/40 bg-chart-2/[0.04]',
+    icon: <Eye className="h-4 w-4 text-chart-2" />,
+  },
+  {
+    id: 'workspace',
+    label: 'Workspace edits',
+    headline: 'Scoped writes · stays inside your project',
+    blurb:
+      'Tools that change state but stay within your workspace — file edits, notebook cells, todo lists, web fetches, MCP create / update. Each error here is a half-applied change worth investigating.',
+    cardClass: 'border-chart-1/40 bg-chart-1/[0.04]',
+    icon: <Pencil className="h-4 w-4 text-chart-1" />,
+  },
+  {
+    id: 'broad',
+    label: 'Broad effect',
+    headline: 'High blast-radius · system-level',
+    blurb:
+      'Shell commands, sub-agent dispatch, web searches, MCP execute — operations whose outcomes can reach beyond the workspace. Reliability matters most here.',
+    cardClass: 'border-chart-5/40 bg-chart-5/[0.04]',
+    icon: <Hand className="h-4 w-4 text-chart-5" />,
+  },
+];
+
+const SAFE_BUILTINS = new Set(['read', 'grep', 'glob', 'ls', 'bashoutput', 'notebookread']);
+const BROAD_BUILTINS = new Set(['bash', 'task', 'websearch', 'killshell']);
+
+function categorize(toolName: string): ToolCategory {
+  const lc = (toolName || '').toLowerCase();
+  if (lc.startsWith('mcp__')) {
+    if (/\b(get|list|read|search|fetch|find|query|browse|view)\b/i.test(toolName)) return 'safe';
+    if (/\b(execute|exec|run|invoke|destroy|delete|drop|kill)\b/i.test(toolName)) return 'broad';
+    return 'workspace';
+  }
+  if (SAFE_BUILTINS.has(lc)) return 'safe';
+  if (BROAD_BUILTINS.has(lc)) return 'broad';
+  return 'workspace';
+}
+
+// Trust signal — same paradigm as the Skills tab. Tools have slightly
+// different signal kinds because their failure modes differ from skills:
+// 'amplifier' replaces 'promotable' (skills want to lift; tools want
+// you to look at concentration of cost).
+type ToolTrustSignal =
+  | { kind: 'idle';      label: 'Idle';            tone: 'muted';      reason: string }
+  | { kind: 'risky';     label: 'Errors high';     tone: 'destructive'; reason: string }
+  | { kind: 'amplifier'; label: 'Cost amplifier';  tone: 'primary';    reason: string }
+  | { kind: 'healthy';   label: 'Healthy';         tone: 'positive';   reason: string };
+
+function computeToolTrust(t: ToolRow, allTools: ToolRow[]): ToolTrustSignal {
+  if (t.calls === 0) {
+    return {
+      kind: 'idle', label: 'Idle', tone: 'muted',
+      reason: 'Zero calls in this range. The tool\'s schema still ships on every prompt — disable if you don\'t use it.',
+    };
+  }
+  const errorRate = t.calls > 0 ? t.errors / t.calls : 0;
+  if (errorRate > 0.05 && t.errors > 1) {
+    return {
+      kind: 'risky', label: 'Errors high', tone: 'destructive',
+      reason: `${formatPercentRaw(errorRate * 100)} error rate on ${formatCount(t.calls)} calls — ${formatCount(t.errors)} of them failed.`,
+    };
+  }
+  // Cost amplifier — top by call-count × avg-latency, AND > 2× the next.
+  const ranked = [...allTools]
+    .filter((x) => x.calls > 0 && x.avg_ms != null)
+    .map((x) => ({ name: x.tool_name, cost: x.calls * (x.avg_ms ?? 0) }))
+    .sort((a, b) => b.cost - a.cost);
+  const myCost = t.calls * (t.avg_ms ?? 0);
+  const second = ranked[1]?.cost ?? 0;
+  if (ranked.length >= 2 && ranked[0]?.name === t.tool_name && second > 0 && myCost / second > 2) {
+    return {
+      kind: 'amplifier', label: 'Cost amplifier', tone: 'primary',
+      reason: `${(myCost / second).toFixed(1)}× the next tool by call-count × latency. Concentrates loop cost — worth confirming this concentration is desired.`,
+    };
+  }
+  return {
+    kind: 'healthy', label: 'Healthy', tone: 'positive',
+    reason: `${formatCount(t.calls)} calls at ${formatPercentRaw(errorRate * 100)} error rate.`,
+  };
+}
+
+function trustRank(t: ToolTrustSignal): number {
+  switch (t.kind) {
+    case 'risky':     return 0;
+    case 'amplifier': return 1;
+    case 'idle':      return 2;
+    case 'healthy':   return 3;
+  }
+}
+
+const TRUST_TONE: Record<ToolTrustSignal['kind'], string> = {
+  risky:     'border-destructive/40 bg-destructive/[0.08] text-destructive',
+  amplifier: 'border-chart-1/40 bg-chart-1/[0.08] text-chart-1',
+  idle:      'border-border/60 bg-muted/30 text-muted-foreground',
+  healthy:   'border-chart-2/40 bg-chart-2/[0.08] text-chart-2',
+};
 
 export function HarnessToolsTab() {
   const qc = useQueryClient();
@@ -29,8 +149,6 @@ export function HarnessToolsTab() {
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
   const { data: byTool, isLoading: loadingTools } = useByTool('30d', 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>('calls');
-  const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   const primitives = useMemo(
     () => (charter?.primitives ?? []).filter((p) => p.component === 'tools'),
@@ -40,20 +158,17 @@ export function HarnessToolsTab() {
 
   const tools = byTool?.items ?? [];
 
-  // Sorted view for the table. avg_ms can be null — null sorts last regardless
-  // of direction so the user never lands on a column of dashes.
-  const sorted = useMemo(() => {
-    const arr = [...tools];
-    arr.sort((a, b) => compareTool(a, b, sortKey, sortDir));
-    return arr;
-  }, [tools, sortKey, sortDir]);
-
   const totalCalls = tools.reduce((s, t) => s + t.calls, 0);
   const totalErrors = tools.reduce((s, t) => s + t.errors, 0);
   const overallErrorRate = totalCalls > 0 ? totalErrors / totalCalls : 0;
-  const maxCalls = Math.max(1, ...tools.map((t) => t.calls));
 
-  // Used to phrase the takeaway — top tool's call count and ratio over second.
+  // Tools enriched with trust signal — consumed by both the category cards
+  // and the cross-cutting insights.
+  const enriched = useMemo(
+    () => tools.map((t) => ({ tool: t, trust: computeToolTrust(t, tools), category: categorize(t.tool_name) })),
+    [tools],
+  );
+
   const takeawayLine = useMemo(() => {
     if (tools.length === 0) return 'No tool-call data in this range.';
     const ranked = [...tools].sort((a, b) => b.calls - a.calls);
@@ -166,81 +281,41 @@ export function HarnessToolsTab() {
     }
   });
 
-  const onSort = (key: SortKey) => {
-    if (key === sortKey) {
-      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
-    } else {
-      setSortKey(key);
-      setSortDir('desc');
-    }
-  };
-
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Wrench className="h-5 w-5 text-muted-foreground" />
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold">Tools</h2>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            How your tools are performing — call volume, error rate, latency footprint
-          </p>
-        </div>
-        {(loadingTools || loadingCharter) ? (
-          <div className="ml-auto">
-            <LoadingStrip label="Loading tools data…" />
-          </div>
-        ) : null}
-      </div>
+      <Header
+        loading={loadingTools || loadingCharter}
+        toolsTracked={tools.length}
+        totalCalls={totalCalls}
+        totalErrors={totalErrors}
+        overallErrorRate={overallErrorRate}
+        takeawayLine={takeawayLine}
+      />
 
       {/* Insight strip — observations + one-click actions */}
       <InsightStrip insights={toolsInsights} loading={loadingTools || loadingCharter} />
 
-      {/* Primary viz — sortable tools table */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Tool footprint · 30d · sortable</CardTitle>
-          <CardDescription className="text-xs">
-            Real call counts &amp; error rates from <code>/api/tools/by-count</code>. Click a column header to sort.
-            Click a row to drill into the tool's stats and related primitives in place.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingTools ? (
-            <LoadingState label="Loading tool footprint…" height="h-72" />
-          ) : tools.length === 0 ? (
-            <p className="py-8 text-center text-[11px] italic text-muted-foreground">
-              No tool-call data in this range.
-            </p>
-          ) : (
-            <ToolsTable
-              rows={sorted}
-              maxCalls={maxCalls}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              onSort={onSort}
-              onRowClick={(toolName) => drillToToolDetail(toolName, 'Tools')}
+      {/* Risk-category cards — same paradigm as the Skills tab. */}
+      {loadingTools ? (
+        <LoadingState label="Loading tool footprint…" height="h-72" />
+      ) : tools.length === 0 ? (
+        <Card>
+          <CardContent className="py-10 text-center text-xs italic text-muted-foreground">
+            No tool-call data in this range.
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {CATEGORIES.map((cat) => (
+            <CategoryCard
+              key={cat.id}
+              category={cat}
+              entries={enriched.filter((e) => e.category === cat.id)}
+              onToolClick={(name) => drillToToolDetail(name, 'Tools')}
             />
-          )}
-          <Takeaway>{takeawayLine}</Takeaway>
-        </CardContent>
-      </Card>
-
-      {/* Stat strip — three cells, telemetry-grounded only. The fourth
-          slot ("Tools primitives") was a YAML-state count masquerading as
-          a vital — dropped 2026-05-09 per the systemic jargon cleanup. */}
-      <div className="grid gap-3 md:grid-cols-3">
-        <StatBox kicker="Tools tracked" value={formatCount(tools.length)} sub="distinct tools · 30d" />
-        <StatBox kicker="Total calls" value={formatCount(totalCalls)} tone="primary" />
-        <StatBox
-          kicker="Overall error rate"
-          value={formatPercentRaw(overallErrorRate * 100)}
-          tone={overallErrorRate > 0.05 ? 'destructive' : overallErrorRate > 0.01 ? 'warn' : 'positive'}
-          sub="errors / calls · 30d"
-        />
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Recommended primitives — install affordances ranked by leverage. */}
       <Card>
@@ -356,112 +431,164 @@ function DeadToolsDrill({
   );
 }
 
-// ─── Sortable tools table ──────────────────────────────────────────────────
-
-function ToolsTable({
-  rows, maxCalls, sortKey, sortDir, onSort, onRowClick,
-}: {
-  rows: ToolRow[];
-  maxCalls: number;
-  sortKey: SortKey;
-  sortDir: SortDir;
-  onSort: (k: SortKey) => void;
-  onRowClick: (toolName: string) => void;
-}) {
-  return (
-    <div className="overflow-hidden rounded-md border">
-      {/* Header */}
-      <div
-        className="grid items-center gap-3 border-b bg-muted/30 px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground"
-        style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1.5fr' }}
-      >
-        <div>Tool</div>
-        <SortHeader label="Calls"      k="calls"   sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
-        <SortHeader label="Errors"     k="errors"  sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
-        <SortHeader label="Avg ms"     k="avg_ms"  sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
-        <SortHeader label="Share"      k="share"   sortKey={sortKey} sortDir={sortDir} onSort={onSort} align="right" />
-        <div className="text-left">Density</div>
-      </div>
-      {/* Rows */}
-      <ul className="divide-y">
-        {rows.map((t) => {
-          const errorRate = t.calls > 0 ? t.errors / t.calls : 0;
-          const errorTone =
-            errorRate > 0.05 ? 'text-destructive' :
-            errorRate > 0.01 ? 'text-chart-1' :
-            'text-foreground/80';
-          const widthPct = Math.min(100, Math.max(2, (t.calls / maxCalls) * 100));
-          return (
-            <li key={t.tool_name}>
-              <button
-                type="button"
-                onClick={() => onRowClick(t.tool_name)}
-                className="grid w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/30"
-                style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1.5fr' }}
-              >
-                <div className="truncate text-xs font-medium">{t.tool_name}</div>
-                <div className="num text-right text-xs">{formatCount(t.calls)}</div>
-                <div className={cn('num text-right text-xs', errorTone)}>{formatCount(t.errors)}</div>
-                <div className="num text-right text-xs text-muted-foreground">{formatDuration(t.avg_ms)}</div>
-                <div className="num text-right text-xs text-muted-foreground">{formatPercentRaw(t.share * 100)}</div>
-                <div className="flex items-center">
-                  <div className="h-2 w-full rounded bg-chart-1/15">
-                    <div
-                      className="h-2 rounded bg-chart-1/60"
-                      style={{ width: `${widthPct}%` }}
-                      aria-label={`${t.tool_name} density ${formatPercentRaw(widthPct)}`}
-                    />
-                  </div>
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-function SortHeader({
-  label, k, sortKey, sortDir, onSort, align,
-}: {
-  label: string;
-  k: SortKey;
-  sortKey: SortKey;
-  sortDir: SortDir;
-  onSort: (k: SortKey) => void;
-  align: 'left' | 'right';
-}) {
-  const active = sortKey === k;
-  const Icon = sortDir === 'asc' ? ArrowUp : ArrowDown;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(k)}
-      className={cn(
-        'flex items-center gap-1 text-[10px] uppercase tracking-wider transition-colors hover:text-foreground',
-        align === 'right' ? 'justify-end' : 'justify-start',
-        active ? 'text-foreground' : 'text-muted-foreground',
-      )}
-    >
-      <span>{label}</span>
-      {active ? <Icon className="h-3 w-3" aria-hidden /> : null}
-    </button>
-  );
-}
-
 function truncateLabel(label: string, max = 28): string {
   return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
-function compareTool(a: ToolRow, b: ToolRow, key: SortKey, dir: SortDir): number {
-  const sign = dir === 'desc' ? -1 : 1;
-  if (key === 'avg_ms') {
-    // Nulls sort to the bottom regardless of direction.
-    if (a.avg_ms == null && b.avg_ms == null) return 0;
-    if (a.avg_ms == null) return 1;
-    if (b.avg_ms == null) return -1;
-    return sign * (a.avg_ms - b.avg_ms);
-  }
-  return sign * (a[key] - b[key]);
+// ─── Header — title + integrated stat strip ───────────────────────────────
+
+function Header({
+  loading, toolsTracked, totalCalls, totalErrors, overallErrorRate, takeawayLine,
+}: {
+  loading: boolean;
+  toolsTracked: number;
+  totalCalls: number;
+  totalErrors: number;
+  overallErrorRate: number;
+  takeawayLine: string;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Wrench className="h-5 w-5 text-muted-foreground" />
+          <div>
+            <h2 className="text-base font-semibold">Tools</h2>
+            <p className="text-xs text-muted-foreground">{takeawayLine}</p>
+          </div>
+        </div>
+        {loading ? (
+          <div className="ml-auto"><LoadingStrip label="Loading tools data…" /></div>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <StatBox kicker="Tools tracked" value={formatCount(toolsTracked)} sub="distinct tools · 30d" />
+        <StatBox kicker="Total calls"   value={formatCount(totalCalls)}   tone="primary" />
+        <StatBox
+          kicker="Overall error rate"
+          value={formatPercentRaw(overallErrorRate * 100)}
+          tone={overallErrorRate > 0.05 ? 'destructive' : overallErrorRate > 0.01 ? 'warn' : 'positive'}
+          sub={`${formatCount(totalErrors)} of ${formatCount(totalCalls)}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── CategoryCard — risk-tier card holding tool rows ──────────────────────
+//
+// Mirrors the Skills tab's TierCard. Each card carries the category
+// headline + risk-frame blurb, then a list of tool rows sorted by trust
+// signal severity (risky → amplifier → idle → healthy). Each row clicks
+// through to the tool's detail page.
+
+type EnrichedTool = { tool: ToolRow; trust: ToolTrustSignal; category: ToolCategory };
+
+function CategoryCard({
+  category, entries, onToolClick,
+}: {
+  category: CategoryMeta;
+  entries: EnrichedTool[];
+  onToolClick: (toolName: string) => void;
+}) {
+  const totalCalls = entries.reduce((s, e) => s + e.tool.calls, 0);
+  const totalErrors = entries.reduce((s, e) => s + e.tool.errors, 0);
+  const errRate = totalCalls > 0 ? totalErrors / totalCalls : 0;
+
+  return (
+    <Card className={cn('border', category.cardClass)}>
+      <CardHeader className="pb-3">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5">{category.icon}</span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-sm">{category.label}</CardTitle>
+              <Badge variant="outline" className="text-[10px]">{category.headline}</Badge>
+              <Badge variant="outline" className="text-[10px]">
+                {formatCount(entries.length)} {entries.length === 1 ? 'tool' : 'tools'}
+              </Badge>
+            </div>
+            <CardDescription className="mt-1 text-xs">{category.blurb}</CardDescription>
+          </div>
+          <div className="flex shrink-0 items-baseline gap-3 text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span><span className="num text-foreground">{formatCount(totalCalls)}</span> calls</span>
+            <span><span className={cn('num', errRate > 0.05 ? 'text-destructive' : 'text-foreground')}>{formatPercentRaw(errRate * 100)}</span> err</span>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {entries.length === 0 ? (
+          <p className="py-3 text-xs italic text-muted-foreground">
+            No tools detected at this risk level in the active window.
+          </p>
+        ) : (
+          <ul className="divide-y rounded-md border">
+            {entries
+              .slice()
+              .sort((a, b) => trustRank(a.trust) - trustRank(b.trust) || b.tool.calls - a.tool.calls)
+              .map(({ tool, trust }) => (
+                <ToolRowItem
+                  key={tool.tool_name}
+                  tool={tool}
+                  trust={trust}
+                  onClick={() => onToolClick(tool.tool_name)}
+                />
+              ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ToolRowItem({
+  tool, trust, onClick,
+}: {
+  tool: ToolRow;
+  trust: ToolTrustSignal;
+  onClick: () => void;
+}) {
+  const errorRate = tool.calls > 0 ? tool.errors / tool.calls : 0;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-mono text-xs font-medium">{tool.tool_name}</span>
+            <span
+              className={cn(
+                'rounded-md border px-1.5 py-0.5 text-[9px] uppercase tracking-wider',
+                TRUST_TONE[trust.kind],
+              )}
+            >
+              {trust.label}
+            </span>
+          </div>
+          <p className="mt-1 line-clamp-1 text-[10.5px] leading-snug text-muted-foreground">
+            {trust.reason}
+          </p>
+        </div>
+        <div className="hidden shrink-0 items-baseline gap-4 text-right text-[10px] text-muted-foreground sm:flex">
+          <span className="num"><span className="text-foreground">{formatCount(tool.calls)}</span> calls</span>
+          <span
+            className={cn(
+              'num',
+              errorRate > 0.05 ? 'text-destructive'
+                : errorRate > 0.01 ? 'text-chart-1'
+                : 'text-foreground',
+            )}
+          >
+            {formatPercentRaw(errorRate * 100)} err
+          </span>
+          <span className="num">{formatDuration(tool.avg_ms)} avg</span>
+          <span className="num hidden md:inline-block">{formatPercentRaw(tool.share * 100)} share</span>
+        </div>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" aria-hidden />
+      </button>
+    </li>
+  );
 }

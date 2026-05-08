@@ -3875,6 +3875,101 @@ def harness_skills(
     return {"range": range, "items": items}
 
 
+# Curated skill recommendations sourced from published runtime docs,
+# established plugins (superpowers), and community patterns. Loaded from
+# config/skills/recommendations.json; matched against the user's observed
+# tool usage to surface "consider adding this" suggestions.
+SKILLS_RECOMMENDATIONS_JSON = (
+    Path(__file__).resolve().parent.parent / "config" / "skills" / "recommendations.json"
+)
+
+
+def _load_skill_recommendations() -> list[dict[str, Any]]:
+    """Read curated recommendation catalog. Returns [] if file missing."""
+    if not SKILLS_RECOMMENDATIONS_JSON.exists():
+        return []
+    try:
+        data = json.loads(SKILLS_RECOMMENDATIONS_JSON.read_text())
+        recs = data.get("recommendations") or []
+        return [r for r in recs if isinstance(r, dict) and r.get("id")]
+    except Exception:
+        return []
+
+
+@app.get("/api/harness/skill-recommendations")
+def harness_skill_recommendations(
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Curated external skill recommendations matched against the user's
+    observed tool usage. For each candidate in the catalogue:
+
+    - Skip when the user already has a skill with the same `id` in the
+      detected catalogue (`_SKILL_CATALOGUE`).
+    - Score = (count of candidate's tools the user has actually called in
+      range) / len(candidate.tools). 0.5+ = high match, 0.25+ = medium,
+      else low.
+
+    The intent is to surface practices the user's workflow shape suggests
+    they'd benefit from — not push every recommendation regardless of fit.
+    Source URLs let the user inspect the original artifact before
+    installing."""
+    catalog = _load_skill_recommendations()
+    if not catalog:
+        return {"range": range, "items": []}
+
+    # Filter out recommendations the user already has installed (same id).
+    have_ids = {s["id"] for s in _SKILL_CATALOGUE}
+    candidates = [r for r in catalog if r.get("id") not in have_ids]
+
+    # User's tool usage in range — drives the match score.
+    start, end = _date_range(range)
+    conn = connect()
+    init_schema(conn)
+    rows = conn.execute(
+        f"""SELECT t.tool_name, COUNT(*) AS calls
+           FROM tool_calls t JOIN sessions s ON s.session_id = t.session_id
+           WHERE DATE(t.ts,'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
+           GROUP BY t.tool_name""",
+        (start, end, runtime),
+    ).fetchall()
+    conn.close()
+    user_tools = {r["tool_name"]: int(r["calls"] or 0) for r in rows}
+    used_set = {k for k, v in user_tools.items() if v > 0}
+
+    items: list[dict[str, Any]] = []
+    for r in candidates:
+        tools = list(r.get("tools") or [])
+        if not tools:
+            continue
+        overlap_tools = [t for t in tools if t in used_set]
+        overlap = len(overlap_tools) / len(tools)
+        if overlap >= 0.5:
+            match = "high"
+        elif overlap >= 0.25:
+            match = "medium"
+        else:
+            match = "low"
+        items.append({
+            "id": r["id"],
+            "label": r["label"],
+            "description": r.get("description") or "",
+            "tools": tools,
+            "overlap_tools": overlap_tools,
+            "tier": r.get("tier") or "supervised",
+            "source": r.get("source") or "unknown",
+            "source_url": r.get("source_url") or "",
+            "rationale": r.get("rationale") or "",
+            "overlap_score": round(overlap, 3),
+            "match": match,
+        })
+
+    # Highest-match first; within match level, more-overlap-tools first.
+    match_rank = {"high": 0, "medium": 1, "low": 2}
+    items.sort(key=lambda x: (match_rank[x["match"]], -x["overlap_score"], x["label"]))
+    return {"range": range, "items": items}
+
+
 @app.get("/api/harness/mcp")
 def harness_mcp(range: Range = Query("30d"), runtime: str = Query(...)) -> dict[str, Any]:
     """Per-MCP-server stats: tool count, calls, errors, p50/p95/p99 latencies.
