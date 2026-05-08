@@ -10,7 +10,6 @@ import { VitalsRow } from '@/components/widgets/charter/VitalsRow';
 import { AnomalyBoard } from '@/components/widgets/charter/AnomalyBoard';
 import { NarrativeTimeline } from '@/components/widgets/charter/NarrativeTimeline';
 import { CostEconomy } from '@/components/widgets/charter/CostEconomy';
-import { ReliabilityScorecard } from '@/components/widgets/charter/ReliabilityScorecard';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -28,8 +27,7 @@ import type { CharterPrimitive } from '@/lib/api';
  *   2. Anomaly board         ranked list w/ inline Apply CTA
  *   3. Harness narrative     area + line + install markers
  *   4. Cost & token economy  number+sparkline / donut / ranked list
- *   5. Reliability           horizontal bars + gauge
- *   6. Investment backlog    hero card grid (top-3 priorities)
+ *   5. Investment backlog    hero card grid (top-3 priorities)
  *
  * `applyTarget` routes one-click installs from AnomalyBoard + Investment
  * backlog through ActionConfirmSheet (same dispatch flow as HeroStrip).
@@ -98,16 +96,13 @@ export function HarnessOverviewTab() {
         initialSelectedId={restoreAnomalyId}
       />
 
-      {/* 5 · Narrative timeline */}
+      {/* 3 · Narrative timeline */}
       <NarrativeTimeline />
 
-      {/* 6 · Cost economy */}
+      {/* 4 · Cost economy */}
       <CostEconomy />
 
-      {/* 8 · Reliability scorecard */}
-      <ReliabilityScorecard />
-
-      {/* 9 · Investment backlog */}
+      {/* 5 · Investment backlog */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Investment backlog</CardTitle>
