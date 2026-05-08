@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { VitalsRow } from '@/components/widgets/charter/VitalsRow';
 import { AnomalyBoard } from '@/components/widgets/charter/AnomalyBoard';
-import { ActiveNow } from '@/components/widgets/charter/ActiveNow';
 import { NarrativeTimeline } from '@/components/widgets/charter/NarrativeTimeline';
 import { CostEconomy } from '@/components/widgets/charter/CostEconomy';
 import { ReliabilityScorecard } from '@/components/widgets/charter/ReliabilityScorecard';
@@ -27,11 +26,10 @@ import type { CharterPrimitive } from '@/lib/api';
  * Order of sections (visually distinct paradigms — DNA 20d):
  *   1. Vitals row            5-cell traffic-light strip (telemetry-driven)
  *   2. Anomaly board         ranked list w/ inline Apply CTA
- *   3. Active now            3-card live monitor
- *   4. Harness narrative     area + line + install markers
- *   5. Cost & token economy  number+sparkline / donut / ranked list
- *   6. Reliability           horizontal bars + gauge
- *   7. Investment backlog    hero card grid (top-3 priorities)
+ *   3. Harness narrative     area + line + install markers
+ *   4. Cost & token economy  number+sparkline / donut / ranked list
+ *   5. Reliability           horizontal bars + gauge
+ *   6. Investment backlog    hero card grid (top-3 priorities)
  *
  * `applyTarget` routes one-click installs from AnomalyBoard + Investment
  * backlog through ActionConfirmSheet (same dispatch flow as HeroStrip).
@@ -89,19 +87,16 @@ export function HarnessOverviewTab() {
             of its columns measured Mission Control's own catalog/action
             state instead of user engineering activity, and what little
             value it tried to add duplicated useBaseline (Today hub) plus
-            the ActiveNow / CostEconomy / AnomalyBoard cards below. The
-            page reads cleaner without it — no zero-state credibility
-            crater, every above-fold stat is now telemetry-grounded. */}
+            the CostEconomy / AnomalyBoard cards below. The page reads
+            cleaner without it — no zero-state credibility crater, every
+            above-fold stat is now telemetry-grounded. */}
       <VitalsRow />
 
-      {/* 3 · Anomaly board (one-click) */}
+      {/* 2 · Anomaly board (one-click) */}
       <AnomalyBoard
         onApply={(p) => setApplyTarget(p)}
         initialSelectedId={restoreAnomalyId}
       />
-
-      {/* 4 · Active now */}
-      <ActiveNow />
 
       {/* 5 · Narrative timeline */}
       <NarrativeTimeline />
