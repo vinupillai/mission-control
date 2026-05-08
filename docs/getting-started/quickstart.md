@@ -55,16 +55,6 @@ After at least one runtime is active, navigate to `/today`. The KPI strip popula
 
 Full lifecycle semantics + every UX flow: [`13-runtime-lifecycle.md`](13-runtime-lifecycle.md).
 
-## OTLP (optional but recommended for Claude Code)
-
-```bash
-python3 scripts/setup_otel.py
-```
-
-Backs up `~/.claude/settings.json` to `.bak.<ts>` first; merges the OTLP exporter config — never overwrites your existing values. After this, Claude Code emits live tool events to `/v1/logs` and `/v1/metrics` and the Live hub's Now Pulse becomes truly live (no need to wait for session end).
-
-Codex doesn't emit OTLP today; its data flows in via the 120-s ingest pass on rollout JSONL.
-
 ## Verify
 
 ```bash

@@ -1,383 +1,314 @@
-import { useMemo, useState } from 'react';
-import { ArrowUpRight, ShieldCheck, Lock, Compass, Search } from 'lucide-react';
-import { useDrillNav } from '@/lib/use-drill-nav';
-import { Card, CardContent } from '@/components/ui/card';
+import { useMemo } from 'react';
+import { Receipt, ChevronRight, ExternalLink } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Input } from '@/components/ui/input';
-import {
-  formatRelativeTime, formatCount, formatCountUnit, formatPercent,
-} from '@/lib/format';
+import { StatBox } from '@/components/widgets/StatBox';
+import { useLibraryOutcomes } from '@/hooks/useApi';
+import { useDrillNav } from '@/lib/use-drill-nav';
+import { usePreference } from '@/lib/preferences';
+import { formatCount, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useLibraryCatalogue } from '@/hooks/useApi';
-import type { CatalogueGate, CatalogueItem } from '@/lib/api';
-import { StatBox } from './StatBox';
-import { ChartLegend, type LegendItem } from '@/components/charts/ChartLegend';
-import { Takeaway } from '@/components/widgets/charter/Takeaway';
-import { LoadingStatBox } from '@/components/widgets/charter/loading-states';
+import type { OutcomeRow, OutcomeVerdict, Range } from '@/lib/api';
 
-const GATE_LEGEND: LegendItem[] = [
-  { kind: 'gate-sealed',   label: 'Sealed (≥85%)' },
-  { kind: 'gate-flight',   label: 'In flight (≥65%)' },
-  { kind: 'gate-dev',      label: 'In dev (≥45%)' },
-  { kind: 'gate-proposed', label: 'Proposed' },
+const RANGES: { value: Range; label: string }[] = [
+  { value: '7d',  label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: 'all', label: 'All' },
 ];
 
-const GATE_FILTERS: { value: 'all' | CatalogueGate; label: string }[] = [
-  { value: 'all',            label: 'All' },
-  { value: 'sealed',         label: 'Sealed' },
-  { value: 'in-flight',      label: 'In flight' },
-  { value: 'in-development', label: 'In dev' },
-  { value: 'proposed',       label: 'Proposed' },
-];
+// ─── Plain-English mapping for action verbs + verdicts ────────────────────
+
+const ACTION_KIND_LABEL: Record<string, string> = {
+  skill:     'Skill',
+  hook:      'Hook',
+  agent:     'Sub-agent',
+  memory:    'Memory note',
+  claude_md: 'Project memory',
+  command:   'Slash command',
+};
+
+type VerdictMeta = {
+  label: string;
+  tone: 'positive' | 'destructive' | 'muted' | 'primary';
+  badgeClass: string;
+  rowClass: string;
+  describe: (row: OutcomeRow) => string;
+};
+
+const VERDICT_META: Record<OutcomeVerdict, VerdictMeta> = {
+  working: {
+    label: 'Working',
+    tone: 'positive',
+    badgeClass: 'border-chart-2/40 bg-chart-2/[0.08] text-chart-2',
+    rowClass: 'border-chart-2/30',
+    describe: (r) =>
+      `Detector signal dropped from ${formatCount(r.signal_pre_14d)} to ${formatCount(r.signal_post_14d)} over the 14 days after install — ${formatCount(Math.abs(r.delta))} fewer fires.`,
+  },
+  regression: {
+    label: 'Regression',
+    tone: 'destructive',
+    badgeClass: 'border-destructive/40 bg-destructive/[0.08] text-destructive',
+    rowClass: 'border-destructive/30',
+    describe: (r) =>
+      `Detector signal climbed from ${formatCount(r.signal_pre_14d)} to ${formatCount(r.signal_post_14d)} over the 14 days after install — ${formatCount(r.delta)} more fires. Worth investigating.`,
+  },
+  steady: {
+    label: 'Steady',
+    tone: 'muted',
+    badgeClass: 'border-border bg-muted/30 text-muted-foreground',
+    rowClass: 'border-border',
+    describe: (r) =>
+      `Held flat — ${formatCount(r.signal_pre_14d)} fires before, ${formatCount(r.signal_post_14d)} after. Install didn't move the needle either way.`,
+  },
+  not_yet_measurable: {
+    label: 'Not yet measurable',
+    tone: 'muted',
+    badgeClass: 'border-chart-1/40 bg-chart-1/[0.06] text-chart-1',
+    rowClass: 'border-chart-1/20',
+    describe: () =>
+      'No detector fires in the 14 days before or after — the signal hasn\'t had a chance to prove or disprove itself yet. Check back when activity picks up.',
+  },
+  orphaned: {
+    label: 'No detector link',
+    tone: 'muted',
+    badgeClass: 'border-border bg-muted/20 text-muted-foreground',
+    rowClass: 'border-border/60',
+    describe: () =>
+      'No detector pattern was linked at install time, so there\'s no signal to compare against. Common for charter primitives installed manually rather than from a pattern card.',
+  },
+};
+
+function plural(noun: string, n: number): string {
+  if (n === 1) return noun;
+  if (noun.endsWith('y')) return noun.slice(0, -1) + 'ies';
+  return noun + 's';
+}
+
+// ─── Tab body ──────────────────────────────────────────────────────────────
 
 export function LibraryCatalogueTab() {
-  const { data, isLoading } = useLibraryCatalogue();
-  const [gate, setGate] = useState<'all' | CatalogueGate>('all');
-  const [q, setQ] = useState('');
+  const [{ value: range }, setRange] = usePreference('range.library');
+  const { data, isLoading } = useLibraryOutcomes(range);
 
   const items = data?.items ?? [];
   const counts = data?.counts;
 
-  const filtered = useMemo(() => {
-    const base = gate === 'all' ? items : items.filter((it) => it.gate === gate);
-    const needle = q.trim().toLowerCase();
-    if (!needle) return base;
-    return base.filter((it) =>
-      it.name.toLowerCase().includes(needle)
-      || it.kind.toLowerCase().includes(needle)
-      || it.anchor_tool.toLowerCase().includes(needle),
-    );
-  }, [items, gate, q]);
-
-  // Pick the dominant + most-recent named technique so the Takeaway names a
-  // real card the user can click into rather than rolling up to "N sealed".
-  const dominant = useMemo(
-    () => [...items].sort((a, b) => b.evidence_sessions - a.evidence_sessions)[0],
+  // Pick a "winner" + "loser" to name in the takeaway — the user wants
+  // a concrete read, not just aggregate counts.
+  const winner = useMemo(
+    () => items.find((it) => it.verdict === 'working') ?? null,
     [items],
   );
-  const newestSeal = useMemo(
-    () => items.filter((i) => i.gate === 'sealed' && i.sealed_at)
-      .sort((a, b) => (b.sealed_at ?? '').localeCompare(a.sealed_at ?? ''))[0],
+  const loser = useMemo(
+    () => items.find((it) => it.verdict === 'regression') ?? null,
     [items],
   );
 
   return (
     <div className="space-y-6">
-      <SummaryStrip counts={counts} loading={isLoading} totalEvidence={items.reduce((s, it) => s + it.evidence_sessions, 0)} />
-
-      <Card>
-        <CardContent className="flex flex-wrap items-center gap-3 p-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {GATE_FILTERS.map((f) => {
-              const n = !counts ? 0
-                : f.value === 'all'            ? counts.all
-                : f.value === 'sealed'         ? counts.sealed
-                : f.value === 'in-flight'      ? counts.in_flight
-                : f.value === 'in-development' ? counts.in_development
-                : counts.proposed;
-              const isActive = gate === f.value;
-              return (
-                <button
-                  key={f.value}
-                  type="button"
-                  onClick={() => setGate(f.value)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
-                    isActive
-                      ? 'border-chart-1/40 bg-chart-1/10 text-foreground'
-                      : 'border-transparent text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                  )}
-                >
-                  {f.label}
-                  <span className="num text-[10px] text-muted-foreground">{n}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="relative ml-auto min-w-[200px] flex-1">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search by name, kind, or anchor tool…"
-              className="pl-8"
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      <ChartLegend items={GATE_LEGEND} className="px-1" />
-
+      <Header
+        loading={isLoading}
+        counts={counts}
+        range={range}
+        onRange={(v) => setRange({ value: v })}
+        winner={winner}
+        loser={loser}
+      />
 
       {isLoading ? (
-        <Grid>
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i}><CardContent className="space-y-3 p-4">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-3 w-24" />
-            </CardContent></Card>
-          ))}
-        </Grid>
-      ) : filtered.length === 0 ? (
-        <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">
-          No techniques match.
-        </CardContent></Card>
+        <LoadingState label="Loading outcome ledger…" height="h-72" />
+      ) : items.length === 0 ? (
+        <EmptyState range={range} />
       ) : (
-        <Grid>
-          {filtered.map((it) => <TechniqueCard key={it.slug} it={it} />)}
-        </Grid>
-      )}
-
-      {!isLoading && dominant && (
-        <Takeaway>
-          Most-evidenced technique:{' '}
-          <span className="font-semibold not-italic text-foreground">{dominant.name}</span>{' '}
-          ({formatCountUnit(dominant.evidence_sessions, 'session')}).
-          {newestSeal && newestSeal.slug !== dominant.slug && (
-            <> Newest seal:{' '}
-              <span className="font-semibold not-italic text-foreground">{newestSeal.name}</span>
-              {' '}· {formatRelativeTime(newestSeal.sealed_at)}.
-            </>
-          )}
-          {' '}Click any card to drill into evidence.
-        </Takeaway>
+        <OutcomeList items={items} />
       )}
     </div>
   );
 }
 
-function Grid({ children }: { children: React.ReactNode }) {
-  return <div className="grid auto-rows-fr gap-6 md:grid-cols-2 xl:grid-cols-3 [&>*]:h-full">{children}</div>;
-}
+// ─── Header — title, blurb, integrated stats, range tabs ──────────────────
 
-// ────────────────────────────────────────────────────────────────────────────
-
-function SummaryStrip({
-  counts, loading, totalEvidence,
-}: { counts: { all: number; sealed: number; in_flight: number; in_development: number; proposed: number } | undefined; loading: boolean; totalEvidence: number }) {
-  if (loading || !counts) {
-    return (
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr] items-stretch">
-        <LoadingStatBox kicker="Total" />
-        <LoadingStatBox kicker="Evidence sessions" />
-        <LoadingStatBox kicker="Gate distribution" />
-      </div>
-    );
-  }
-  // Per-gate counts collapse into a single inline progress bar so they don't
-  // duplicate the filter pill row above. The two StatBoxes carry the totals
-  // that aren't already on the pills.
-  const total = Math.max(counts.all, 1);
-  const segments: { gate: CatalogueGate; n: number; cls: string; label: string }[] = [
-    { gate: 'sealed',         n: counts.sealed,         cls: 'bg-chart-2',                label: 'Sealed' },
-    { gate: 'in-flight',      n: counts.in_flight,      cls: 'bg-chart-1',                label: 'In flight' },
-    { gate: 'in-development', n: counts.in_development, cls: 'bg-chart-5',                label: 'In dev' },
-    { gate: 'proposed',       n: counts.proposed,       cls: 'bg-muted-foreground/40',    label: 'Proposed' },
-  ];
-  return (
-    <div className="grid gap-3 items-stretch sm:grid-cols-[1fr_1fr_2fr]">
-      <StatBox kicker="Total"             value={formatCountUnit(counts.all, 'technique')} />
-      <StatBox kicker="Evidence sessions" value={formatCount(totalEvidence)}  sub="across anchor tools" />
-      <div className="flex flex-col gap-1.5 rounded-md border bg-muted/20 px-3 py-2">
-        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Gate distribution</span>
-        <div className="flex h-3 w-full overflow-hidden rounded-sm ring-1 ring-border">
-          {segments.map((s) => s.n > 0 && (
-            <Tooltip key={s.gate}>
-              <TooltipTrigger asChild>
-                <div
-                  className={cn('h-full transition-opacity hover:opacity-80', s.cls)}
-                  style={{ width: `${(s.n / total) * 100}%` }}
-                  aria-label={`${s.label} ${s.n}`}
-                />
-              </TooltipTrigger>
-              <TooltipContent className="text-[11px]">
-                {s.label} · {formatCount(s.n)} · {formatPercent(s.n / total)}
-              </TooltipContent>
-            </Tooltip>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
-          {segments.map((s) => (
-            <span key={s.gate} className="num">
-              <span className={cn('mr-1 inline-block h-1.5 w-1.5 rounded-sm align-middle', s.cls)} />
-              {s.label} {formatCount(s.n)}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TechniqueCard({ it }: { it: CatalogueItem }) {
-  const drillNav = useDrillNav();
-  const open = () => drillNav(`/detail/${it.slug}`, `Technique · ${it.name}`);
-  const meta = GATE_META[it.gate];
-  const Icon = meta.icon;
+function Header({
+  loading, counts, range, onRange, winner, loser,
+}: {
+  loading: boolean;
+  counts?: { all: number; working: number; regression: number; steady: number; not_yet_measurable: number; orphaned: number };
+  range: Range;
+  onRange: (r: Range) => void;
+  winner: OutcomeRow | null;
+  loser: OutcomeRow | null;
+}) {
+  // Takeaway names a concrete winner / loser when present so the strip
+  // doesn't read as "0 of 12 working" — it points the user at a row.
+  const takeaway = (() => {
+    if (loading || !counts) return 'Loading the install history…';
+    if (counts.all === 0) {
+      return 'Nothing installed yet in this range. Install actions surface here once Mission Control writes them to your harness.';
+    }
+    const bits: string[] = [];
+    if (winner) bits.push(`${winner.display_name} is suppressing the signal it was installed to fix`);
+    if (loser)  bits.push(`${loser.display_name} got noisier after install — worth checking`);
+    if (bits.length === 0) {
+      return `${formatCount(counts.all)} ${plural('install', counts.all)} in range — none have measurable outcome yet. Check back as detector signal accumulates.`;
+    }
+    return bits.join(' · ') + '.';
+  })();
 
   return (
-    <Card
-      role="link"
-      tabIndex={0}
-      data-anchor-id={`technique-${it.slug}`}
-      onClick={open}
-      onKeyDown={(e) => { if (e.key === 'Enter') open(); }}
-      className="group cursor-pointer transition-colors hover:border-chart-1/40 focus-visible:border-chart-1/40 focus-visible:outline-none"
-    >
-      <CardContent className="flex h-full flex-col gap-3 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h3 className="truncate text-sm font-semibold tracking-tight">{it.name}</h3>
-              <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </div>
-            <p className="font-mono text-[10px] text-muted-foreground">{it.version}</p>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Receipt className="h-5 w-5 text-muted-foreground" />
+          <div>
+            <h2 className="text-base font-semibold">Outcomes</h2>
+            <p className="text-xs text-muted-foreground">{takeaway}</p>
           </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider',
-                meta.borderClass, meta.bgClass, meta.textClass,
-              )}>
-                <Icon className="h-3 w-3" />
-                {meta.label}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>POP {formatPercent(it.pop)} · {meta.gateLabel}</TooltipContent>
-          </Tooltip>
         </div>
-
-        <p className="line-clamp-2 text-xs text-muted-foreground">{it.description}</p>
-
-        <PopGate it={it} />
-
-        <div className="mt-auto grid grid-cols-3 gap-2 border-t pt-3">
-          <StatBox kicker="Sessions"  value={formatCount(it.evidence_sessions)} tone="muted" className="px-2 py-1.5" />
-          <StatBox kicker="Calls"     value={formatCount(it.evidence_calls)}    tone="muted" className="px-2 py-1.5" />
-          <StatBox kicker="Last used" value={formatRelativeTime(it.last_used)}  tone="muted" className="px-2 py-1.5" />
+        <div className="ml-auto flex items-center gap-3">
+          {loading ? <LoadingStrip label="Loading outcomes…" /> : null}
+          <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
+            <TabsList className="h-8">
+              {RANGES.map((r) => (
+                <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">{r.label}</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
+      </div>
 
-        <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-          <Badge variant="outline" className="font-mono text-[9px]">{it.kind}</Badge>
-          <span className="num">anchor: {it.anchor_tool}</span>
+      {counts ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatBox
+            kicker="Installs in range"
+            value={formatCount(counts.all)}
+            tone="primary"
+            sub="closing-loop receipts"
+          />
+          <StatBox
+            kicker="Working"
+            value={formatCount(counts.working)}
+            tone={counts.working > 0 ? 'positive' : 'muted'}
+            sub="detector signal dropped"
+          />
+          <StatBox
+            kicker="Need attention"
+            value={formatCount(counts.regression)}
+            tone={counts.regression > 0 ? 'destructive' : 'muted'}
+            sub="signal climbed after install"
+          />
+          <StatBox
+            kicker="Awaiting signal"
+            value={formatCount(counts.not_yet_measurable + counts.steady + counts.orphaned)}
+            tone="muted"
+            sub="held flat or no detector link"
+          />
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ─── List of outcome rows ──────────────────────────────────────────────────
+
+function OutcomeList({ items }: { items: OutcomeRow[] }) {
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm">Closing-loop receipts</CardTitle>
+        <CardDescription className="text-xs">
+          One row per install — what was added, when, and how the detector signal behaved in the 14 days after.
+          Working installs lead, then regressions (need attention), then everything else.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <ul className="divide-y rounded-md border">
+          {items.map((row) => <OutcomeRowItem key={row.action_id} row={row} />)}
+        </ul>
       </CardContent>
     </Card>
   );
 }
 
-// ─── POP-gate trajectory mini-chart ─────────────────────────────────────────
+// ─── One row ──────────────────────────────────────────────────────────────
 
-const GATE_THRESHOLDS = { sealed: 0.85, flight: 0.65, dev: 0.45 } as const;
+function OutcomeRowItem({ row }: { row: OutcomeRow }) {
+  const drillNav = useDrillNav();
+  const meta = VERDICT_META[row.verdict];
+  const kindLabel = ACTION_KIND_LABEL[row.kind] ?? row.kind;
+  const isUninstalled = row.uninstalled_at != null;
 
-/** SVG mini-chart: trajectory line + 3 horizontal gate thresholds. The endpoint
- *  dot tone tells you which gate the technique currently sits in. */
-function PopGate({ it }: { it: CatalogueItem }) {
-  const W = 220;
-  const H = 56;
-  const PAD_X = 6;
-  const PAD_Y = 4;
-  const innerW = W - PAD_X * 2;
-  const innerH = H - PAD_Y * 2;
-  const pts = it.trajectory;
-
-  const stepX = pts.length > 1 ? innerW / (pts.length - 1) : 0;
-  const yFor = (v: number) => PAD_Y + innerH - v * innerH;
-
-  const path = pts
-    .map((v, i) => `${i === 0 ? 'M' : 'L'}${(PAD_X + i * stepX).toFixed(1)},${yFor(v).toFixed(1)}`)
-    .join(' ');
-
-  const areaPath = pts.length > 0
-    ? `${path} L${(PAD_X + (pts.length - 1) * stepX).toFixed(1)},${(PAD_Y + innerH).toFixed(1)} L${PAD_X.toFixed(1)},${(PAD_Y + innerH).toFixed(1)} Z`
-    : '';
-
-  const lastX = PAD_X + (pts.length - 1) * stepX;
-  const lastY = yFor(it.pop);
-  const colorClass = GATE_META[it.gate].lineClass;
+  // Click-through: if there's a linked pattern, drill into the pattern's
+  // detail page (real telemetry behind the install). Otherwise route to
+  // /actions where the user can inspect the install record itself.
+  const onOpen = () => {
+    if (row.pattern_id) {
+      drillNav(`/patterns/${encodeURIComponent(row.pattern_id)}`, `Outcome · ${row.display_name}`);
+    } else {
+      drillNav('/actions', `Outcome · ${row.display_name}`);
+    }
+  };
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div className="relative">
-          <svg
-            role="img"
-            width="100%"
-            viewBox={`0 0 ${W} ${H}`}
-            preserveAspectRatio="none"
-            className={cn('h-14 w-full', colorClass)}
-          >
-            {/* Trajectory area — drawn first so the gate rules sit ON TOP */}
-            <path d={areaPath} fill="currentColor" fillOpacity={0.10} />
-            <path d={path} stroke="currentColor" strokeWidth={1.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Gate threshold rules — opacity/width bumped so they're visible
-                over the area fill (was 0.12/0.6, invisible). */}
-            {([
-              ['sealed',  GATE_THRESHOLDS.sealed],
-              ['flight',  GATE_THRESHOLDS.flight],
-              ['dev',     GATE_THRESHOLDS.dev],
-            ] as const).map(([k, v]) => (
-              <line
-                key={k}
-                x1={PAD_X} x2={W - PAD_X}
-                y1={yFor(v)} y2={yFor(v)}
-                stroke="currentColor"
-                strokeOpacity={0.30}
-                strokeDasharray="2 2"
-                strokeWidth={1.0}
-              />
-            ))}
-            {/* Endpoint dot */}
-            <circle cx={lastX} cy={lastY} r={2.6} fill="currentColor" />
-            <circle cx={lastX} cy={lastY} r={5} fill="currentColor" fillOpacity={0.18} />
-          </svg>
-          <div className="pointer-events-none absolute inset-x-1 top-0 flex justify-between text-[8px] uppercase tracking-wider text-muted-foreground/60">
-            <span>POP trajectory · 8w</span>
-            <span className="num text-foreground/80">{formatPercent(it.pop)}</span>
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cn(
+          'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none',
+          isUninstalled && 'opacity-60',
+        )}
+      >
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-sm font-medium">{row.display_name}</span>
+            <span className={cn('rounded-md border px-1.5 py-0.5 text-[10px] uppercase tracking-wider', meta.badgeClass)}>
+              {meta.label}
+            </span>
+            <Badge variant="outline" className="text-[10px]">{kindLabel}</Badge>
+            {isUninstalled ? (
+              <Badge variant="outline" className="border-muted-foreground/40 text-[10px] text-muted-foreground">
+                uninstalled
+              </Badge>
+            ) : null}
+          </div>
+          <p className="text-xs leading-snug text-muted-foreground">
+            {meta.describe(row)}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
+            <span className="num">installed {row.applied_at ? formatRelativeTime(row.applied_at) : '—'}</span>
+            {row.pattern_id ? (
+              <span className="inline-flex items-center gap-1">
+                <ExternalLink className="h-2.5 w-2.5" aria-hidden />
+                triggered by detector <code className="font-mono">{row.pattern_id}</code>
+              </span>
+            ) : (
+              <span>installed manually — no detector link</span>
+            )}
+            {row.target_path ? (
+              <span className="num font-mono opacity-70">{row.target_path}</span>
+            ) : null}
           </div>
         </div>
-      </TooltipTrigger>
-      <TooltipContent className="space-y-0.5 text-[11px]">
-        <div className="font-medium">{it.name}</div>
-        <div className="num text-primary-foreground/70">
-          POP {formatPercent(it.pop)} · {GATE_META[it.gate].gateLabel}
-        </div>
-        <div className="text-primary-foreground/70">
-          Trajectory ends at {formatPercent(pts[pts.length - 1] ?? 0)}; thresholds at 45 / 65 / 85%.
-        </div>
-      </TooltipContent>
-    </Tooltip>
+        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground/60" aria-hidden />
+      </button>
+    </li>
   );
 }
 
-// ─── Gate meta ──────────────────────────────────────────────────────────────
-
-const GATE_META: Record<CatalogueGate, {
-  label: string; gateLabel: string;
-  borderClass: string; bgClass: string; textClass: string; lineClass: string;
-  icon: typeof ShieldCheck;
-}> = {
-  'sealed': {
-    label: 'Sealed', gateLabel: 'Gate IV',
-    borderClass: 'border-chart-2/40', bgClass: 'bg-chart-2/10', textClass: 'text-chart-2',
-    lineClass: 'text-chart-2', icon: ShieldCheck,
-  },
-  'in-flight': {
-    label: 'In flight', gateLabel: 'Gate III',
-    borderClass: 'border-chart-1/40', bgClass: 'bg-chart-1/10', textClass: 'text-chart-1',
-    lineClass: 'text-chart-1', icon: Compass,
-  },
-  'in-development': {
-    label: 'In dev', gateLabel: 'Gate II',
-    borderClass: 'border-chart-5/40', bgClass: 'bg-chart-5/10', textClass: 'text-chart-5',
-    lineClass: 'text-chart-5', icon: Lock,
-  },
-  'proposed': {
-    label: 'Proposed', gateLabel: 'Gate I',
-    borderClass: 'border-muted-foreground/30', bgClass: 'bg-muted/30', textClass: 'text-muted-foreground',
-    lineClass: 'text-muted-foreground', icon: Lock,
-  },
-};
+function EmptyState({ range }: { range: Range }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+        <Receipt className="h-6 w-6 text-muted-foreground" />
+        <p className="text-sm font-medium">No installs in {range}</p>
+        <p className="max-w-md text-xs text-muted-foreground">
+          The outcome ledger fills in as Mission Control writes installs to your harness — open a pattern card and click Install,
+          or accept a recommendation from a Charter primitive. Each install lands here as a closing-loop receipt with a 14-day
+          before/after read on the underlying signal.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}

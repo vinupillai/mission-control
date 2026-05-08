@@ -9,7 +9,7 @@
     {
       "id": "tdd-discipline",
       "label": "Test-driven development",
-      "description": "Writes a failing test before implementation; runs the test loop on every edit until green. Catches regression intent before code change ships.",
+      "description": "Use when implementing a new function, fixing a bug, or changing observable behaviour — write a failing test that captures the intended behaviour first, then make it pass. Activates whenever the user asks to add, fix, or modify code that has (or should have) test coverage.",
       "tools": ["Edit", "Bash", "Read", "Grep"],
       "tier": "supervised",
       "source": "anthropic-superpowers",
@@ -19,7 +19,7 @@
     {
       "id": "library-docs-lookup",
       "label": "Library docs lookup",
-      "description": "Fetches up-to-date documentation for the library / framework / API the user references, instead of relying on training-cutoff knowledge.",
+      "description": "Use when the user references a library, framework, SDK, API, or CLI tool by name — fetch the current docs before answering. Activates on phrases like 'using <lib>', 'how does <api> work', any version-sensitive question, or whenever the agent is about to recommend a library-specific syntax or pattern.",
       "tools": ["WebFetch", "Read"],
       "tier": "autonomous",
       "source": "context7-mcp",
@@ -29,7 +29,7 @@
     {
       "id": "code-review",
       "label": "Code review",
-      "description": "Reviews recently modified code for bugs, security issues, and convention drift. Returns ranked findings with confidence levels.",
+      "description": "Use after a substantial code change is complete — review the diff for bugs, security issues, and convention drift before declaring done. Activates on 'review this', 'check my changes', 'second pass', or right before any commit / PR-prep step.",
       "tools": ["Read", "Grep", "Glob", "Bash"],
       "tier": "supervised",
       "source": "anthropic-superpowers",
@@ -39,7 +39,7 @@
     {
       "id": "plan-then-implement",
       "label": "Plan, then implement",
-      "description": "Drafts a step-by-step plan, validates with the user, then executes the plan. Prevents the 'I'll just try this' loop that burns context.",
+      "description": "Use when the user describes a multi-step task or a non-trivial change — draft a step-by-step plan and validate before executing. Activates on tasks framed as 'add', 'refactor', 'migrate', 'build out', or anything that spans more than one file.",
       "tools": ["Read", "Grep", "TodoWrite"],
       "tier": "supervised",
       "source": "anthropic-skills",
@@ -49,7 +49,7 @@
     {
       "id": "git-safe-ops",
       "label": "Git safe operations",
-      "description": "Runs git commands with safety guards — never force-pushes to main, never amends published commits, always confirms destructive operations.",
+      "description": "Use whenever running a git command that mutates state — push, force-push, reset, rebase, amend, branch deletion. Activates on any `git` invocation that isn't a read-only query (status, log, diff, show).",
       "tools": ["Bash"],
       "tier": "supervised",
       "source": "anthropic-claude-code",
@@ -59,7 +59,7 @@
     {
       "id": "structured-debugging",
       "label": "Structured debugging",
-      "description": "Reproduce → bisect → root-cause → fix. Backs each fix claim with the failing assertion that's now passing, not a hand-wave.",
+      "description": "Use when investigating a failing test, reproducing a bug, or unwinding an error trace. Activates on 'why is this failing', 'debug', 'reproduce', 'bisect', or any task that starts from a known-bad state and seeks the root cause.",
       "tools": ["Bash", "Read", "Grep", "Edit"],
       "tier": "manual",
       "source": "anthropic-superpowers",
@@ -69,7 +69,7 @@
     {
       "id": "spec-driven-feature",
       "label": "Spec-driven feature",
-      "description": "Writes a short spec for new behaviour before code changes — what's in scope, what's out, success criteria. Reads back changes against the spec at the end.",
+      "description": "Use when starting work on a new feature, behaviour change, or any task you'd want a hand-off artifact for — draft a short spec (in scope / out of scope / success criteria) before code changes. Activates on 'add feature', 'build', 'implement <new thing>'.",
       "tools": ["Write", "Read", "TodoWrite"],
       "tier": "supervised",
       "source": "anthropic-superpowers",
@@ -79,7 +79,7 @@
     {
       "id": "memory-protocol",
       "label": "Persistent memory protocol",
-      "description": "Discipline for what gets written to long-lived memory (CLAUDE.md, project docs) — durable preferences and protocols, not session-specific state.",
+      "description": "Use when the user asks to remember a preference, save a protocol, or update CLAUDE.md / AGENTS.md. Activates on 'remember that', 'save this for next time', 'add to project memory', or any explicit memory-update request.",
       "tools": ["Write", "Edit", "Read"],
       "tier": "manual",
       "source": "claude-code-docs",

@@ -149,7 +149,7 @@ primitives:
         body: |
           ---
           name: session-jsonl-validator
-          description: Validate session JSONL shape against the canonical schema
+          description: Use when troubleshooting a Claude Code session log, parsing JSONL events, or investigating ingest issues. Activates on questions about missing turns, malformed JSONL lines, or session_id resolution problems.
           ---
           # Session JSONL Validator
           Run on every session close; report any non-conformant rows.
@@ -175,7 +175,7 @@ primitives:
         body: |
           ---
           name: mcp-coverage-audit
-          description: Report MCP tools configured but never called in last 30d
+          description: Use when auditing which MCP servers are pulling their weight — fires when checking on idle / unused MCP tools, before disabling an integration, or when the user asks "which of my MCP servers haven't been used".
           ---
     effort_minutes: 45
     priority_weight: 0.7
@@ -249,7 +249,7 @@ primitives:
         body: |
           ---
           name: sprint-contract
-          description: Negotiate testable definition-of-done before implementation
+          description: Use when starting a non-trivial multi-step task — negotiate a testable definition-of-done before implementation begins. Activates on requests framed as "add", "refactor", "build out", "migrate", or any task that will touch multiple files.
           ---
           # Sprint contract
           Before any non-trivial work, write the success criteria + threshold + verification command.
@@ -275,7 +275,7 @@ primitives:
         body: |
           ---
           name: context-reset
-          description: Reset to clean context with structured handoff artifact
+          description: Use when the agent's context is full or noisy and a clean handoff is needed. Activates when the user says "/compact", "start fresh", "wipe context", or whenever the next turn would benefit from a structured artifact summarising what to keep vs drop.
           ---
           # Context reset
           Write all in-flight state to disk; end conversation; resume in fresh session.

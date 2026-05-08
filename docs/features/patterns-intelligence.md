@@ -1,7 +1,7 @@
 ---
 purpose: forensic intelligence pipeline — extract candidates, cluster, score, present
 canonical_for: patterns intelligence
-loads_with: 24-screens-library.md (Patterns tab) · 40-closing-loop.md (apply CTAs)
+loads_with: library.md (Patterns tab) · closing-loop-actions.md (apply CTAs)
 ---
 
 # Patterns intelligence pipeline
@@ -20,7 +20,7 @@ sessions / tool_calls (DB)
 2. Cluster by signature
        │
        ▼
-3. Score against POP-gate criteria
+3. Score against impact / frequency / stability criteria
        │
        ▼
 4. Render as case files with narrative + evidence + CTA
@@ -50,7 +50,7 @@ Candidates with the same signature are clustered. The cluster carries the union 
 
 ## 3. Scoring
 
-Each cluster is scored against a POP-gate criterion (Probability of Promotion). The score combines:
+Each cluster is scored on a composite that combines:
 
 - **Frequency** — how often did this pattern fire?
 - **Recency** — is it firing more lately, or has it gone quiet?

@@ -75,14 +75,6 @@ python3 scripts/server.py    # serves ui/dist/ as static files
 
 Open `http://127.0.0.1:8765/`.
 
-## OTLP (optional but recommended for Claude Code)
-
-```bash
-python3 scripts/setup_otel.py
-```
-
-Backs up `~/.claude/settings.json` to `.bak.<ts>` first; merges the OTLP exporter config. After this, Claude Code emits live tool events to `/v1/logs` and `/v1/metrics`. → `51-otel-ingest.md`.
-
 ## Engineer 360° SDK (optional)
 
 The Engineer 360 hub talks to the provider directly — not through the runtime CLI — so it can use prompt caching + tool-use schema enforcement. That means it needs the **provider's Python SDK** for whichever runtime you'll generate reports against:

@@ -1,24 +1,18 @@
 ---
-purpose: OTLP fast path — /v1/logs, /v1/metrics, setup_otel.py
+purpose: OTLP fast path — /v1/logs, /v1/metrics (reserved contract)
 canonical_for: telemetry ingest
-loads_with: 14-ingest.md (the slow JSONL path) · 60-setup.md (setup_otel.py invocation)
+loads_with: ingest-pipeline.md (the slow JSONL path) · setup.md (install)
 ---
 
-# OTLP ingest
+# OTLP ingest (reserved)
 
-Claude Code can emit OpenTelemetry logs and metrics via HTTP. Mission Control accepts them at `/v1/logs` and `/v1/metrics` for the live tool-event fast path — no need to wait for session end.
+> **Status:** the OTLP fast path is documented as a design surface but is not currently wired. `scripts/server.py` does not register `POST /v1/logs` / `POST /v1/metrics` handlers, and there is no `scripts/setup_otel.py`. Live and Today derive from the 120-s JSONL ingest pass alone. The contract below remains the canonical reference for re-wiring the path.
 
-Codex doesn't emit OTLP today; its data flows through the 120-s JSONL ingest pass.
+Claude Code can emit OpenTelemetry logs and metrics via HTTP. The original design accepted them at `/v1/logs` and `/v1/metrics` for the live tool-event fast path — no need to wait for session end. Codex doesn't emit OTLP; its data flows through the JSONL ingest pass.
 
-## Wiring
+## Wiring (design contract)
 
-`scripts/setup_otel.py` is **additive** — backs up `~/.claude/settings.json` to `.bak.<ts>` first, then merges the OTLP exporter config. Never overwrites user values.
-
-```bash
-python3 scripts/setup_otel.py
-```
-
-After this, restart Claude Code (in any new shell session) and OTEL events flow within 30 s.
+A `setup_otel.py` helper would be **additive** — back up `~/.claude/settings.json` to `.bak.<ts>` first, then merge the OTLP exporter config. Never overwrite user values.
 
 ## Endpoints
 
@@ -63,8 +57,8 @@ The dashboard's tool-detail page reconciles both — when OTLP is on, MCP tools 
 
 10-minute cap. Anything longer is treated as an orphan from a crashed session — the live tool-call entry never got its closing `tool_result`. This is enforced at ingest time, not display time, so the cap is permanent in the row.
 
-## When OTLP isn't configured
+## Today (no OTLP)
 
-The dashboard works without OTLP. The Now Pulse becomes "almost live" instead of truly live — it relies on the 120-s JSONL ingest pass to refresh. Tool details for MCP show the parsed `mcp__<server>__<tool>` name without the rich attribute payload.
+The dashboard works without OTLP — and currently runs that way by default. The Now Pulse is "almost live" rather than truly live: it relies on the 120-s JSONL ingest pass to refresh. Tool details for MCP show the parsed `mcp__<server>__<tool>` name without the rich attribute payload.
 
-For maximum live fidelity, run `setup_otel.py` once. Mission Control consumes its own OTLP push; nothing leaves the loopback bind.
+When the OTLP path is re-introduced, Mission Control will consume its own push; nothing leaves the loopback bind.

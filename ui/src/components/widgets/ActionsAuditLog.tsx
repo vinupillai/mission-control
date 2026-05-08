@@ -9,7 +9,6 @@ import {
 } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import {
   Select,
@@ -165,8 +164,14 @@ export function ActionsAuditLog() {
                       </span>
                     </button>
                   </TooltipTrigger>
+                  {/* side="top" + align="start" — anchored above the row's
+                      left edge. The previous side="left" launched the
+                      tooltip off the row's left side, which Radix's collision
+                      detection would relocate halfway across the screen. */}
                   <TooltipContent
-                    side="left"
+                    side="top"
+                    align="start"
+                    sideOffset={4}
                     className="max-w-md space-y-1 px-3 py-2 text-[11px]"
                   >
                     <div className="font-medium">
@@ -241,9 +246,18 @@ function RowSheet({
   const open = row != null;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 sm:max-w-2xl">
+      {/* The combination of `w-full sm:max-w-2xl` + `overflow-hidden` +
+          `min-w-0` on every flex child keeps long diff lines contained.
+          Replacing Radix's <ScrollArea> with a plain `overflow-y-auto`
+          div was necessary — ScrollArea's viewport doesn't propagate
+          width constraints, so a single un-wrappable diff line would
+          balloon the whole sheet column past the viewport. */}
+      <SheetContent
+        side="right"
+        className="flex w-full min-w-0 flex-col gap-0 overflow-hidden sm:max-w-2xl"
+      >
         <SheetHeader className="shrink-0 space-y-1.5 pb-4">
-          <SheetTitle className="flex items-center gap-2 text-base">
+          <SheetTitle className="flex flex-wrap items-center gap-2 text-base">
             Audit row #{row?.id ?? ''}
             {row && (
               <>
@@ -261,18 +275,27 @@ function RowSheet({
 
         <Separator />
 
-        <ScrollArea className="-mx-6 flex-1 px-6 py-4">
+        <div className="min-w-0 flex-1 overflow-y-auto py-4">
           {row && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <StatBox kicker="Created"  value={formatRelativeTime(row.created_at)} />
+            <div className="min-w-0 space-y-4">
+              <div className="grid min-w-0 grid-cols-2 gap-3">
+                <StatBox
+                  kicker="Created"
+                  value={formatRelativeTime(row.created_at)}
+                  className="min-w-0"
+                />
                 <StatBox
                   kicker={row.applied_at ? 'Applied' : 'Not applied'}
                   value={row.applied_at ? formatRelativeTime(row.applied_at) : '—'}
                   tone={row.applied_at ? 'positive' : 'muted'}
+                  className="min-w-0"
                 />
                 {row.pattern_id && (
-                  <StatBox kicker="Pattern" value={row.pattern_id} className="col-span-2" />
+                  <StatBox
+                    kicker="Pattern"
+                    value={row.pattern_id}
+                    className="col-span-2 min-w-0 break-all"
+                  />
                 )}
               </div>
 
@@ -283,15 +306,21 @@ function RowSheet({
                 </div>
               )}
 
-              <div>
+              <div className="min-w-0">
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   Diff
                 </h3>
-                <DiffView diff={row.diff_text ?? ''} />
+                {/* Width-constrain the DiffView so its pre wraps inside the
+                    sheet instead of overflowing. DiffView's pre uses
+                    `whitespace-pre-wrap break-all` so long lines wrap
+                    naturally and unbroken tokens still break mid-string. */}
+                <div className="w-full max-w-full">
+                  <DiffView diff={row.diff_text ?? ''} />
+                </div>
               </div>
             </div>
           )}
-        </ScrollArea>
+        </div>
       </SheetContent>
     </Sheet>
   );

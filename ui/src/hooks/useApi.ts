@@ -524,16 +524,6 @@ export const useHarnessDetectors = (enabled = true) => {
   });
 };
 
-export const useHarnessCohort = (filter: string, enabled = true) => {
-  return useRuntimeQuery({
-    queryKey: ['harness-cohort', filter],
-    queryFn: () => api.harnessCohort(filter),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-    enabled,
-  });
-};
-
 export const useHarnessCharter = (enabled = true) => {
   return useRuntimeQuery({
     queryKey: ['harness-charter'],
@@ -678,22 +668,12 @@ export const useEngineer360Estimate = (
 
 // ─── Library — slow-changing knowledge surfaces ─────────────────────────────
 
-export const useLibraryCatalogue = (enabled = true) => {
+export const useLibraryOutcomes = (range: Range = '30d', enabled = true) => {
   return useRuntimeQuery({
-    queryKey: ['library-catalogue'],
-    queryFn: api.libraryCatalogue,
+    queryKey: ['library-outcomes', range],
+    queryFn: () => api.libraryOutcomes(range),
     refetchInterval: 60_000,
     staleTime: 30_000,
-    enabled,
-  });
-};
-
-export const useLibraryNotes = (enabled = true) => {
-  return useRuntimeQuery({
-    queryKey: ['library-notes'],
-    queryFn: api.libraryNotes,
-    refetchInterval: 5 * 60_000,
-    staleTime: 60_000,
     enabled,
   });
 };

@@ -1,14 +1,19 @@
 /**
  * Runtime-parity smoke test.
  *
- * Walks every major surface in the dashboard once per runtime (Claude Code,
- * Codex) and asserts the screen rendered without console errors, without a
- * React error-boundary fallback, and with at least some real content (not a
- * sea of skeletons). Each visit captures a screenshot under
+ * Walks every major surface in the dashboard for the active runtimes and
+ * asserts each rendered without console errors, without a React error-
+ * boundary fallback, and with at least some real content (not a sea of
+ * skeletons). Each visit captures a screenshot under
  * `test-results/<runtime>/<route>.png` for side-by-side review.
  *
+ * The Codex runtime is disabled in `scripts/runtimes/registry.py` for
+ * the current release; only `claude_code` is exercised here. When Codex
+ * is reinstated, add `'codex'` back to `RUNTIMES` — the rest of the
+ * harness shape is runtime-agnostic and will fan out automatically.
+ *
  * Failure modes this catches:
- *   - Component throws on Codex's sparse data
+ *   - Component throws on a runtime's sparse data
  *   - Stale React Query cache pollutes the wrong runtime
  *   - An endpoint 500s for one runtime
  *   - A hardcoded vendor literal renders on the wrong runtime
@@ -18,7 +23,7 @@ import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-const RUNTIMES = ['claude_code', 'codex'] as const;
+const RUNTIMES = ['claude_code'] as const;
 type Runtime = (typeof RUNTIMES)[number];
 
 /** Surfaces walked by the harness. Each is a route the user can land on
@@ -29,7 +34,6 @@ const SURFACES: Array<{ name: string; path: string }> = [
   { name: 'context-health',        path: '/context?tab=health' },
   { name: 'context-degradation',   path: '/context?tab=degradation' },
   { name: 'context-cache',         path: '/context?tab=cache' },
-  { name: 'context-patterns',      path: '/context?tab=patterns' },
   { name: 'harness-overview',      path: '/harness?tab=overview' },
   { name: 'harness-charter',       path: '/harness?tab=charter' },
   { name: 'harness-loop',          path: '/harness?tab=loop' },
@@ -37,13 +41,9 @@ const SURFACES: Array<{ name: string; path: string }> = [
   { name: 'harness-mcp',           path: '/harness?tab=mcp' },
   { name: 'harness-skills',        path: '/harness?tab=skills' },
   { name: 'harness-subagents',     path: '/harness?tab=subagents' },
-  { name: 'library-catalogue',     path: '/library?tab=catalogue' },
   { name: 'library-patterns',      path: '/library?tab=patterns' },
-  { name: 'library-aggregates',    path: '/library?tab=aggregates' },
-  { name: 'library-learnings',     path: '/library?tab=learnings' },
-  { name: 'library-notes',         path: '/library?tab=notes' },
   { name: 'library-history',       path: '/library?tab=history' },
-  { name: 'library-cohorts',       path: '/library?tab=cohorts' },
+  { name: 'library-catalogue',     path: '/library?tab=catalogue' },
   { name: 'cost-detail',           path: '/cost-detail' },
   { name: 'onboarding',            path: '/onboarding' },
   { name: 'actions',               path: '/actions' },

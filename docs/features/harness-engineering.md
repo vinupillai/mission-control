@@ -6,74 +6,86 @@ loads_with: 30-visualizations.md · 40-closing-loop.md (apply CTAs)
 
 # Harness hub (`/harness`)
 
-Pillar 2 — harness engineering. The doctrine matrix is **7 charter components × 2 lenses (control / extension)**. Each cell is drillable.
+Pillar 2 — harness engineering. The pillar's question: "How is the system *around* the model evolving, and which surfaces deserve more investment?"
 
-The pillar's question: "How is the system *around* the model evolving, and which surfaces deserve more investment?"
+## Tabs
 
-9 tabs total — one per shipping component plus three cross-cuts (Overview, Charter, Graph). Persistence and Experiments were folded out: Persistence's JSONL-completeness signals migrated into the runtime adapter's reliability scoring (and surface in the Overview's scorecard), and Experiments was retired pending a real A/B harness — the empty stub was a duplicate of the Cohorts tab in Library.
+Seven tabs, in display order. The Sub-agents tab is capability-gated (`subagents_anthropic_style`); on Codex it's hidden because Codex models the same concept as "goals".
 
-## Panels common to most tabs
+| Tab | Component | Reads |
+|---|---|---|
+| Overview | (cross-cut) | `/api/harness/charter`, `/api/actions/log` |
+| Charter | (cross-cut) | `/api/harness/charter`, `/api/harness/charter/cell/...` |
+| Loop | Agent-loop iteration | `/api/sessions`, `/api/tools/by-count`, `/api/harness/charter` |
+| Tools | Tool execution surface | `/api/tools/by-count`, `/api/tools/{name}` |
+| MCP | MCP server fleet | `/api/harness/mcp` |
+| Skills | Skill autonomy ladder | `/api/harness/skills`, `/api/harness/skill-recommendations` |
+| Sub-agents | Lineage tree (Anthropic-style) | `/api/harness/subagents` |
 
-- **`<HarnessNarrativeBanner>`** — top-of-tab one-liner contextualised to the active range and runtime: "30-day skills adoption is up 18%; 4 new candidates promoted last week."
-- **Per-tab vitals row** (`<VitalsRow>`) — 4–6 KPI tiles via `<StatBox>`.
-- **Per-tab anomaly board** (`<AnomalyBoard>`) — recent unusual events relevant to this component.
+Permissions, Context (the harness flavour), Extensibility, and Graph were retired today — Permissions backed onto fabricated grant rows; the Context tab duplicated the `/context` hub; Extensibility was folded back into standalone Skills + MCP tabs with idle-server / idle-skill insights; the Graph tab and `/api/harness/graph` were deleted with no replacement.
+
+## Layout rhythm (every tab, same anatomy)
+
+1. **Header** — title + plain-English blurb + an integrated stat strip on the same row.
+2. **`<InsightStrip>`** — adaptive width (1 card → full row, 2 → 50/50, 3 → 33/33/33). Telemetry-grounded narrative cards.
+3. **Tier / category cards** — the bulk visualisation specific to the tab (lineage tree, MCP latency violins, skill ladder, etc.).
+4. **Recommendations** last — primitives the Charter doctrine maps to this surface, with one-click Apply.
+
+A range toggle (7d / 30d / All) lives on every tab except Charter. State is persisted via `usePreference('range.harness')`.
 
 ## `Overview` tab
 
-`HarnessOverviewTab`. The dashboard's narrative cover. Renders:
+`HarnessOverviewTab`. The default landing tab and the daily-return surface. Section order:
 
-- Vitals row (sessions, tokens, cost, error rate, cache hit, p95 latency)
-- Anomaly board
-- `<TodaysBrief>` — narrative-summary card
-- Cost decomposition waterfall
-- `<ReliabilityScorecard>` — reliability score across the 7 components
+1. Vitals row — 5-cell traffic-light strip (sessions, tokens, cost, error rate, cache hit, p95 latency).
+2. Anomaly board — ranked list with inline Apply CTA.
+3. Harness narrative — area + line chart with install markers.
+4. Cost & token economy — number + sparkline / donut / ranked list.
+5. Investment backlog — top-3 priority hero cards.
+
+Every section ends in a Takeaway line. One-click installs route through `<ActionConfirmSheet>` (same flow as `<HeroStrip>`).
 
 ## `Charter` tab
 
-`HarnessCharterTab`. The 7 × 2 matrix. Each cell exposes:
+`HarnessCharterTab`. The doctrine matrix — 7 charter components × 2 lenses (control / extension). Header carries an integrated stat strip (Coverage / Top recommendations / Active signal / Recommendations).
 
-- Doctrine chips — sealed primitives applicable to this cell
-- 30d pain trend — how often this component had issues
-- Investments — closing-loop actions taken in this area
-- Deployed — current substrate state for this component
+- Doctrine chips per cell — sealed primitives applicable to this cell.
+- Click a cell → `<CellSheet>` drill. Plain-English friendly labels via `Component meta` / `Control-type meta` / `Extension-tier meta` lookup tables in `ui/src/components/widgets/charter/CellSheet.tsx` and `HeroStrip.tsx`. DNA jargon (Axiom N · X / Component N · X / Improvement #N) is stripped from user-facing copy.
 
-Click a cell → `<CellSheet>` drill. Click a primitive → `/detail/{technique}`.
+Endpoints: `/api/harness/charter` for the matrix; `/api/harness/charter/cell?component=…&lens=…` for a specific cell drill.
 
-`/api/harness/charter` returns the matrix; `/api/harness/charter/cell?component=…&lens=…&axis_val=…` drills into a specific cell.
+Range-agnostic by design.
 
 ## `Loop` tab
 
-Component 1 — agent loop. Iteration health. `HarnessLoopTab`. Reads loop-specific metrics: median turns per task, tool-retry distribution, loop-termination causes.
+Agent-loop iteration health. `HarnessLoopTab`. Iteration buckets (0 / 1–5 / 6–15 / 16–40 / 41–100 / 100+) classify sessions by tool-call count; the tab surfaces premature-wrap rate and long-loop sessions. The two long-loop insights were collapsed into one richer card with telemetry-grounded "why" pulled from `byTool`.
 
 ## `Tools` tab
 
-Component 2 — tool execution surface. `HarnessToolsTab`. Reads `/api/tools/by-count`, ranks tools by use, shows p50/p95/p99 latency ribbons, error rates, MCP-tool breakdown.
+Tool execution surface. `HarnessToolsTab`. Reads `/api/tools/by-count`, ranks tools by use, shows p50 / p95 / p99 latency ribbons, error rates, MCP-tool breakdown.
 
-Apply paths: from a tool row, you can promote a "use this tool more" pattern, write a wrapper skill, or install a usage hook.
+Apply paths from a tool row: write a wrapper skill, or install a usage hook.
 
-## `Extensibility` tab
+## `MCP` tab
 
-Component 5. `HarnessExtensibilityTab`. Hooks / skills / plugins / MCP graduated by cost-tier. Each tier:
+`HarnessMcpTab`. Latency violins per server, percentiles, and idle-server insights (servers connected but receiving no calls in the active range).
 
-- Cost — install effort vs reuse value
-- Surface — what you write vs the platform writes for you
-- Examples — current substrate population
+## `Skills` tab
 
-The goal: surface which extension tier is under-utilised so you can move work up the hierarchy.
+`HarnessSkillsTab`. Skill autonomy ladder — promotion candidates surfaced from session telemetry, plus idle-skill insights (installed but un-invoked over the active range).
 
 ## `Sub-agents` tab
 
-Component 7. `HarnessSubagentsTab`. Reads `/api/harness/subagents`.
+`HarnessSubagentsTab`. Reads `/api/harness/subagents`.
 
-- Lineage tree — parent → spawned-children with per-node token + cost budgets.
-- Per-node violin distribution — duration distribution per sub-agent type.
-- Cost amortization — sub-agent ROI (does this sub-agent save more than it costs to run?).
+- Project × agent-type pairs ranked by dispatch count.
+- Per-pair counts, error counts, duration distributions.
 
-Capability gate: `requires: ['subagents_anthropic_style']`. Hidden on Codex (which models the same concept differently — "goals").
+Capability gate: `requires: ['subagents_anthropic_style']`. When the active runtime doesn't support lineage, the tab now renders an "Approximate counts" banner instead of redirecting to Charter.
 
 ## How to read the hub
 
-The 7 components are the **investment portfolio**. The Charter tab tells you the doctrine; the per-component tabs surface the data. The Overview's reliability scorecard is the **single number** for "how mature is the harness, end to end".
+The Charter tab tells you the doctrine (which components matter, which lens is under-invested). The per-component tabs surface the live data. The Overview is the daily-return single-screen — vitals + cost + investment backlog.
 
 ## Capability gating
 
@@ -81,14 +93,12 @@ The 7 components are the **investment portfolio**. The Charter tab tells you the
 |---|---|
 | Overview | (universal) |
 | Charter | (universal) |
-| Loop | `sessions` |
-| Tools | `sessions` |
-| Permissions | `permissions` |
-| Context | `sessions` |
-| Extensibility | (universal) |
+| Loop | (universal) |
+| Tools | (universal) |
+| MCP | (universal) |
+| Skills | (universal) |
 | Sub-agents | `subagents_anthropic_style` |
-| Graph | `sessions` |
 
 ## Polling
 
-Each tab is its own React component with its own `useRuntimeQuery`. Cadences are 30–60 s for warm tabs (Tools, Permissions, Sub-agents), 5 min for cold tabs (Charter, Graph, Practice).
+Each tab is its own React component with its own `useRuntimeQuery`. Cadences are 30–60 s for warm tabs (Tools, Sub-agents, MCP, Skills), 5 min for cold tabs (Charter, Overview's narrative).

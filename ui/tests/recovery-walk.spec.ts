@@ -14,7 +14,6 @@ const SURFACES = [
   { name: 'onboarding',    path: '/onboarding' },
   { name: 'compose',       path: '/compose' },
   { name: 'cost-detail',   path: '/cost-detail' },
-  { name: 'notes-archive', path: '/notes-archive' },
   { name: 'settings',      path: '/settings' },
 ];
 

@@ -14,8 +14,9 @@ Mission Control is local-only. The security model is "trust the user; defend aga
 |---|---|---|
 | FastAPI server | `127.0.0.1:8765` | none |
 | Vite dev server | `127.0.0.1:5173` | none |
-| OTLP ingest | `127.0.0.1:8765` | none |
 | Telegram outbound | external (telegram.org HTTPS) | bot token |
+
+OTLP ingest (`/v1/logs`, `/v1/metrics`) is documented in the architecture but the handlers are not currently registered — see `docs/architecture/otel-ingest.md` for the original contract.
 
 **Loopback-only by design.** No external listener. CORS allows `127.0.0.1:5173` and `127.0.0.1:4173` only.
 
@@ -60,9 +61,9 @@ Result: only dispatched children are reachable. Interactive `claude` sessions in
 
 Plain text only. **Drop `parse_mode` entirely.** DB-sourced content (errors, prompts, code snippets) contains unescaped backticks / asterisks / underscores. Any of these in HTML or Markdown mode silently fails parsing on Telegram's side and creates infinite retry loops. → `42-telegram.md`.
 
-## OTLP contract
+## OTLP contract (reserved)
 
-Per-row try/except inside the batch — Claude Code does NOT retry on 200, so dropping a malformed row must not poison the batch. **Always returns 200**. Counts drops to stderr.
+When the OTLP fast path is wired, per-row try/except inside the batch is mandatory — Claude Code does NOT retry on 200, so dropping a malformed row must not poison the batch. **Always return 200**. Count drops to stderr. Currently the handlers are not registered.
 
 ## What's NOT defended
 
@@ -85,13 +86,6 @@ rm -rf ~/.mission-control/
 rm -rf ~/Library/LaunchAgents/com.missioncontrol.*
 
 # Substrate is preserved — Claude Code / Codex are untouched
-```
-
-To also undo OTLP wiring:
-
-```bash
-# Restore the most recent backup of settings.json
-ls ~/.claude/settings.json.bak.* | sort | tail -1 | xargs -I {} cp {} ~/.claude/settings.json
 ```
 
 ## Audit considerations

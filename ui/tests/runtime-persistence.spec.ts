@@ -15,6 +15,13 @@
  *
  * No localStorage seeding here. The browser starts with the default
  * runtime; the user-flow drives every state change.
+ *
+ * NOTE — Codex disabled. With only Claude Code registered, the
+ * switcher's dropdown contains a single runtime; the "click opposite,
+ * reload, assert" flow has nothing to switch to and the test self-skips
+ * via the `test.skip(...)` guard below. The test reactivates
+ * automatically when Codex (or any second runtime) is reinstated in
+ * `scripts/runtimes/registry.py`.
  */
 import { test, expect, type Page } from '@playwright/test';
 

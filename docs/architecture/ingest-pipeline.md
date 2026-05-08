@@ -6,11 +6,12 @@ loads_with: 11-database-schema.md (target tables) · 12-runtime-adapter.md (per-
 
 # Ingest pipeline
 
-Three paths get data into the DB:
+Two paths get data into the DB today:
 
 1. **120-s lifespan loop** — periodic incremental pass over every active runtime.
 2. **Manual trigger** — `POST /api/sync` (incremental) or `POST /api/sync?runtime=X&force=true` (force re-parse).
-3. **OTLP push** — Claude Code's telemetry stream to `/v1/logs` and `/v1/metrics`.
+
+A third path — OTLP push from Claude Code's telemetry stream — is reserved as a design surface (see `otel-ingest.md`) but is not currently registered in `scripts/server.py`.
 
 ## Path 1 — the lifespan loop
 
@@ -40,17 +41,9 @@ Startup eager-pass: `_sync_once(only=None, force=False)` runs once at server sta
 
 Combine for "rescan one runtime end-to-end" (the per-card Rescan button on Discovery).
 
-## Path 3 — OTLP
+## Path 3 — OTLP (reserved)
 
-Configured by `scripts/setup_otel.py` (additive merge into `~/.claude/settings.json`). Claude Code emits:
-
-- **Logs** → `POST /v1/logs` — tool-use events with full attributes, `tool_parameters` JSON for MCP tool identity.
-- **Metrics** → `POST /v1/metrics` — counter increments for `claude_code.{commit, pull_request, lines_of_code}.count` etc.
-
-Per the build spec contract:
-- **Always return 200.** Claude Code does not retry on 200, so a malformed batch must drop poisoned rows but not fail the request.
-- **Per-row try/except inside the batch** so one bad row doesn't poison the rest.
-- **Inactive runtimes get their rows dropped** (counted to stderr) — see `13-runtime-lifecycle.md`.
+The OTLP fast path was designed to consume Claude Code's telemetry stream (logs at `POST /v1/logs`, metrics at `POST /v1/metrics`) for live tool events. The handlers are not currently registered. → `otel-ingest.md` for the original contract.
 
 ## Per-adapter ingest
 
@@ -143,9 +136,7 @@ O(rows) but rows is small (~hundreds) so this is cheap.
 
 ## MCP tool identity
 
-When OTLP is on: `POST /v1/logs` carries `tool_name='mcp_tool'` with `tool_parameters` JSON containing `mcp_server_name` + `mcp_tool_name` (only when `OTEL_LOG_TOOL_DETAILS=1`).
-
-When OTLP is off: fall back to parsing `mcp__<server>__<tool>` from the JSONL side (Claude Code's tool-use blocks for MCP calls).
+Today the JSONL side is the only source: parse `mcp__<server>__<tool>` from Claude Code's tool-use blocks. When the OTLP path is re-introduced, the OTLP envelope will carry `tool_name='mcp_tool'` with `tool_parameters` JSON containing `mcp_server_name` + `mcp_tool_name` (only when `OTEL_LOG_TOOL_DETAILS=1`).
 
 ## Productivity counters are deltas, not monotonic
 

@@ -19,8 +19,8 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    ┌──────────────────────────────────────────────────────┐
    │  scripts/server.py — FastAPI on 127.0.0.1:8765       │
    │                                                      │
-   │   /api/* (60+ endpoints)        /v1/logs /v1/metrics │
-   │   ui/dist (static files)        OTLP from Claude     │
+   │   /api/* (~80 endpoints)                             │
+   │   ui/dist (static files)                             │
    │                                                      │
    │   3 lifespan loops:                                  │
    │     • JSONL sync         every 120 s                 │
@@ -83,7 +83,7 @@ Two processes because the dispatcher needs to be alive even when the dashboard i
    - Claude Code: `~/.claude/projects/<hash>/<sid>.jsonl` (one file per session).
    - Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl`.
 
-2. **OTLP push** from Claude Code (when `setup_otel.py` has been run): real-time tool-event stream to `/v1/logs` and `/v1/metrics`.
+2. **OTLP push** (reserved) — a real-time tool-event stream from Claude Code to `/v1/logs` and `/v1/metrics`. Documented in `otel-ingest.md` but not currently wired in `scripts/server.py`.
 
 ### Ingest
 
@@ -106,7 +106,7 @@ Every UI panel issues HTTP requests to `/api/*` endpoints. Each endpoint:
 - Joins `sessions` whenever it touches `tool_calls` or `session_token_deltas` (those tables don't carry runtime — the FK inherits it).
 - Returns runtime-isolated numbers: switching workspaces never bleeds Claude data into a Codex view.
 
-The runtime-agnostic endpoints (health, runtimes registry, runtime manifest, sync trigger, OTLP ingest) are explicitly enumerated in [`15-multi-runtime-seam.md`](15-multi-runtime-seam.md).
+The runtime-agnostic endpoints (health, runtimes registry, runtime manifest, sync trigger, decisions, actions) are explicitly enumerated in [`multi-runtime-seam.md`](multi-runtime-seam.md).
 
 ## Storage
 
@@ -202,8 +202,7 @@ mission-control/
 │   │   ├── codex.py
 │   │   └── rates.py       # rate-card cache + cost calc
 │   ├── intelligence.py    # patterns intelligence pipeline
-│   ├── charter.py         # harness charter compute
-│   └── setup_otel.py      # additive merge into ~/.claude/settings.json
+│   └── charter.py         # harness charter compute
 ├── ui/src/
 │   ├── routes/            # TanStack Router file-based routes
 │   ├── lib/

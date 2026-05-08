@@ -190,7 +190,12 @@ export function DiffView({ diff }: { diff: string }) {
   }
   const lines = diff.split('\n');
   return (
-    <pre className="overflow-x-auto whitespace-pre rounded-md border bg-muted/30 px-3 py-2 font-mono text-[11px] leading-[1.55] tabular-nums">
+    // `whitespace-pre-wrap` preserves indentation but wraps long lines to the
+    // next row inside the same diff column. `break-all` lets unbroken tokens
+    // (long URLs, hashes, file paths) break mid-string when wrapping isn't
+    // enough on its own — necessary inside a fixed-width side sheet where
+    // horizontal scroll would push content past the viewport.
+    <pre className="w-full max-w-full whitespace-pre-wrap break-all rounded-md border bg-muted/30 px-3 py-2 font-mono text-[11px] leading-[1.55] tabular-nums">
       {lines.map((ln, i) => (
         <div key={i} className={cn('px-1', toneFor(ln))}>{ln || '\u00A0'}</div>
       ))}

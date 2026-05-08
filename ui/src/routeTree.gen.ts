@@ -13,7 +13,6 @@ import { Route as TodayRouteImport } from './routes/today'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ScanRouteImport } from './routes/scan'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
-import { Route as NotesArchiveRouteImport } from './routes/notes-archive'
 import { Route as LiveRouteImport } from './routes/live'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as HarnessRouteImport } from './routes/harness'
@@ -33,9 +32,7 @@ import { Route as SealIdRouteImport } from './routes/seal/$id'
 import { Route as ReplayIdRouteImport } from './routes/replay.$id'
 import { Route as ProjectSlugRouteImport } from './routes/project.$slug'
 import { Route as PatternsIdRouteImport } from './routes/patterns.$id'
-import { Route as NotesIdRouteImport } from './routes/notes/$id'
 import { Route as Engineer360IdRouteImport } from './routes/engineer-360.$id'
-import { Route as DetailTechniqueRouteImport } from './routes/detail.$technique'
 import { Route as DecisionIdRouteImport } from './routes/decision.$id'
 import { Route as HarnessCharterComponentLensRouteImport } from './routes/harness.charter.$component.$lens'
 
@@ -57,11 +54,6 @@ const ScanRoute = ScanRouteImport.update({
 const OnboardingRoute = OnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const NotesArchiveRoute = NotesArchiveRouteImport.update({
-  id: '/notes-archive',
-  path: '/notes-archive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LiveRoute = LiveRouteImport.update({
@@ -159,20 +151,10 @@ const PatternsIdRoute = PatternsIdRouteImport.update({
   path: '/patterns/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const NotesIdRoute = NotesIdRouteImport.update({
-  id: '/notes/$id',
-  path: '/notes/$id',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const Engineer360IdRoute = Engineer360IdRouteImport.update({
   id: '/$id',
   path: '/$id',
   getParentRoute: () => Engineer360Route,
-} as any)
-const DetailTechniqueRoute = DetailTechniqueRouteImport.update({
-  id: '/detail/$technique',
-  path: '/detail/$technique',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const DecisionIdRoute = DecisionIdRouteImport.update({
   id: '/decision/$id',
@@ -199,15 +181,12 @@ export interface FileRoutesByFullPath {
   '/harness': typeof HarnessRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
-  '/notes-archive': typeof NotesArchiveRoute
   '/onboarding': typeof OnboardingRoute
   '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
   '/decision/$id': typeof DecisionIdRoute
-  '/detail/$technique': typeof DetailTechniqueRoute
   '/engineer-360/$id': typeof Engineer360IdRoute
-  '/notes/$id': typeof NotesIdRoute
   '/patterns/$id': typeof PatternsIdRoute
   '/project/$slug': typeof ProjectSlugRoute
   '/replay/$id': typeof ReplayIdRoute
@@ -229,15 +208,12 @@ export interface FileRoutesByTo {
   '/harness': typeof HarnessRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
-  '/notes-archive': typeof NotesArchiveRoute
   '/onboarding': typeof OnboardingRoute
   '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
   '/decision/$id': typeof DecisionIdRoute
-  '/detail/$technique': typeof DetailTechniqueRoute
   '/engineer-360/$id': typeof Engineer360IdRoute
-  '/notes/$id': typeof NotesIdRoute
   '/patterns/$id': typeof PatternsIdRoute
   '/project/$slug': typeof ProjectSlugRoute
   '/replay/$id': typeof ReplayIdRoute
@@ -261,15 +237,12 @@ export interface FileRoutesById {
   '/harness': typeof HarnessRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
-  '/notes-archive': typeof NotesArchiveRoute
   '/onboarding': typeof OnboardingRoute
   '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
   '/decision/$id': typeof DecisionIdRoute
-  '/detail/$technique': typeof DetailTechniqueRoute
   '/engineer-360/$id': typeof Engineer360IdRoute
-  '/notes/$id': typeof NotesIdRoute
   '/patterns/$id': typeof PatternsIdRoute
   '/project/$slug': typeof ProjectSlugRoute
   '/replay/$id': typeof ReplayIdRoute
@@ -294,15 +267,12 @@ export interface FileRouteTypes {
     | '/harness'
     | '/library'
     | '/live'
-    | '/notes-archive'
     | '/onboarding'
     | '/scan'
     | '/settings'
     | '/today'
     | '/decision/$id'
-    | '/detail/$technique'
     | '/engineer-360/$id'
-    | '/notes/$id'
     | '/patterns/$id'
     | '/project/$slug'
     | '/replay/$id'
@@ -324,15 +294,12 @@ export interface FileRouteTypes {
     | '/harness'
     | '/library'
     | '/live'
-    | '/notes-archive'
     | '/onboarding'
     | '/scan'
     | '/settings'
     | '/today'
     | '/decision/$id'
-    | '/detail/$technique'
     | '/engineer-360/$id'
-    | '/notes/$id'
     | '/patterns/$id'
     | '/project/$slug'
     | '/replay/$id'
@@ -355,15 +322,12 @@ export interface FileRouteTypes {
     | '/harness'
     | '/library'
     | '/live'
-    | '/notes-archive'
     | '/onboarding'
     | '/scan'
     | '/settings'
     | '/today'
     | '/decision/$id'
-    | '/detail/$technique'
     | '/engineer-360/$id'
-    | '/notes/$id'
     | '/patterns/$id'
     | '/project/$slug'
     | '/replay/$id'
@@ -387,14 +351,11 @@ export interface RootRouteChildren {
   HarnessRoute: typeof HarnessRouteWithChildren
   LibraryRoute: typeof LibraryRoute
   LiveRoute: typeof LiveRoute
-  NotesArchiveRoute: typeof NotesArchiveRoute
   OnboardingRoute: typeof OnboardingRoute
   ScanRoute: typeof ScanRoute
   SettingsRoute: typeof SettingsRoute
   TodayRoute: typeof TodayRoute
   DecisionIdRoute: typeof DecisionIdRoute
-  DetailTechniqueRoute: typeof DetailTechniqueRoute
-  NotesIdRoute: typeof NotesIdRoute
   PatternsIdRoute: typeof PatternsIdRoute
   ProjectSlugRoute: typeof ProjectSlugRoute
   ReplayIdRoute: typeof ReplayIdRoute
@@ -431,13 +392,6 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof OnboardingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/notes-archive': {
-      id: '/notes-archive'
-      path: '/notes-archive'
-      fullPath: '/notes-archive'
-      preLoaderRoute: typeof NotesArchiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/live': {
@@ -573,26 +527,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PatternsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/notes/$id': {
-      id: '/notes/$id'
-      path: '/notes/$id'
-      fullPath: '/notes/$id'
-      preLoaderRoute: typeof NotesIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/engineer-360/$id': {
       id: '/engineer-360/$id'
       path: '/$id'
       fullPath: '/engineer-360/$id'
       preLoaderRoute: typeof Engineer360IdRouteImport
       parentRoute: typeof Engineer360Route
-    }
-    '/detail/$technique': {
-      id: '/detail/$technique'
-      path: '/detail/$technique'
-      fullPath: '/detail/$technique'
-      preLoaderRoute: typeof DetailTechniqueRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/decision/$id': {
       id: '/decision/$id'
@@ -649,14 +589,11 @@ const rootRouteChildren: RootRouteChildren = {
   HarnessRoute: HarnessRouteWithChildren,
   LibraryRoute: LibraryRoute,
   LiveRoute: LiveRoute,
-  NotesArchiveRoute: NotesArchiveRoute,
   OnboardingRoute: OnboardingRoute,
   ScanRoute: ScanRoute,
   SettingsRoute: SettingsRoute,
   TodayRoute: TodayRoute,
   DecisionIdRoute: DecisionIdRoute,
-  DetailTechniqueRoute: DetailTechniqueRoute,
-  NotesIdRoute: NotesIdRoute,
   PatternsIdRoute: PatternsIdRoute,
   ProjectSlugRoute: ProjectSlugRoute,
   ReplayIdRoute: ReplayIdRoute,

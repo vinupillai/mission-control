@@ -25,25 +25,15 @@ const LibraryPatternsBriefing = lazy(() =>
     default: m.LibraryPatternsBriefing,
   })),
 );
-const LibraryAggregatesTab = lazy(() =>
-  import('@/components/widgets/LibraryAggregatesTab').then((m) => ({
-    default: m.LibraryAggregatesTab,
-  })),
-);
 // Heavy tabs are code-split. Each carries its own data hooks + charts; loading
 // them lazily trims the initial dashboard bundle by >40%. The skeleton heights
 // roughly match each tab's first paint so layout doesn't jolt.
 const LibraryCatalogueTab    = lazy(() => import('@/components/widgets/LibraryCatalogueTab').then((m) => ({ default: m.LibraryCatalogueTab })));
-const LibraryNotesTab        = lazy(() => import('@/components/widgets/LibraryNotesTab').then((m) => ({ default: m.LibraryNotesTab })));
 const ContextCacheTab        = lazy(() => import('@/components/widgets/ContextCacheTab').then((m) => ({ default: m.ContextCacheTab })));
 const ContextHealthTab       = lazy(() => import('@/components/widgets/ContextHealthTab').then((m) => ({ default: m.ContextHealthTab })));
 const ContextDegradationTab  = lazy(() => import('@/components/widgets/ContextDegradationTab').then((m) => ({ default: m.ContextDegradationTab })));
 const LiveNowTab             = lazy(() => import('@/components/widgets/LiveNowTab').then((m) => ({ default: m.LiveNowTab })));
 const HarnessSubagentsTab    = lazy(() => import('@/components/widgets/HarnessSubagentsTab').then((m) => ({ default: m.HarnessSubagentsTab })));
-// Detectors retired in Dispatch 5; backend endpoint stays for future fold-in
-// to per-component sensor sections.
-// HarnessCohortsTab is now mounted under /library?tab=cohorts (Dispatch 5).
-const HarnessCohortsTab      = lazy(() => import('@/components/widgets/HarnessCohortsTab').then((m) => ({ default: m.HarnessCohortsTab })));
 // MCP + Skills restored as standalone harness tabs 2026-05-09 — replaced
 // the Extensibility shell which mixed YAML doctrine inventory with
 // telemetry. Each now carries a zero-call insight (idle MCP / idle skills).
@@ -115,6 +105,16 @@ const STALE_TAB_REDIRECTS: Record<string, { to: string; search?: Record<string, 
   // and MCP, while promising drift-forensics that never shipped. Tools
   // is the closest entity-relationship surface for stale links.
   'harness:graph':          { to: '/harness', search: { tab: 'tools' } },
+  // Library cleanup 2026-05-09 — three tabs dropped against the MC
+  // philosophy filter (telemetry / no duplication / hand-crafted):
+  //   - Aggregates: duplicated /today (CalendarHeatmap + HourOfDay +
+  //     WhereTokensWent already cover the same data).
+  //   - Notes: editorial diary, not telemetry; empty for most users.
+  //   - Cohorts: power-user filter grammar; the "did intervention X
+  //     help?" question already lands per-pattern in PatternsBriefing.
+  'library:aggregates':     { to: '/today' },
+  'library:notes':          { to: '/library', search: { tab: 'patterns' } },
+  'library:cohorts':        { to: '/library', search: { tab: 'patterns' } },
 };
 
 /**
@@ -677,10 +677,7 @@ function renderTabBody(
 
   const lazyNode =
     hubKey === 'library' && tabValue === 'patterns'     ? <LibraryPatternsBriefing /> :
-    hubKey === 'library' && tabValue === 'aggregates'   ? <LibraryAggregatesTab /> :
     hubKey === 'library' && tabValue === 'catalogue'    ? <LibraryCatalogueTab /> :
-    hubKey === 'library' && tabValue === 'notes'        ? <LibraryNotesTab /> :
-    hubKey === 'library' && tabValue === 'cohorts'      ? <HarnessCohortsTab /> :
     hubKey === 'context' && tabValue === 'health'       ? <ContextHealthTab /> :
     hubKey === 'context' && tabValue === 'degradation'  ? <ContextDegradationTab /> :
     hubKey === 'context' && tabValue === 'cache'        ? <ContextCacheTab /> :

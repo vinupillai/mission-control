@@ -32,8 +32,8 @@ No `fetch()` calls outside `ui/src/lib/api.ts`. The `get()` / `post()` / `del()`
 - `/api/runtime/manifest`
 - `/api/health`
 - `/api/sync`
-- `/v1/logs`
-- `/v1/metrics`
+- `/v1/logs` (reserved — OTLP handlers are not currently registered)
+- `/v1/metrics` (reserved — OTLP handlers are not currently registered)
 
 Any new agnostic endpoint must be added to this list.
 
@@ -53,7 +53,7 @@ The agnostic endpoints are listed in `RUNTIME_AGNOSTIC_PREFIXES` (frontend) and 
 - `/api/sync`
 - `/api/decisions/*`
 - `/api/actions/*` (POST endpoints — substrate writes carry their own runtime via the request body)
-- `/v1/logs` + `/v1/metrics` (OTLP)
+- `/v1/logs` + `/v1/metrics` (OTLP — reserved; handlers not currently registered)
 - `/api/harness/practice` (reads `~/dna/*.jsonl`, runtime-agnostic personal logs)
 - `/api/patterns/intelligence/refresh` (cache invalidation)
 

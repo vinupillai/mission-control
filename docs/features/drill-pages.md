@@ -1,5 +1,5 @@
 ---
-purpose: drill-in pages — Session, Replay, Tool, Cost, Project, Decision, Compose, Scan
+purpose: drill-in pages — Session, Replay, Tool, Cost, Project, Decision, Compose, Scan, Seal, E-stop
 canonical_for: detail surfaces
 loads_with: 30-visualizations.md · 12-runtime-adapter.md (parse_replay) · 41-dispatcher.md (Compose)
 ---
@@ -122,18 +122,6 @@ When the user replies, posts to the decision's resolve endpoint, which writes to
 
 → `41-dispatcher.md` for the dispatcher side.
 
-## `/detail/{technique}` — Technique detail
-
-`TechniqueDetailPage`. The drill for a sealed catalogue entry.
-
-### Panels
-
-- **Identity** — name, description, source detector, sealed date.
-- **Adoption sparkline** — uses-per-day over 60d.
-- **POP-gate trajectory** — line chart with the threshold marked.
-- **Apply CTAs** — install variants (skill, hook, agent, etc.) of this technique.
-- **Provenance** — the patterns / sessions that led to sealing.
-
 ## `/compose` — Task composer
 
 `ComposePage`. Capability gate: `requires: ['task_dispatcher']`.
@@ -159,10 +147,6 @@ The promotion flow for a candidate technique. Confirm sheet that flips a candida
 Wax-coloured danger-zone confirmation. Kills only dispatched children — interactive `claude` sessions in other terminals survive (PID-marker file mechanism, since macOS 12+ blocks env-disclosure at user privilege).
 
 → `62-permissions-and-security.md` for the PID-marker design.
-
-## `/notes-archive` and `/notes/{id}`
-
-Field-notes archive (TOC) and individual note permalink. Read-only markdown rendered with the dashboard's prose styles.
 
 ## `/author`
 

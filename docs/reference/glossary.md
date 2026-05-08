@@ -18,7 +18,7 @@ A closing-loop mutation against the active runtime's substrate: `create-skill`, 
 One of seven non-negotiable principles defined in `~/dna/harness-dna.md`: model-reasons-harness-enforces, graduated layering, append-only auditability, context-as-scarce-resource, fail-closed, coordination simplicity, harness-first. Applied to every architecture decision in this codebase.
 
 ### Charter
-The 7-component × 2-lens (control / extension) doctrine matrix that organises the Harness hub. The components: agent loop, tool surface, permissions, context, extensibility, persistence, sub-agents. → `23-screens-harness.md`.
+The 7-component × 2-lens (control / extension) doctrine matrix that organises the Harness hub. The components: agent loop, tool surface, permissions, context, extensibility, persistence, sub-agents. The Harness hub renders five of these as standalone tabs (Loop, Tools, MCP, Skills, Sub-agents); permissions / context / persistence / extensibility are surfaced inside Charter cells rather than as separate tabs. → `harness-engineering.md`.
 
 ### Capability
 A short string declared by a runtime adapter (`sessions`, `skills`, `mcp`, `goals`, `prompt_cache_anthropic`, etc.) that tabs and components gate on. The full set lives in `scripts/runtimes/manifest.py:EXTENDED_CAPABILITIES`; mirrored client-side in `ui/src/lib/api.ts:RuntimeCapability`. Tabs declare `requires: RuntimeCapability[]` in `lib/routes.ts`. → `12-runtime-adapter.md`.
@@ -34,9 +34,6 @@ The pattern: detector observes a defect → emits an action → user clicks Appl
 
 ### Ceremonial report
 An on-demand, opt-in synthesis of past prompts for a chosen window, produced by the Engineer 360° hub and rendered as a paged diary. "Ceremonial" because you generate one when you want a reckoning — never on a schedule. The report row persists forever; future views never re-pay the LLM. → `engineer-360.md`.
-
-### Cohort
-A subset of sessions that match a filter (e.g. "all sessions on opus-4-7 with `Bash` tool calls > 50"). The Cohorts tab in Library compares two cohorts side-by-side. The harness hub uses cohorts for A/B-style experiments.
 
 ### Concept-shaped
 An algorithm whose math differs across runtimes. The cache amortization is concept-shaped: Anthropic models split `cache_create` (premium) and `cache_read` (cheap); OpenAI's is implicit. Concept-shaped logic lives in the adapter (`compute_cache_summary`, `compute_amortization_summary`); endpoints stay thin.
@@ -78,7 +75,7 @@ Daily aggregations use SQLite's `DATE(ts, 'localtime')` so a 22:00 PDT session l
 The full snapshot served at `GET /api/runtime/manifest?id=<runtime>`. Carries `vocab` (every brand/file/command label that varies per runtime), `substrate` (paths), `action_paths` (per-action write paths), `capabilities`, `models`, `primitives`. The single seam between adapter and rest of system. Components read every label / path / gate off this. → `12-runtime-adapter.md`.
 
 ### OTLP
-OpenTelemetry Protocol. Claude Code emits its own telemetry (logs + metrics) to the OTLP HTTP endpoints `/v1/logs` and `/v1/metrics` when configured. Mission Control's server accepts these for the live tool-event fast path (no need to wait for session end). → `51-otel-ingest.md`.
+OpenTelemetry Protocol. The original design carried a fast-path ingest at `POST /v1/logs` and `POST /v1/metrics` for live tool events; the architecture docs and SystemPage still reference it. The handlers and the `setup_otel.py` helper are not currently registered in `scripts/server.py` — Live and Today derive from the JSONL sync loop instead. → `otel-ingest.md` for the original contract.
 
 ### Map-reduce pipeline
 The Engineer 360° generation strategy: an N-way parallel "map" (one synopsis per session, with system-prompt caching for ~10× savings on calls 2..N) feeds three "reduce" stages — story (editor's letter + chapters), patterns (atlas + connections + strengths + gaps + seeds + quotes), forward (agenda + closing). Each stage writes its progress + partial output to disk so a failure mid-stage doesn't lose the cheaper work that already finished. → `engineer-360.md`.
@@ -91,9 +88,6 @@ Engineer 360° report section. Ventures the engineer could BUILD as a new produc
 
 ### Pillar
 One of two top-level lenses on every session. Pillar 1 = context management (the Today / Live / Context hubs). Pillar 2 = harness engineering (the Harness hub).
-
-### Pop gate
-"Probability of Promotion" — a threshold a candidate technique must pass before promotion to the sealed catalogue. Surfaced as a trajectory line on technique-detail pages.
 
 ### Primitive
 Two senses:

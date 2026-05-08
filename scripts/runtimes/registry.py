@@ -15,7 +15,10 @@ from typing import Dict, List, Optional
 
 from .base import RuntimeAdapter, RuntimeMetadata
 from .claude_code import ClaudeCodeAdapter
-from .codex import CodexAdapter
+# Codex runtime is temporarily disabled (2026-05-09). The adapter file
+# still ships in the package; reinstating Codex is a one-line change —
+# uncomment the import below and the matching REGISTRY.register() call.
+# from .codex import CodexAdapter
 
 
 class _RuntimeRegistry:
@@ -86,7 +89,7 @@ class _RuntimeRegistry:
 
 REGISTRY = _RuntimeRegistry()
 REGISTRY.register(ClaudeCodeAdapter())
-REGISTRY.register(CodexAdapter())
+# REGISTRY.register(CodexAdapter())  # disabled 2026-05-09
 
 # When GeminiCliAdapter (or future runtimes) lands, it self-registers at
 # import time below this line. The seam is intentionally shaped so adding

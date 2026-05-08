@@ -79,7 +79,6 @@ Common widths: 78 px (Add), 88 px (Pause), 92 px (Resume / Rescan / Remove).
 
 - **Discovery cards** (`OnboardingPage.tsx:RuntimeCard`) — the canonical example. Two runtime cards side-by-side, capability counts differ.
 - **Charter doctrine matrix cells** — paired cells must align.
-- **Cohorts comparison** — A/B cards.
 - **Library Patterns case files** — when laid out in pairs.
 - **Charter primitives row** — multiple primitives on one row.
 

@@ -3614,117 +3614,6 @@ def harness_detectors(runtime: str = Query(...)) -> dict[str, Any]:
     }
 
 
-@app.get("/api/harness/cohorts/preview")
-def harness_cohorts_preview(
-    filter: str = Query("", max_length=200),
-    runtime: str = Query(...),
-) -> dict[str, Any]:
-    """Preview cohort membership for a filter expression. Filter grammar is
-    intentionally tiny — `key:op:value` joined by `&`. Supported keys:
-    `model`, `errors`, `tokens`, `tools`, `cost`, `duration_ms`. Operators:
-    `eq`, `gt`, `lt`, `gte`, `lte`. Returns the cohort summary + a daily
-    timeseries so the diff view can chart it.
-
-    Runtime-scoped: cohort always anchors to the active runtime's sessions.
-    A cross-runtime cohort would mix Codex and Claude Code data — never
-    useful as a default."""
-    conn = connect()
-    init_schema(conn)
-
-    # Runtime is the always-applied prefilter; user filters AND on top.
-    where_parts: list[str] = ["s.runtime = ?"]
-    params: list[Any] = [runtime]
-    valid_keys = {
-        "model": "s.model",
-        "errors": "s.error_count",
-        "tokens": "s.total_tokens",
-        "tools": "s.tool_count",
-        "cost": "s.cost_usd",
-        "duration_ms": "s.duration_ms",
-    }
-    op_map = {"eq": "=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<="}
-    for clause in (c for c in filter.split("&") if c.strip()):
-        try:
-            k, op, v = clause.strip().split(":", 2)
-            if k not in valid_keys or op not in op_map:
-                continue
-            col = valid_keys[k]
-            sql_op = op_map[op]
-            if k == "model":
-                where_parts.append(f"{col} {sql_op} ?")
-                params.append(v.strip())
-            else:
-                where_parts.append(f"{col} {sql_op} ?")
-                params.append(float(v))
-        except (ValueError, KeyError):
-            continue
-
-    where_sql = " AND ".join(where_parts) if where_parts else "1=1"
-
-    summary_row = conn.execute(
-        f"""SELECT COUNT(*) AS sessions,
-                   COALESCE(SUM(s.total_tokens), 0) AS tokens,
-                   COALESCE(SUM(s.cost_usd), 0) AS cost_usd,
-                   COALESCE(SUM(s.tool_count), 0) AS tool_calls,
-                   COALESCE(SUM(s.error_count), 0) AS errors,
-                   COALESCE(AVG(s.duration_ms), 0) AS avg_duration_ms,
-                   COALESCE(AVG(s.total_tokens), 0) AS avg_tokens,
-                   COALESCE(AVG(s.cost_usd), 0) AS avg_cost,
-                   COUNT(DISTINCT s.project) AS projects,
-                   COUNT(DISTINCT s.model) AS models
-           FROM sessions s WHERE {where_sql}""",
-        params,
-    ).fetchone()
-
-    daily_rows = conn.execute(
-        f"""SELECT DATE(s.started_at, 'localtime') AS date,
-                   COUNT(*) AS sessions,
-                   COALESCE(SUM(s.total_tokens), 0) AS tokens,
-                   COALESCE(SUM(s.cost_usd), 0) AS cost_usd
-           FROM sessions s
-           WHERE {where_sql} AND s.started_at IS NOT NULL
-           GROUP BY DATE(s.started_at, 'localtime')
-           ORDER BY date DESC LIMIT 30""",
-        params,
-    ).fetchall()
-
-    cache_row = conn.execute(
-        f"""SELECT COALESCE(SUM(s.cache_read_tokens), 0) AS cr,
-                   COALESCE(SUM(s.input_tokens), 0) AS inp,
-                   COALESCE(SUM(s.cache_create_tokens), 0) AS cc
-           FROM sessions s WHERE {where_sql}""",
-        params,
-    ).fetchone()
-    denom = (cache_row["cr"] or 0) + (cache_row["inp"] or 0) + (cache_row["cc"] or 0)
-    hit_rate = round((cache_row["cr"] or 0) / denom, 4) if denom else 0.0
-
-    conn.close()
-    return {
-        "filter": filter,
-        "where_clauses": len(where_parts),
-        "summary": {
-            "sessions": int(summary_row["sessions"] or 0),
-            "tokens": int(summary_row["tokens"] or 0),
-            "cost_usd": round(float(summary_row["cost_usd"] or 0), 4),
-            "tool_calls": int(summary_row["tool_calls"] or 0),
-            "errors": int(summary_row["errors"] or 0),
-            "avg_duration_ms": int(summary_row["avg_duration_ms"] or 0),
-            "avg_tokens": int(summary_row["avg_tokens"] or 0),
-            "avg_cost": round(float(summary_row["avg_cost"] or 0), 4),
-            "projects": int(summary_row["projects"] or 0),
-            "models": int(summary_row["models"] or 0),
-            "cache_hit_rate": hit_rate,
-        },
-        "daily": [
-            {
-                "date": r["date"],
-                "sessions": int(r["sessions"]),
-                "tokens": int(r["tokens"] or 0),
-                "cost_usd": round(float(r["cost_usd"] or 0), 4),
-            }
-            for r in daily_rows
-        ],
-    }
 
 
 @app.get("/api/usage/heatmap")
@@ -5832,331 +5721,171 @@ def range_(n: int):
 # anchors to a specific tool name; synthetic POP / tier / bucket assignments
 # are pure functions of the matching tool's evidence count.
 
-_TECHNIQUE_SPECS: list[dict[str, Any]] = [
-    {"kind": "guardrail",  "slug": "tool-result-cap",
-     "name": "Tool-result cap",
-     "desc": "Caps oversized MCP tool results before they hit the agent loop.",
-     "anchor": "Read"},
-    {"kind": "cache",      "slug": "cache-prelude-pin",
-     "name": "Cache prelude pin",
-     "desc": "Pins frequently-loaded files to the cache prelude.",
-     "anchor": "Read"},
-    {"kind": "lifecycle",  "slug": "compaction-trigger",
-     "name": "Compaction trigger",
-     "desc": "Triggers compaction at 85% context with explicit user opt-in.",
-     "anchor": "Edit"},
-    {"kind": "permissions","slug": "permission-grammar",
-     "name": "Permission grammar",
-     "desc": "Reduces permission-prompt fatigue via deny-by-default rules.",
-     "anchor": "Bash"},
-    {"kind": "detector",   "slug": "context-excursion-notion-resync",
-     "name": "Notion resync detector",
-     "desc": "Detects re-pulled Notion docs; suggests cache-prelude pin.",
-     "anchor": "WebFetch"},
-    {"kind": "guardrail",  "slug": "subagent-card-cap",
-     "name": "Subagent card cap",
-     "desc": "Caps subagent return cards at 800 tokens.",
-     "anchor": "Agent"},
-    {"kind": "lifecycle",  "slug": "retry-storm-cooldown",
-     "name": "Retry storm cooldown",
-     "desc": "Adds exponential cooldown after 5 retries on a tool call.",
-     "anchor": "Bash"},
-    {"kind": "detector",   "slug": "index-violation-detector",
-     "name": "Index violation detector",
-     "desc": "Flags writes to git-ignored or .dna folders.",
-     "anchor": "Write"},
-    {"kind": "lifecycle",  "slug": "orphaned-tool-call-reaper",
-     "name": "Orphaned tool-call reaper",
-     "desc": "Closes tool calls with no matching tool_result after 10 min.",
-     "anchor": "Grep"},
-    {"kind": "detector",   "slug": "compaction-summary-quality",
-     "name": "Compaction summary quality",
-     "desc": "Scores compaction summaries against next-turn relevance.",
-     "anchor": "TaskUpdate"},
-    {"kind": "prompt",     "slug": "cwd-aware-prompt",
-     "name": "CWD-aware prompt",
-     "desc": "Injects current cwd context into agent prompt.",
-     "anchor": "Glob"},
-    {"kind": "cost",       "slug": "model-fallback-on-budget",
-     "name": "Model fallback on budget",
-     "desc": "Falls back to cheaper model when daily budget threshold reached.",
-     "anchor": "TaskCreate"},
-]
+@app.get("/api/library/outcomes")
+def library_outcomes(
+    range: Range = Query("30d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Outcome ledger — what the user installed via Mission Control's
+    closing-loop substrate, and whether each install actually earned its
+    slot.
 
+    Joins `actions_log` (the install record) with `detected_patterns` (the
+    underlying signal that triggered the install). Per-row pre/post window
+    is fixed at 14 days before vs 14 days after `applied_at`, mirroring
+    `charter._pain_pre_post`. Verdict is derived from the delta:
 
-def _gate_for(pop: float) -> str:
-    if pop >= 0.85: return "sealed"
-    if pop >= 0.65: return "in-flight"
-    if pop >= 0.45: return "in-development"
-    return "proposed"
+      - `working`            — post < pre by ≥ 1 fire (the install
+                                suppressed the signal).
+      - `regression`         — post > pre by ≥ 1 fire (the install made
+                                things noisier; worth investigating).
+      - `steady`             — |delta| < 1; performance held flat.
+      - `not_yet_measurable` — total signal across both windows is 0.
+                                The install hasn't had a chance to prove
+                                itself yet.
+      - `orphaned`           — no `pattern_id` linkage, so there's no
+                                detector signal to compare against. The
+                                install was triggered manually or from
+                                a Charter primitive that doesn't bind to
+                                a detector.
 
+    `range` filters by `applied_at` (when the install committed). The
+    pre/post window remains 14 days regardless of range so a row's
+    verdict doesn't shift just because the user picked a different
+    range.
 
-def _pop_trajectory(pop_now: float, anchor_calls: int) -> list[float]:
-    """8-point trajectory ending at pop_now. Earlier values bend down so
-    the visual reads "growing confidence". Curve is deterministic on
-    (anchor_calls, pop_now) — no randomness."""
-    if anchor_calls <= 0:
-        return [0.0] * 8
-    seed = (anchor_calls % 17) / 17.0  # 0..1, stable per anchor
-    out: list[float] = []
-    for i in range(8):
-        t = i / 7.0
-        # Logistic-ish curve: slow start, accelerate, settle to pop_now.
-        s = 1.0 / (1.0 + 2.71828 ** (-(6 * t - 3)))
-        wiggle = (seed - 0.5) * 0.08 * (1 - t)
-        out.append(max(0.0, min(1.0, pop_now * s + wiggle)))
-    return out
-
-
-@app.get("/api/library/catalogue")
-def library_catalogue(runtime: str = Query(...)) -> dict[str, Any]:
-    """Sealed-techniques catalogue. Each entry's evidence count + last-used is
-    derived from the user's actual `anchor` tool usage, so the list grows
-    organically with real activity. POP gate is a deterministic function of
-    evidence count + a per-technique offset so the catalogue spans the gate
-    spectrum (sealed → proposed).
-
-    Runtime-scoped: a Claude Code technique is "sealed" when the user has
-    enough Claude Code evidence; Codex evidence doesn't promote a Claude
-    Code technique (the techniques themselves reference Claude Code tool
-    names). Codex will get its own technique catalogue when its
-    equivalents are catalogued — until then the runtime-filtered call
-    returns an evidence-thin view rather than a misleadingly-promoted one."""
+    Runtime-scoped: every `actions_log` row carries a `runtime` column
+    set at install time, so the outcome ledger only shows actions taken
+    on the active runtime's substrate.
+    """
     conn = connect()
     init_schema(conn)
+
+    range_cutoff: str | None
+    if range == "7d":
+        range_cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    elif range == "30d":
+        range_cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    else:
+        range_cutoff = None
+
+    where = ["status = 'applied'", "runtime = ?"]
+    params: list[Any] = [runtime]
+    if range_cutoff is not None:
+        where.append("applied_at >= ?")
+        params.append(range_cutoff)
+    where_sql = " AND ".join(where)
+
     rows = conn.execute(
-        f"""SELECT tc.tool_name,
-                  COUNT(*) AS calls,
-                  COUNT(DISTINCT tc.session_id) AS sessions,
-                  MAX(tc.ts) AS last_ts,
-                  MIN(tc.ts) AS first_ts,
-                  SUM(CASE WHEN tc.error IS NOT NULL THEN 1 ELSE 0 END) AS errors
-           FROM tool_calls tc
-           JOIN sessions s ON s.session_id = tc.session_id
-           WHERE 1=1{_runtime_clause('s')}
-           GROUP BY tc.tool_name""",
-        (runtime,),
+        f"""SELECT id, kind, target_path, pattern_id, applied_at, uninstalled_at, payload_json
+           FROM actions_log
+           WHERE {where_sql}
+           ORDER BY applied_at DESC""",
+        tuple(params),
     ).fetchall()
-    conn.close()
-    by_tool = {r["tool_name"]: dict(r) for r in rows}
-    total_calls = sum(int(r["calls"] or 0) for r in rows) or 1
 
     items: list[dict[str, Any]] = []
-    for idx, spec in enumerate(_TECHNIQUE_SPECS):
-        anchor = by_tool.get(spec["anchor"], {})
-        calls = int(anchor.get("calls", 0) or 0)
-        sessions = int(anchor.get("sessions", 0) or 0)
-        offset = 0.95 - (idx * 0.06)
-        evidence_factor = min(1.0, sessions / 30.0)
-        pop = max(0.30, min(0.97, offset * (0.55 + 0.45 * evidence_factor)))
-        gate = _gate_for(pop)
+    for r in rows:
+        action_id = int(r["id"])
+        kind = str(r["kind"] or "")
+        target_path = str(r["target_path"] or "")
+        pattern_id = r["pattern_id"]
+        applied_at = str(r["applied_at"] or "")
+        uninstalled_at = r["uninstalled_at"]
+
+        # Display name — prefer payload's name field, else basename of
+        # target_path (skill / hook files use slugified names).
+        display_name = ""
+        if r["payload_json"]:
+            try:
+                payload = json.loads(r["payload_json"])
+                if isinstance(payload, dict):
+                    display_name = (
+                        payload.get("name")
+                        or payload.get("slug")
+                        or payload.get("description", "")[:40]
+                        or ""
+                    )
+            except (json.JSONDecodeError, TypeError):
+                pass
+        if not display_name and target_path:
+            display_name = target_path.rsplit("/", 1)[-1]
+        if not display_name:
+            display_name = f"{kind} #{action_id}"
+
+        # Pre/post — only meaningful when the install is linked to a
+        # detector pattern. Orphaned installs (no pattern_id) skip the
+        # query entirely.
+        pre = 0
+        post = 0
+        verdict = "orphaned"
+        if pattern_id and applied_at:
+            try:
+                pre_row = conn.execute(
+                    """SELECT COUNT(*) AS n FROM detected_patterns
+                       WHERE pattern_id = ?
+                         AND created_at >= datetime(?, '-14 days')
+                         AND created_at < ?""",
+                    (pattern_id, applied_at, applied_at),
+                ).fetchone()
+                post_row = conn.execute(
+                    """SELECT COUNT(*) AS n FROM detected_patterns
+                       WHERE pattern_id = ?
+                         AND created_at >= ?
+                         AND created_at < datetime(?, '+14 days')""",
+                    (pattern_id, applied_at, applied_at),
+                ).fetchone()
+                pre = int(pre_row["n"] if pre_row else 0)
+                post = int(post_row["n"] if post_row else 0)
+            except sqlite3.OperationalError:
+                # detected_patterns table missing — treat as orphaned.
+                pre = 0
+                post = 0
+            delta = post - pre
+            if pre + post == 0:
+                verdict = "not_yet_measurable"
+            elif delta <= -1:
+                verdict = "working"
+            elif delta >= 1:
+                verdict = "regression"
+            else:
+                verdict = "steady"
+
         items.append({
-            "slug": spec["slug"],
-            "name": spec["name"],
-            "kind": spec["kind"],
-            "description": spec["desc"],
-            "version": f"{spec['slug']}@{0 if gate != 'sealed' else 1}.{(idx % 5)}.{idx}",
-            "anchor_tool": spec["anchor"],
-            "evidence_sessions": sessions,
-            "evidence_calls": calls,
-            "errors": int(anchor.get("errors", 0) or 0),
-            "last_used": anchor.get("last_ts"),
-            "first_seen": anchor.get("first_ts"),
-            "pop": round(pop, 3),
-            "gate": gate,
-            "usage_share": round(calls / total_calls, 4),
-            "trajectory": [round(v, 3) for v in _pop_trajectory(pop, calls)],
-            "sealed_at": anchor.get("first_ts") if gate == "sealed" else None,
+            "action_id": action_id,
+            "kind": kind,
+            "target_path": target_path,
+            "display_name": display_name,
+            "pattern_id": pattern_id,
+            "applied_at": applied_at,
+            "uninstalled_at": uninstalled_at,
+            "signal_pre_14d": pre,
+            "signal_post_14d": post,
+            "delta": post - pre,
+            "verdict": verdict,
         })
 
-    items.sort(key=lambda it: (-it["pop"], -it["evidence_sessions"]))
+    conn.close()
+
+    # Verdict-first sort — winners on top, regressions next (need attention),
+    # then everything else by recency. Within a verdict, larger absolute
+    # deltas come first so the most-impactful rows lead.
+    verdict_rank = {"working": 0, "regression": 1, "not_yet_measurable": 2, "steady": 3, "orphaned": 4}
+    items.sort(key=lambda it: (
+        verdict_rank[it["verdict"]],
+        -abs(it["delta"]),
+        -(it["applied_at"] or "").__hash__() if False else 0,  # stable on applied_at desc handled by SQL ORDER BY
+    ))
+
     counts = {
-        "all": len(items),
-        "sealed":         sum(1 for it in items if it["gate"] == "sealed"),
-        "in_flight":      sum(1 for it in items if it["gate"] == "in-flight"),
-        "in_development": sum(1 for it in items if it["gate"] == "in-development"),
-        "proposed":       sum(1 for it in items if it["gate"] == "proposed"),
+        "all":                 len(items),
+        "working":             sum(1 for it in items if it["verdict"] == "working"),
+        "regression":          sum(1 for it in items if it["verdict"] == "regression"),
+        "steady":              sum(1 for it in items if it["verdict"] == "steady"),
+        "not_yet_measurable":  sum(1 for it in items if it["verdict"] == "not_yet_measurable"),
+        "orphaned":            sum(1 for it in items if it["verdict"] == "orphaned"),
     }
-    return {"items": items, "counts": counts}
-
-
-
-_NOTES_SPECS: list[dict[str, Any]] = [
-    {
-        "id": "mcp-bloat",
-        "title": "MCP search results bloated my context every time I touched Notion.",
-        "tags": ["context", "mcp", "cache"],
-        "anchor": "Read",
-        "body_md": (
-            "**Felt** — Every time I asked the agent to search a workspace doc through "
-            "`mcp__notion-sync__search`, the result came back with 3,000+ tokens of stale "
-            "match excerpts I never read. Three searches in a single review session and I "
-            "was already past 40% context with no real reasoning surface used yet.\n\n"
-            "**Why this happens** — The MCP search tool returns full-document context "
-            "windows around each match by default, optimised for human review and not for "
-            "an LLM that just wants the doc id. The tool was authored before token "
-            "discipline was a serious concern.\n\n"
-            "**Research** — Sampled 27 sessions across `prism/forge` and `argus`. Median "
-            "single search returned 2.4K tokens; p90 was 4.1K. Every one of the searches "
-            "was followed by a Read against the matched file, meaning the excerpt was "
-            "thrown away. Pure waste.\n\n"
-            "**Fix applied** — `tool-result-cap@0.3.1`: a PostToolUse hook that caps any "
-            "`mcp__*__search` result at 800 tokens with a truncation marker. Doesn't "
-            "change the agent's tool surface; just trims what comes back.\n\n"
-            "**Closed** — Mar 21 · technique sealed gate IV · 412 sessions evidence · "
-            "$8.10/wk saved."
-        ),
-    },
-    {
-        "id": "subagent-cards",
-        "title": "Sub-agent return cards crashed entire sessions when they exceeded 4K tokens.",
-        "tags": ["subagent", "guardrail", "context"],
-        "anchor": "Agent",
-        "body_md": (
-            "**Felt** — Genesis runs six review agents in parallel. Twice in one week the "
-            "orchestrator session collapsed mid-batch — I'd see the third or fourth "
-            "subagent's response hit 4K+ tokens, and within the next few turns the "
-            "orchestrator lost track of earlier cards entirely. Two whole pipeline runs "
-            "lost.\n\n"
-            "**Why this happens** — Subagent prompts say \"return a summary card under "
-            "800 tokens\" but enforcement is honour-system. When a subagent inlines code, "
-            "file paths, or a long rationale, the card balloons. The orchestrator ingests "
-            "every card into its own context, so six oversized cards can blow the parent "
-            "context budget even when the parent has done minimal work itself.\n\n"
-            "**Research** — Pulled the JSONL from 14 orchestrator sessions across `prism` "
-            "and `genesis`. Card-size distribution had a long right tail: median 720 "
-            "tokens, p95 = 3.8K, p99 = 6.2K. The two crashes both correlated with three "
-            "or more cards above the p95 threshold within a single batch.\n\n"
-            "**Fix applied** — `subagent-card-cap@0.5.1`: a SubagentStop hook that "
-            "re-summarises any card over 800 tokens before the orchestrator sees it. The "
-            "full output stays on disk; only the bounded card crosses the conversation "
-            "boundary.\n\n"
-            "**Closed** — In flight gate III · 84 sessions evidence · two clean batches "
-            "against the previously-failing pattern."
-        ),
-    },
-    {
-        "id": "permission-fatigue",
-        "title": "Permission prompts for routine reads broke my flow on every fresh session.",
-        "tags": ["permissions", "ergonomics"],
-        "anchor": "Bash",
-        "body_md": (
-            "**Felt** — First five minutes of every new claude session: a permission "
-            "prompt for the same project files I read yesterday, the day before, and the "
-            "day before that. By the time I was through eight or nine prompts the "
-            "cognitive momentum to start the actual task was already gone. I was approving "
-            "instead of thinking.\n\n"
-            "**Why this happens** — The default permission grammar treats every session "
-            "as zero-trust against the filesystem. There's no learned permission state — "
-            "every Read of a known-safe path triggers the prompt because the harness has "
-            "no concept of \"I trusted this exact path 200 times in a row.\"\n\n"
-            "**Research** — Instrumented 30 consecutive sessions and counted permission "
-            "prompts per session. Median was 9; p95 was 17. ~83% of prompts were for "
-            "paths I had previously approved within the last week. The remaining 17% were "
-            "genuinely new and worth approving consciously.\n\n"
-            "**Fix applied** — `permission-grammar@1.0.0`: deny-by-default rules with an "
-            "explicit allowlist, learned from the trailing-30-day approval history. "
-            "Genuinely new paths still prompt; previously-approved paths skip silently.\n\n"
-            "**Closed** — Apr 18 · technique sealed gate IV · 218 sessions evidence · "
-            "4 minutes/session reclaimed."
-        ),
-    },
-    {
-        "id": "cache-drift",
-        "title": "Cache hit rate quietly dropped 23% across the prism/forge workspace this week.",
-        "tags": ["cache", "drift"],
-        "anchor": "Read",
-        "body_md": (
-            "**Felt** — Spend on `cache_create` events was up week-over-week with no "
-            "obvious cause. Sessions felt sluggish on first turn — that latency that says "
-            "\"I'm rebuilding the cache from scratch\" — and looking at receipts I could "
-            "see ~31K tokens of `cache_create` at the top of every session in that "
-            "workspace.\n\n"
-            "**Why this happens** — The prism/forge workspace had grown enough that the "
-            "auto-discovered files at session start drifted away from the cache prelude. "
-            "The prelude was still pinning yesterday's set; today's sessions touched a "
-            "slightly different shape and missed every time. Cache prelude is "
-            "order-sensitive, not content-sensitive.\n\n"
-            "**Research** — Pulled cache-hit telemetry across 14 sessions in the workspace "
-            "over a two-week window. Hit rate was 87% two weeks ago, fell to 64% this "
-            "week. The drop correlated cleanly with the day a new style index file was "
-            "added to the workspace and started loading on every session.\n\n"
-            "**Fix applied** — `cache-prelude-pin@1.2.0`: explicit pin of the new "
-            "`style-index.md` and `tokens.css` into the cache prelude via SessionStart "
-            "hook. Prelude is now content-driven, not session-discovered.\n\n"
-            "**Closed** — Apr 02 · technique sealed gate IV · 288 sessions evidence · "
-            "$2.52/wk recovered on this workspace alone."
-        ),
-    },
-    {
-        "id": "turn-60",
-        "title": "Long sessions get measurably dumber after turn 60.",
-        "tags": ["context", "compaction"],
-        "anchor": "Edit",
-        "body_md": (
-            "**Felt** — After three multi-turn refactor sessions in a row I noticed the "
-            "agent started repeating itself, missing tool results it had just read, and "
-            "recommending changes I'd already approved twenty turns earlier. Reading prior "
-            "history, the responses got less specific past turn 60, even with 35% context "
-            "still free.\n\n"
-            "**Why this happens** — The compaction summary gets noisier as the session "
-            "lengthens. Each compaction event compresses earlier turns lossily — and "
-            "after 2-3 compaction events the summary is a summary of summaries. The "
-            "agent's context becomes thinner even when token budget says fine.\n\n"
-            "**Research** — Tested across 14 multi-turn sessions in `prism/forge`. Output "
-            "quality (judged by retry rate + clarification rate) drops sharply once "
-            "context fill crosses ~85%. The pattern holds whether sessions reach 85% via "
-            "linear growth or via compaction-induced rebound.\n\n"
-            "**Fix applied** — `compaction-trigger@0.4.0`: explicit 85% threshold with "
-            "user opt-in. Also recommending sessions split at turn 50 for refactor-heavy "
-            "work.\n\n"
-            "**Closed** — Apr 28 · technique sealed gate IV · 196 sessions evidence."
-        ),
-    },
-]
-
-
-@app.get("/api/library/notes")
-def library_notes(runtime: str = Query(...)) -> dict[str, Any]:
-    """Field-notes editorial dispatches. `published_at` anchors to the
-    most-recent timestamp of the note's anchor tool so the timeline rail
-    moves as the user keeps using the tool that triggered the note.
-    Runtime-scoped on the anchor-tool aggregation."""
-    conn = connect()
-    init_schema(conn)
-    rows = conn.execute(
-        f"""SELECT tc.tool_name, MAX(tc.ts) AS last_ts, COUNT(*) AS calls,
-                  (SELECT tc2.session_id FROM tool_calls tc2
-                    JOIN sessions s2 ON s2.session_id = tc2.session_id
-                    WHERE tc2.tool_name = tc.tool_name AND s2.runtime = ?
-                    ORDER BY tc2.ts DESC LIMIT 1) AS recent_sid
-           FROM tool_calls tc
-           JOIN sessions s ON s.session_id = tc.session_id
-           WHERE 1=1{_runtime_clause('s')}
-           GROUP BY tc.tool_name""",
-        (runtime, runtime),
-    ).fetchall()
-    conn.close()
-    by_tool = {r["tool_name"]: dict(r) for r in rows}
-
-    items: list[dict[str, Any]] = []
-    for idx, spec in enumerate(_NOTES_SPECS):
-        anchor = by_tool.get(spec["anchor"], {})
-        last_ts = anchor.get("last_ts")
-        items.append({
-            "id": spec["id"],
-            "title": spec["title"],
-            "tags": spec["tags"],
-            "body_md": spec["body_md"],
-            "published_at": last_ts,
-            "edited_at": last_ts,
-            "anchor_tool": spec["anchor"],
-            "anchor_calls": int(anchor.get("calls", 0) or 0),
-            "related_session_id": anchor.get("recent_sid"),
-            "ordinal": idx + 1,
-        })
-
-    return {"items": items, "count": len(items)}
+    return {"range": range, "items": items, "counts": counts}
 
 
 # ---------------------------------------------------------------------------
@@ -6250,9 +5979,6 @@ def _unified_diff(before: str, after: str, target: str) -> str:
         tofile=target,
         lineterm="",
     )
-    # Header lines from unified_diff lack a trailing newline (because
-    # lineterm=""); content lines keep theirs. Normalise so the output
-    # parses as plain newline-delimited text in the UI's <pre> block.
     out_lines = []
     for ln in diff_lines:
         if ln.startswith(("---", "+++", "@@")):
@@ -6335,17 +6061,38 @@ class _ActionBase(BaseModel):
 
 
 # ─── 1. create-skill ────────────────────────────────────────────────────────
+#
+# Claude Code's actual skill best practice (per docs.claude.com):
+#   - Path: ~/.claude/skills/<skill-name>/SKILL.md (directory layout, NOT a
+#     single .md file). The directory lets the skill ship supporting files
+#     like references/, examples/, scripts/ alongside the entry point.
+#   - Frontmatter:
+#       * `name` — kebab-case, lowercase. Used as the discovery handle.
+#       * `description` — a SHORT "when to use" hint. Claude reads this to
+#         decide whether to invoke the skill on the current task. It is
+#         NOT a generic blurb about what the skill does internally; it is
+#         the condition under which the skill should fire. Good shape:
+#         "Use when ___" / "Activates on ___ / Triggers when ___".
+#   - Body: markdown instructions. Convention is to lead with a one-line
+#     summary, then "When to use", then the procedure.
 
 class CreateSkillBody(_ActionBase):
     name: str = Field(..., min_length=1)
+    # The "when to use" trigger Claude reads at discovery time. Keep it
+    # short and condition-shaped, e.g. "Use when the user is debugging a
+    # failing test, or when a stack trace is shown." A vague description
+    # prevents the agent from invoking the skill at the right moment.
     description: str = ""
     content: str = Field(..., min_length=1)
     overwrite: bool = False
 
 
 def _build_skill_md(body: CreateSkillBody) -> str:
-    """Frontmatter + body, matching the existing skill format under ~/.claude/skills/."""
-    fm = ["---", f"name: {body.name}"]
+    """Render the SKILL.md frontmatter + body. Frontmatter follows Claude
+    Code's documented schema: kebab-case `name`, condition-shaped
+    `description`. Caller is responsible for validating that the
+    description names a *trigger* not a generic blurb."""
+    fm = ["---", f"name: {_slugify(body.name)}"]
     if body.description:
         fm.append(f"description: {body.description}")
     fm.append("---")
@@ -6355,7 +6102,11 @@ def _build_skill_md(body: CreateSkillBody) -> str:
 @app.post("/api/actions/create-skill")
 def action_create_skill(body: CreateSkillBody) -> dict[str, Any]:
     slug = _slugify(body.name)
-    target = _validate_action_path(Path.home() / ".claude" / "skills" / f"{slug}.md")
+    # Directory layout per Claude Code best practice — skills live at
+    # `<skills-dir>/<slug>/SKILL.md`, not as a flat single file. The
+    # directory lets the user (or a future MC migration) drop supporting
+    # files (references/, scripts/) next to the SKILL.md entry point.
+    target = _validate_action_path(Path.home() / ".claude" / "skills" / slug / "SKILL.md")
     exists = target.exists()
     if exists and not body.overwrite:
         raise HTTPException(409, f"skill already exists at {target}; pass overwrite=true to replace")

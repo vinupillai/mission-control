@@ -31,8 +31,6 @@ export type ActivityFilter =
   | 'week'
   | 'month';
 
-export type CohortSpec = { id: string; name: string; filter: string };
-
 export type CharterLens = 'control_types' | 'extension_tiers';
 
 export type TokenChartMode = 'absolute' | 'percent' | 'cost';
@@ -44,8 +42,6 @@ export type Preferences = {
   'range.context': { value: Range };
   'range.library': { value: Range };
   'range.project': { value: Range };
-  'cohorts.A':     { spec: CohortSpec };
-  'cohorts.B':     { spec: CohortSpec };
   'charter.lens':  { value: CharterLens };
   'context.tokenChart': { mode: TokenChartMode };
   // Active runtime — the workspace lens. Defaults to claude_code so existing
@@ -54,9 +50,6 @@ export type Preferences = {
   'runtime.active': { id: RuntimeId };
 };
 
-const DEFAULT_COHORT_A: CohortSpec = { id: 'errors-gt-5', name: 'Sessions with errors > 5', filter: 'errors:gt:5' };
-const DEFAULT_COHORT_B: CohortSpec = { id: 'all',         name: 'All sessions',              filter: '' };
-
 const DEFAULTS: Preferences = {
   activity:        { filter: 'minute' },
   today:           { intent: '' },
@@ -64,8 +57,6 @@ const DEFAULTS: Preferences = {
   'range.context': { value: '30d' },
   'range.library': { value: '30d' },
   'range.project': { value: '30d' },
-  'cohorts.A':     { spec: DEFAULT_COHORT_A },
-  'cohorts.B':     { spec: DEFAULT_COHORT_B },
   'charter.lens':  { value: 'control_types' },
   'context.tokenChart': { mode: 'absolute' },
   'runtime.active': { id: 'claude_code' },
@@ -117,19 +108,7 @@ function migrate(raw: unknown): Preferences {
       && (TOKEN_CHART_MODES as readonly string[]).includes(raw['context.tokenChart'].mode)) {
     next['context.tokenChart'].mode = raw['context.tokenChart'].mode as TokenChartMode;
   }
-  for (const key of ['cohorts.A', 'cohorts.B'] as const) {
-    const node = raw[key];
-    if (isObject(node) && isObject(node.spec)
-        && typeof node.spec.id === 'string'
-        && typeof node.spec.name === 'string'
-        && typeof node.spec.filter === 'string') {
-      next[key].spec = {
-        id: node.spec.id,
-        name: node.spec.name.slice(0, 80),
-        filter: node.spec.filter.slice(0, 240),
-      };
-    }
-  }
+  // (cohorts preferences retired 2026-05-09 with the Cohorts tab.)
   // Active runtime — added in the multi-runtime refactor; was missing from
   // this migrator before, which silently reverted every workspace switch
   // on the next page load (localStorage held the new id, but `current`

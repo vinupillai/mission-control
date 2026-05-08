@@ -83,10 +83,17 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/cache/insights?range=` | Hit rate, amortization, by-model, breakpoint advisor |
+| `GET /api/cache/insights/latest` | Most recent stored cache-insights run |
+| `POST /api/cache/insights/estimate` | Per-session cost estimate before a `generate` call |
+| `GET /api/cache/insights/in-flight` | Whether a cache-insights generation is currently running |
+| `POST /api/cache/insights/generate` | Kick off a fresh cache-insights pass |
 | `GET /api/context/health?range=` | Excursion attribution, composition stream, side-channel costs |
 | `GET /api/context/decay?range=&bucket_size=` | Decay-by-fill curve |
 | `GET /api/context/degradation?range=&project=` | System-side decay + tool-cocktail coefficients |
-| `GET /api/context/patterns?range=` | Auto-extracted candidate patterns |
+| `GET /api/instruction-decay/latest` | Most recent instruction-decay run |
+| `POST /api/instruction-decay/estimate` | Cost estimate for a fresh instruction-decay pass |
+| `POST /api/instruction-decay/analyze` | One-session instruction-decay analysis |
+| `POST /api/instruction-decay/sweep` | Multi-session instruction-decay sweep |
 
 ## Projects & tools
 
@@ -100,27 +107,27 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/harness/skills?range=` | Skills surface data |
-| `GET /api/harness/mcp?range=` | MCP-server data |
-| `GET /api/harness/subagents?range=&limit=` | Sub-agent lineage tree + budgets |
-| `GET /api/harness/experiments` | A/B harness presets + active runs |
+| `GET /api/harness/skills?range=` | Skill autonomy ladder + idle-skill detection |
+| `GET /api/harness/skill-recommendations?range=` | Promotion candidates surfaced from session telemetry |
+| `GET /api/harness/mcp?range=` | MCP-server fleet — latency violins, percentiles, idle-server insights |
+| `GET /api/harness/subagents?range=&limit=` | Sub-agent dispatch pairs (project × agent-type), counts, durations |
 | `GET /api/harness/charter` | Charter doctrine matrix |
 | `GET /api/harness/charter/cell?component=&lens=&axis_val=` | Single matrix cell drill |
 | `GET /api/harness/charter/cell/{component}/{lens}` | Deeper cell drill |
-| `GET /api/harness/cohorts/preview?filter=` | Cohort A/B comparison |
 | `GET /api/harness/detectors` | Detector accuracy snapshot |
 | `GET /api/harness/practice` | Personal harness-engineering scoreboard (runtime-agnostic — reads `~/dna/`) |
+
+The Permissions, Graph, Experiments, and Cohorts endpoints were retired today (`/api/harness/permissions`, `/api/harness/graph`, `/api/harness/experiments`, `/api/harness/cohorts/preview`) — the surfaces they powered no longer exist.
 
 ## Library hub
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/library/catalogue` | Sealed techniques |
-| `GET /api/library/learnings` | 12 patterns triaged across knowledge / proposed / promoted |
-| `GET /api/library/notes` | Field-notes index |
-| `POST /api/library/promote/{id}` | Promote a learning to the catalogue |
+| `GET /api/library/outcomes?range=` | Closing-loop receipts — per-install pre/post detector signal over a 14-day window. Joins `actions_log` × `detected_patterns`. |
 | `GET /api/patterns/intelligence?range=` | Forensic case files |
 | `POST /api/patterns/intelligence/refresh` | Invalidate the 5-min server cache |
+
+The older `/api/library/catalogue` (fictional `_TECHNIQUE_SPECS`), `/api/library/learnings`, `/api/library/notes` (`_NOTES_SPECS`), and `POST /api/library/promote/{id}` endpoints were retired with the Catalogue / Aggregates / Field notes / Cohorts tabs.
 
 ## Closing-loop actions
 
@@ -168,12 +175,7 @@ All endpoints take `runtime`. → `engineer-360.md`.
 
 ## OTLP ingest
 
-| Endpoint | Purpose | Runtime |
-|---|---|---|
-| `POST /v1/logs` | OTLP logs | agnostic (runtime in payload) |
-| `POST /v1/metrics` | OTLP metrics | agnostic |
-
-→ `51-otel-ingest.md`.
+The OTLP fast path (`POST /v1/logs`, `POST /v1/metrics`) is referenced in the architecture overview and the SystemPage data-sources card, but no handlers are presently registered in `scripts/server.py` and there is no `setup_otel.py`. Treat OTLP as a documented design surface that is not currently wired — Live and Today derive from the JSONL sync loop. → `51-otel-ingest.md` for the original contract.
 
 ## Runtime-agnostic endpoints (no `runtime` parameter)
 
@@ -189,7 +191,6 @@ The complete agnostic list — every other endpoint requires `runtime`:
 /api/actions/*  (POST endpoints; runtime carried in body)
 /api/harness/practice
 /api/patterns/intelligence/refresh
-/v1/logs  /v1/metrics
 ```
 
 Frontend whitelist: `RUNTIME_AGNOSTIC_PREFIXES` in `ui/src/lib/api.ts`.

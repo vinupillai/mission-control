@@ -6,9 +6,11 @@ loads_with: 30-visualizations.md · 12-runtime-adapter.md (concept-shaped cache 
 
 # Context hub (`/context`)
 
-Pillar 1 — context management. Four tabs: **Health**, **Decay**, **Cache**, **Learned**.
+Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cache**.
 
 The pillar's question: "How is the model's working memory being used, and where is it leaking?"
+
+The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto-extracted candidate patterns now live on the Library hub's `Patterns` tab as forensic case files (richer evidence + Audit pulse + one-click Apply). The Library surface is the canonical place to triage context-management techniques.
 
 ## `Health` tab
 
@@ -37,7 +39,7 @@ The pillar's question: "How is the model's working memory being used, and where 
 
 **The leak number is the action signal.** If it's $0, you're cache-optimal. If it's $$, drill into Composition stream to see when the leak happened, then SessionLeakTape to spot the offending session by its loud row.
 
-## `Decay` tab
+## `Degradation` tab
 
 `ContextDegradationTab`. Reads `/api/context/decay`, `/api/context/degradation`, `/api/personal-envelope`, `/api/cockpit-baseline`.
 
@@ -71,29 +73,16 @@ The decay curve tells you **at what fill % to compact**. The cocktail table tell
 
 Hit rate ≥95% with significant cache_read tokens = you're caching well. Hit rate <85% = check your prompt prefix stability and your breakpoint placement.
 
-## `Learned` tab
-
-`ContextLearnedTab`. Reads `/api/context/patterns`.
-
-Auto-extracted candidate patterns from your session history. Each candidate has:
-- N-gram of tool calls
-- Sparkline of how often it fired in the last 30 days
-- A scored "promotion candidacy" — is this stable enough to seal as a technique?
-- Apply CTA — write a hook / skill / memory that reinforces this pattern
-
-The closing-loop entrance for context-management techniques.
-
 ## Capability gating
 
-All four tabs require `sessions`. Tabs hide on runtimes that don't expose session data (none today).
+All three tabs are universal — Context surfaces work on any runtime that emits sessions.
 
 ## Polling
 
 | Tab | Endpoint | Cadence |
 |---|---|---|
 | Health | `/api/context/health` | 60 s |
-| Decay | `/api/context/decay` `/api/context/degradation` `/api/personal-envelope` `/api/cockpit-baseline` | 5 min |
+| Degradation | `/api/context/decay` `/api/context/degradation` `/api/personal-envelope` `/api/cockpit-baseline` | 5 min |
 | Cache | `/api/cache/insights` | 60 s |
-| Learned | `/api/context/patterns` | 5 min |
 
-Slow-changing surfaces (Decay, Learned) cache for minutes; the user actively investigates these rather than watching them refresh.
+Slow-changing surfaces (Degradation) cache for minutes; the user actively investigates these rather than watching them refresh.

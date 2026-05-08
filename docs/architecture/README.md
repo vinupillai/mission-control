@@ -8,8 +8,8 @@ How Mission Control is built. Read top-to-bottom for the full system picture; ju
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | [Overview](overview.md)                      | Two-process model, lifespan loops, file layout, polling cadences                                              |
 | [Database](database.md)                      | Every SQLite table, column, index, migration                                                                  |
-| [Ingest pipeline](ingest-pipeline.md)        | JSONL parsers (Claude / Codex), `sync_state` cursor, OTLP fast path                                           |
-| [OTel ingest](otel-ingest.md)                | `/v1/logs`, `/v1/metrics`, `setup_otel.py`, fault-tolerance contract                                          |
+| [Ingest pipeline](ingest-pipeline.md)        | JSONL parsers (Claude / Codex), `sync_state` cursor                                                           |
+| [OTel ingest](otel-ingest.md)                | `/v1/logs`, `/v1/metrics` — reserved design contract; not currently wired                                     |
 
 ## Multi-runtime
 

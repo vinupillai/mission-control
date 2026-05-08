@@ -23,18 +23,18 @@ export type RouteEntry = {
 
 export const hubs: { id: Exclude<Hub, 'detail' | 'system'>; label: string; description: string }[] = [
   { id: 'today',   label: 'Today',   description: 'Daily landing — what changed, what to do' },
-  { id: 'live',    label: 'Live',    description: 'Right-now: tools, decisions, signals' },
-  { id: 'context', label: 'Context', description: 'Context management — burn, cache, drift' },
-  { id: 'harness', label: 'Harness', description: 'Engineering compounding — graph, skills, MCP' },
-  { id: 'library', label: 'Library', description: 'Sealed techniques, learnings, history' },
+  { id: 'live',    label: 'Live',    description: 'Right-now — attention panel + cockpit + per-session pulse' },
+  { id: 'context', label: 'Context', description: 'Context management — health, degradation, cache' },
+  { id: 'harness', label: 'Harness', description: 'Engineering compounding — charter, loop, tools, MCP, skills' },
+  { id: 'library', label: 'Library', description: 'Patterns, history, and closing-loop receipts' },
 ];
 
 export const hubRoutes: RouteEntry[] = [
   { path: '/today',   label: 'Today',   hub: 'today',   blurb: 'Daily landing — KPIs, prescription, scores' },
-  { path: '/live',    label: 'Live',    hub: 'live',    blurb: 'Now / Signals / Decisions' },
-  { path: '/context', label: 'Context', hub: 'context', blurb: 'Health / Degradation / Cache / Patterns' },
+  { path: '/live',    label: 'Live',    hub: 'live',    blurb: 'Now — attention panel + cockpit + per-session pulse' },
+  { path: '/context', label: 'Context', hub: 'context', blurb: 'Health / Degradation / Cache' },
   { path: '/harness', label: 'Harness', hub: 'harness', blurb: 'Pillar 2 · engineering compounding — by charter component' },
-  { path: '/library', label: 'Library', hub: 'library', blurb: 'Catalogue / Patterns / Learnings / Field notes / History' },
+  { path: '/library', label: 'Library', hub: 'library', blurb: 'Patterns / History / Outcomes' },
 ];
 
 export const systemRoutes: RouteEntry[] = [
@@ -46,7 +46,6 @@ export const systemRoutes: RouteEntry[] = [
 export const detailRoutes: RouteEntry[] = [
   { path: '/session/$id',       label: 'Session',         hub: 'detail', blurb: 'Per-session drill — turns, tools, context fill', paramSample: { id: 'preview' } },
   { path: '/replay/$id',        label: 'Replay',          hub: 'detail', blurb: 'Time-travel scrubber + per-turn composition', paramSample: { id: 'preview' } },
-  { path: '/detail/$technique', label: 'Technique detail',hub: 'detail', blurb: 'Per-prescription drill + POP-gate trajectory', paramSample: { technique: 'preview' } },
   { path: '/tool-detail/$tool', label: 'Tool detail',     hub: 'detail', blurb: 'p50 / p95 / p99 distributions + retry semantics', paramSample: { tool: 'preview' } },
   { path: '/cost-detail',       label: 'Cost detail',     hub: 'detail', blurb: 'Tokenizer-aware view, stop-token efficiency' },
   { path: '/decision/$id',      label: 'Decision',        hub: 'detail', blurb: 'HITL response — live waiting timer + why-now', paramSample: { id: 'preview' } },
@@ -55,8 +54,6 @@ export const detailRoutes: RouteEntry[] = [
   { path: '/scan',              label: 'Scan',            hub: 'detail', blurb: 'Intelligence scan — 4-category gem queue' },
   { path: '/seal/$id',          label: 'Seal',            hub: 'detail', blurb: 'Promotion ceremony', paramSample: { id: 'preview' } },
   { path: '/e-stop',            label: 'Emergency stop',  hub: 'detail', blurb: 'Wax-coloured danger-zone confirmation' },
-  { path: '/notes-archive',     label: 'Notes archive',   hub: 'detail', blurb: '47 entries — TOC for field-notes' },
-  { path: '/notes/$id',         label: 'Note permalink',  hub: 'detail', blurb: 'Single field-note permalink', paramSample: { id: 'preview' } },
   { path: '/onboarding',        label: 'Onboarding',      hub: 'detail', blurb: 'First-run welcome flow' },
 ];
 
@@ -87,11 +84,8 @@ export const tabsByHub: Record<Exclude<Hub, 'detail' | 'system' | 'today'>, HubT
     { value: 'subagents',     label: 'Sub-agents',    blurb: 'Component 7 · lineage tree + per-node budgets', requires: ['subagents_anthropic_style'] },
   ],
   library: [
-    { value: 'catalogue',  label: 'Catalogue',  blurb: '12 sealed techniques, sparklines, POP gates' },
     { value: 'patterns',   label: 'Patterns',   blurb: 'Forensic intelligence — case files with one-click apply' },
-    { value: 'aggregates', label: 'Aggregates', blurb: 'Calendar / weekday / token-mix / hour-of-day rollups' },
-    { value: 'notes',      label: 'Field notes',blurb: 'Editorial pains diary — 5 dispatches' },
-    { value: 'history',    label: 'History',    blurb: '30-day audit log + drift journal' },
-    { value: 'cohorts',    label: 'Cohorts',    blurb: 'Session segmentation — diverging A/B comparison' },
+    { value: 'history',    label: 'History',    blurb: 'Searchable session browse — filter by project, model, range' },
+    { value: 'catalogue',  label: 'Outcomes',   blurb: 'Closing-loop receipts — what you installed and whether it earned its slot' },
   ],
 };

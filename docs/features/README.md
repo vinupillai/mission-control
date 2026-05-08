@@ -10,9 +10,9 @@ The sidebar has exactly five hub destinations. They form a left-to-right narrati
 | :------------------------------------------------- | :--------- | :------------------------------------------------------------------------------------------------------------ |
 | [Today hub](today-hub.md)                          | `/today`   | Daily landing — KPI strip, prescription, hour-of-day, where-tokens-went, cumulative gauge, recent sessions    |
 | [Live cockpit](live-cockpit.md)                    | `/live`    | Right-now — single Now page with attention panel + cockpit + per-session pulse                                |
-| [Context management](context-management.md)        | `/context` | Pillar 1 — Health / Decay / Cache / Learned                                                                   |
-| [Harness engineering](harness-engineering.md)      | `/harness` | Pillar 2 — tabs across 7 charter components                                                                   |
-| [Library](library.md)                              | `/library` | Catalogue / Patterns / Behavior / Learnings / Field notes / History / Cohorts                                 |
+| [Context management](context-management.md)        | `/context` | Pillar 1 — Health / Degradation / Cache                                                                       |
+| [Harness engineering](harness-engineering.md)      | `/harness` | Pillar 2 — Overview / Charter / Loop / Tools / MCP / Skills / Sub-agents                                      |
+| [Library](library.md)                              | `/library` | Patterns / History / Outcomes                                                                                 |
 
 ## Ceremonial reports
 
@@ -39,7 +39,7 @@ Affordances grouped under "System" in the sidebar.
 | Doc                                          | What it covers                                                                                                |
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | [System surfaces](system-surfaces.md)        | Discovery, Actions audit, Settings, Account, Onboarding                                                       |
-| [Drill pages](drill-pages.md)                | Per-session, replay, tool, cost, project, decision, technique, compose, scan, e-stop                          |
+| [Drill pages](drill-pages.md)                | Per-session, replay, tool, cost, project, decision, compose, scan, e-stop                                     |
 
 ## How to read these
 

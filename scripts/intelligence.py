@@ -924,9 +924,20 @@ def detect_skill_emergence(rng: Range) -> list[dict[str, Any]]:
             f" by collapsing the n-gram into a single skill call.\n"
         )
         skill_name = "-".join(t.lower() for t in names)[:60]
+        # `description` is the SKILL.md frontmatter trigger Claude reads at
+        # discovery time to decide whether to invoke the skill on the
+        # current task. It MUST be condition-shaped ("Use when …") — not
+        # pedigree metadata. The previous copy ("Auto-extracted from N
+        # occurrences across S sessions: A → B → C") never matched any
+        # task signature, so the skill never fired. Generating a real
+        # trigger from the n-gram: name the first two tools as the entry
+        # signal Claude can pattern-match on, and call out the outcome.
+        first_two = " then ".join(f"`{t}`" for t in names[:2])
         skill_description = (
-            f"Auto-extracted from {count} occurrences across {sess_n} sessions:"
-            f" {' → '.join(names)}"
+            f"Use when the user's next steps look like {first_two} —"
+            f" this skill collapses the {len(names)}-step "
+            f"{' → '.join(names)} sequence into one invocation"
+            f" (observed {count} hand-rolled times in past sessions)."
         )
 
         confidence_factors = [

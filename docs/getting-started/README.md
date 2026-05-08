@@ -5,7 +5,7 @@ The path from clone to a populated dashboard.
 | Doc                              | When to read                                                                                                  |
 | :------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | [Quick start](quickstart.md)     | Five-minute install + first run                                                                               |
-| [Setup](setup.md)                | Comprehensive: prerequisites, OTLP wiring, launchd dispatcher, Telegram bridge, env vars, file layout         |
+| [Setup](setup.md)                | Comprehensive: prerequisites, launchd dispatcher, Telegram bridge, Engineer 360 SDK, env vars, file layout    |
 
 ## The flow
 

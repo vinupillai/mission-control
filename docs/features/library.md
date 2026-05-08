@@ -1,108 +1,66 @@
 ---
-purpose: every panel on /library — knowledge record across sealed techniques, learnings, behaviour
+purpose: every panel on /library — patterns, history, closing-loop receipts
 canonical_for: Library hub
 loads_with: 30-visualizations.md · 40-closing-loop.md · 43-patterns-intelligence.md
 ---
 
 # Library hub (`/library`)
 
-Knowledge record — what you've learned + what's been sealed + what's a candidate. Seven tabs: **Catalogue**, **Patterns**, **Behavior**, **Learnings**, **Field notes**, **History**, **Cohorts**.
+Knowledge record. Three tabs: **Patterns**, **History**, **Outcomes** (URL slug `catalogue` for stability).
 
-## `Catalogue` tab
-
-`LibraryCatalogueTab`. Reads `/api/library/catalogue`.
-
-Sealed techniques (12 currently). Each row:
-- Technique name + tagline
-- Sparkline of adoption (last 30 days)
-- POP-gate trajectory — rising = candidate; flat-high = sealed; falling = drifting toward retirement
-- Source — which detector / pattern produced it
-- "Open" → `/detail/{technique}` drill page
-
-Sealed = manually promoted from candidate after enough evidence. POP-gate (Probability of Promotion) is a percentile threshold the candidate must hold for N consecutive days.
+The four older tabs — Catalogue (the fictional 12-technique surface), Aggregates, Field notes, Cohorts — were retired today. They were either fabricated (Catalogue's `_TECHNIQUE_SPECS` were invented names with synthetic POP scores), redundant with Today (Aggregates re-exported the calendar / hour-of-day data), or ungrounded in real telemetry (Cohorts and Field notes had no live data path). The Outcomes tab now replaces them with a real per-install pre/post comparison sourced from `actions_log` × `detected_patterns`.
 
 ## `Patterns` tab
 
-`LibraryPatternsBriefing` (lazy-loaded). The forensic intelligence surface. Reads `/api/patterns/intelligence` (5-min server-side cache).
+`LibraryPatternsBriefing` (re-exported from `./PatternsBriefing`). The forensic intelligence surface. Reads `/api/patterns/intelligence` (5-min server-side cache).
 
-Each pattern is a **case file**:
-- Headline — narrative summary ("you retried `Bash` 11 times in this session before succeeding")
-- Evidence — specific tool calls / sessions / metrics that support the pattern
-- Audit pulse (`<AuditPulse>`) — frequency over time + last-fired
-- Apply CTA — open the `<ActionConfirmSheet>` to install the corresponding primitive
+Single-card layout: range tabs (7d / 30d / all) on the right; group tab strip (Hooks / Skills / Memory / …) inside the card. Each pattern is a **case file**:
 
-Patterns are extracted by `intelligence.py:extract_patterns`. The 5-min cache ensures patterns don't churn with every poll; manually invalidated by `POST /api/patterns/intelligence/refresh` after an apply.
+- Headline — narrative summary ("you retried `Bash` 11 times in this session before succeeding").
+- Evidence — specific tool calls / sessions / metrics that support the pattern.
+- Audit pulse (`<AuditPulse>`) — frequency over time + last-fired.
+- Apply CTA — opens `<ActionConfirmSheet>` to install the corresponding primitive.
 
-## `Behavior` tab
-
-`LibraryAggregatesTab` (lazy). User-side rhythm analytics.
-
-Panels:
-- **When you work** — hour-of-day heatmap × weekday matrix (`<HourMatrix>`).
-- **Typical session shape** — tool composition donut + duration distribution histogram.
-- **Recovery patterns** — what you do after an error tool call (most common follow-ups).
-- **Plateau install hooks** — moments in your typical day when adoption of new techniques tends to stick (used to schedule nudges).
-
-The lens: not "the model's behaviour" but "your behaviour using the model".
-
-## `Learnings` tab
-
-`LibraryLearningsTab`. Reads `/api/library/learnings`.
-
-12 patterns triaged across three states:
-- **Knowledge** — observed but not yet a recommendation.
-- **Proposed** — surfaced as a candidate (apply CTA available).
-- **Promoted** — sealed into the catalogue.
-
-Each row carries triage actions: dismiss / propose / promote.
-
-## `Field notes` tab
-
-`LibraryNotesTab` (lazy). Reads `/api/library/notes`.
-
-Editorial pains diary — short prose entries the dashboard auto-writes when a notable event happens (e.g. "you crossed $50/day on cost for the first time"). Entries are markdown; click → `/notes/{id}` permalink.
-
-47 entries over 30 days is typical. The full archive is at `/notes-archive`.
+Per-section views live in `widgets/PatternsBriefing/{CacheBustView,StuckLoopView,SkillEmergenceView,InstructionDecayView}.tsx`. Detail surface is `PatternDetailPage` (route `/patterns/$id`). Patterns are extracted by `intelligence.py:extract_patterns`. The 5-min cache is invalidated by `POST /api/patterns/intelligence/refresh` after an apply.
 
 ## `History` tab
 
-`HistoryTab`. 30-day audit log + drift journal.
+`HistoryTab`. Searchable session browse — every parsed session for the active runtime, filterable by project, model, range (today / 7d / 30d / all), sort (recent / tokens / cost / tools / errors / longest), and a free-text query. Reads `/api/sessions` and `/api/sessions/facets`.
 
-- **Audit log** — every closing-loop action applied or reverted, every lifecycle transition, every rate-card refresh, every manual sync.
-- **Drift journal** — sourced from `~/dna/drift.jsonl`. Entries auto-emit when a harness-engineering technique is registered, refined, or flagged as candidate.
+Each row drills to `/session/$id` for per-session detail (turns, tools, context fill). The bottom Takeaway names a notable session on the current page (worst by errors, fall-back highest cost).
 
-## `Cohorts` tab
+## `Outcomes` tab (URL slug `catalogue`)
 
-`HarnessCohortsTab`. Reads `/api/harness/cohorts/preview`.
+`LibraryCatalogueTab`. Reads `/api/library/outcomes`.
 
-Session segmentation. Define two cohort filters (e.g. "model = opus-4-7" vs "model = sonnet-4-6") and the tab shows a diverging A/B comparison: per-metric lift, p-value, sample size, qualitative summary.
+Closing-loop receipts. Every primitive installed via the Apply flow is paired with the detector signal it was meant to suppress, and the tab shows the 14-day pre/post comparison so you can see whether the install actually earned its slot. Verdicts:
 
-Capability gate: `requires: ['sessions']`.
+| Verdict | What it means |
+|---|---|
+| Working | Detector signal dropped after install — fewer fires in the 14d after than the 14d before. |
+| Regression | Detector signal climbed after install — worth investigating. |
+| Steady | Held flat — install didn't move the needle either way. |
+| Not yet measurable | No detector fires in either window. Check back when activity picks up. |
+| No detector link | Charter primitive installed manually, no pattern was linked at install time. |
+
+Range toggle (7d / 30d / All) on the header; state persisted via `usePreference('range.library')`.
 
 ## How to read the hub
 
 | Question | Tab |
 |---|---|
-| "What techniques have I sealed?" | Catalogue |
 | "What new pattern fired this week?" | Patterns |
-| "When am I most productive?" | Behavior |
-| "What's promoted vs proposed?" | Learnings |
-| "What did the system notice yesterday?" | Field notes |
-| "Who edited what last week?" | History |
-| "Does model A outperform model B for me?" | Cohorts |
+| "Find that session from last Tuesday." | History |
+| "Did the hook I installed last week actually help?" | Outcomes |
 
 ## Capability gating
 
-`Patterns`, `Behavior`, `Cohorts` require `sessions`. The rest are universal.
+All three tabs are universal — Library is runtime-agnostic.
 
 ## Polling
 
 | Tab | Cadence |
 |---|---|
-| Catalogue | 60 s |
 | Patterns | 2 min (placeholder-data preserved across range switches) |
-| Behavior | 5 min |
-| Learnings | 60 s |
-| Field notes | 5 min |
 | History | 30 s |
-| Cohorts | 60 s |
+| Outcomes | 60 s |

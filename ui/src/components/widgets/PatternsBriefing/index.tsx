@@ -123,6 +123,15 @@ export function PatternsBriefing() {
     ? visibleGroups.find((g) => g.action === activeGroup) ?? null
     : null;
 
+  // Hottest pattern across every group — names the single highest-impact case
+  // so the header sentence stops being a roll-up of counts. Computed BEFORE
+  // the first-load early return so the hook order stays stable across renders
+  // (rules-of-hooks: every render must call the same hooks in the same order).
+  const hottest = useMemo<PatternIntelligence | null>(() => {
+    if (patterns.length === 0) return null;
+    return [...patterns].sort((a, b) => normaliseImpact(b) - normaliseImpact(a))[0];
+  }, [patterns]);
+
   if (isFirstLoad) {
     return (
       <div className="space-y-8">
@@ -134,13 +143,6 @@ export function PatternsBriefing() {
   const totalCost = summary?.total_potential_impact.cost_usd ?? 0;
   const totalMin = summary?.total_potential_impact.time_minutes ?? 0;
   const totalPatterns = summary?.total_patterns ?? 0;
-
-  // Hottest pattern across every group — names the single highest-impact case
-  // so the header sentence stops being a roll-up of counts.
-  const hottest = useMemo<PatternIntelligence | null>(() => {
-    if (patterns.length === 0) return null;
-    return [...patterns].sort((a, b) => normaliseImpact(b) - normaliseImpact(a))[0];
-  }, [patterns]);
 
   return (
     <div className="space-y-8">

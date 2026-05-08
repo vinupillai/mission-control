@@ -18,7 +18,9 @@ import { test, expect, request as reqCtx } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-const RUNTIMES = ['claude_code', 'codex'] as const;
+// Codex disabled in `scripts/runtimes/registry.py` for the current release;
+// reinstate by adding `'codex'` back to this tuple.
+const RUNTIMES = ['claude_code'] as const;
 type Runtime = (typeof RUNTIMES)[number];
 
 const API = 'http://127.0.0.1:8765';

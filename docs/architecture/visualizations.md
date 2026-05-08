@@ -93,8 +93,6 @@ Peer cards in horizontal grids share row tracks via subgrid. Every card's kicker
 | Personal envelope | "Today's session vs my 30-day P10/P50/P90" | Band + line overlay |
 | Session timeline | "What happened minute-by-minute?" | `<TimelineStrip>` (60 cells) |
 | Replay page | "Per-turn composition" | `<RoleCompositionBar>` per turn |
-| Library catalogue row | "Adoption trend?" | `<Sparkline>` |
-| Library cohorts | "A vs B comparison?" | Diverging bar |
+| Library Outcomes row | "Did the install earn its slot? (14d pre/post)" | StatBox row + verdict badge |
 | Activity hour matrix | "Weekday × hour pattern?" | `<HourMatrix>` (heatmap) |
-| Subagents | "Lineage with budgets?" | Tree + per-node violin |
-| Harness graph | "Entity relationships with drift?" | Force-directed graph + drift overlay |
+| Subagents | "Project × agent-type dispatch ranking?" | RankList + duration distributions |

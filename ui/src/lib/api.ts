@@ -828,25 +828,6 @@ export type HarnessDetectorsResponse = {
   };
 };
 
-export type HarnessCohortPreview = {
-  filter: string;
-  where_clauses: number;
-  summary: {
-    sessions: number;
-    tokens: number;
-    cost_usd: number;
-    tool_calls: number;
-    errors: number;
-    avg_duration_ms: number;
-    avg_tokens: number;
-    avg_cost: number;
-    projects: number;
-    models: number;
-    cache_hit_rate: number;
-  };
-  daily: { date: string; sessions: number; tokens: number; cost_usd: number }[];
-};
-
 export type Health = {
   ok: boolean;
   uptime_s: number;
@@ -964,55 +945,51 @@ export type HarnessSubagentsResponse = {
 };
 
 // ────────────────────────────────────────────────────────────────────────────
-// Library — sealed techniques, learnings, field-notes
+// Library — outcome ledger (closing-loop receipts for every install)
 // ────────────────────────────────────────────────────────────────────────────
 
-export type CatalogueGate = 'sealed' | 'in-flight' | 'in-development' | 'proposed';
+export type OutcomeVerdict =
+  | 'working'             // delta ≤ -1: install suppressed the signal
+  | 'regression'          // delta ≥ +1: install made things noisier
+  | 'steady'              // |delta| < 1: held flat
+  | 'not_yet_measurable'  // pre + post = 0
+  | 'orphaned';           // no pattern_id link, no detector signal to compare
 
-export type CatalogueItem = {
-  slug: string;
-  name: string;
+export type OutcomeRow = {
+  action_id: number;
+  /** ActionKind value ('skill' / 'hook' / 'agent' / etc.). */
   kind: string;
-  description: string;
-  version: string;
-  anchor_tool: string;
-  evidence_sessions: number;
-  evidence_calls: number;
-  errors: number;
-  last_used: string | null;
-  first_seen: string | null;
-  pop: number;
-  gate: CatalogueGate;
-  usage_share: number;
-  trajectory: number[];
-  sealed_at: string | null;
+  /** Substrate path the install wrote to. */
+  target_path: string;
+  /** Resolved display label — payload.name | basename | fallback. */
+  display_name: string;
+  /** Detector pattern that triggered the install (null = orphaned). */
+  pattern_id: string | null;
+  /** When the install committed. */
+  applied_at: string;
+  /** Set when the user reversed the install via /api/actions/uninstall. */
+  uninstalled_at: string | null;
+  /** Detector fires in the 14 days BEFORE applied_at. */
+  signal_pre_14d: number;
+  /** Detector fires in the 14 days AFTER applied_at. */
+  signal_post_14d: number;
+  /** post - pre. Negative = improvement. */
+  delta: number;
+  verdict: OutcomeVerdict;
 };
 
-export type CatalogueResponse = {
-  items: CatalogueItem[];
+export type OutcomesResponse = {
+  range: Range;
+  items: OutcomeRow[];
   counts: {
     all: number;
-    sealed: number;
-    in_flight: number;
-    in_development: number;
-    proposed: number;
+    working: number;
+    regression: number;
+    steady: number;
+    not_yet_measurable: number;
+    orphaned: number;
   };
 };
-
-export type FieldNote = {
-  id: string;
-  title: string;
-  tags: string[];
-  body_md: string;
-  published_at: string | null;
-  edited_at: string | null;
-  anchor_tool: string;
-  anchor_calls: number;
-  related_session_id: string | null;
-  ordinal: number;
-};
-
-export type NotesResponse = { items: FieldNote[]; count: number };
 
 // ────────────────────────────────────────────────────────────────────────────
 // Wave-1 closing-loop substrate — apply actions against the user's harness
@@ -1886,8 +1863,6 @@ export const api = {
   harnessSubagents: (range: Range = '30d', limit = 40) =>
     get<HarnessSubagentsResponse>(`/api/harness/subagents?range=${range}&limit=${limit}`),
   harnessDetectors:    () => get<HarnessDetectorsResponse>('/api/harness/detectors'),
-  harnessCohort:       (filter: string) =>
-    get<HarnessCohortPreview>(`/api/harness/cohorts/preview?filter=${encodeURIComponent(filter)}`),
   harnessCharter:      () => get<CharterResponse>('/api/harness/charter'),
   harnessPractice:     () => get<PracticeResponse>('/api/harness/practice'),
   // Engineer 360° — monthly reports
@@ -1937,8 +1912,8 @@ export const api = {
     get<CharterCellDetail>(`/api/harness/charter/cell?component=${encodeURIComponent(component)}&lens=${encodeURIComponent(lens)}&axis_val=${encodeURIComponent(axis_val)}`),
   charterCellDeep: (component: string, lens: string) =>
     get<CharterCellDeep>(`/api/harness/charter/cell/${encodeURIComponent(component)}/${encodeURIComponent(lens)}`),
-  libraryCatalogue: () => get<CatalogueResponse>('/api/library/catalogue'),
-  libraryNotes:     () => get<NotesResponse>('/api/library/notes'),
+  libraryOutcomes: (range: Range = '30d') =>
+    get<OutcomesResponse>(`/api/library/outcomes?range=${range}`),
   // Closing-loop substrate
   createSkill:      (body: CreateSkillRequest) =>
     post<CreateSkillRequest, ActionResponse>('/api/actions/create-skill', body),
