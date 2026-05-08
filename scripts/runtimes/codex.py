@@ -561,6 +561,34 @@ class CodexAdapter(RuntimeAdapter):
         context_fill.sort(key=lambda x: x.get("ts") or "")
         return {"events": events, "context_fill": context_fill, "truncated": truncated}
 
+    def _load_decay_rules(self, session_row: Any) -> list[dict[str, str]]:
+        """Read project AGENTS.md from the session's cwd. Codex's
+        equivalent of CLAUDE.md. Truncated to 4 KB."""
+        out: list[dict[str, str]] = []
+        cwd = session_row["cwd"] if session_row else None
+        if cwd:
+            agents_file = Path(cwd) / "AGENTS.md"
+            if agents_file.exists():
+                try:
+                    text = agents_file.read_text(encoding="utf-8", errors="replace")[:4096]
+                    out.append({"source": f"{cwd}/AGENTS.md (project)", "text": text})
+                except OSError:
+                    pass
+        return out
+
+    def _load_decay_goals(self, session_row: Any) -> list[str]:
+        """Codex sessions can carry stated goals — pulled from the session
+        rollout file's task_started records. v1: if the session_row carries
+        a `goals` blob, parse and return; otherwise empty.
+
+        Future enhancement: walk the rollout JSONL to extract goals when
+        not denormalised on the row. For now, we trust whatever the ingest
+        pass already captured."""
+        del session_row
+        # TODO: parse rollout for `task_started` records' goals field;
+        # leave empty for v1 pending data shape verification.
+        return []
+
     def peek_substrate(self) -> dict[str, Any]:
         """Walk ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl. The base-class
         default would use the manifest's session_log_glob, but that string

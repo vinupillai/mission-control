@@ -423,6 +423,32 @@ class ClaudeCodeAdapter(RuntimeAdapter):
         context_fill.sort(key=lambda x: x.get("ts") or "")
         return {"events": events, "context_fill": context_fill, "truncated": truncated}
 
+    def _load_decay_rules(self, session_row: Any) -> list[dict[str, str]]:
+        """Read ~/.claude/CLAUDE.md (user-level) + project CLAUDE.md from
+        the session's cwd. Each is truncated to 4 KB so the prompt budget
+        stays bounded; the LLM only needs the high-level rules to evaluate
+        compliance, not the full prose."""
+        out: list[dict[str, str]] = []
+        # User-level CLAUDE.md
+        user_file = Path.home() / ".claude" / "CLAUDE.md"
+        if user_file.exists():
+            try:
+                text = user_file.read_text(encoding="utf-8", errors="replace")[:4096]
+                out.append({"source": "~/.claude/CLAUDE.md (user-level)", "text": text})
+            except OSError:
+                pass
+        # Project-level CLAUDE.md
+        cwd = session_row["cwd"] if session_row else None
+        if cwd:
+            project_file = Path(cwd) / "CLAUDE.md"
+            if project_file.exists():
+                try:
+                    text = project_file.read_text(encoding="utf-8", errors="replace")[:4096]
+                    out.append({"source": f"{cwd}/CLAUDE.md (project)", "text": text})
+                except OSError:
+                    pass
+        return out
+
 
 def _peek_last_assistant_input_tokens(file_path: Optional[str]) -> Optional[int]:
     """Tail-scan a Claude Code session JSONL to find the most recent

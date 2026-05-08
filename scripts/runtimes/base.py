@@ -221,6 +221,137 @@ class RuntimeAdapter(ABC):
         del file_path, max_events
         return {"events": [], "context_fill": [], "truncated": False}
 
+    def assemble_decay_corpus(self, session_id: str) -> dict[str, Any]:
+        """Build the per-session corpus for instruction-decay analysis.
+
+        Universal parts (session metadata + events with turn numbers) are
+        built from the existing `parse_replay()` output. Per-runtime extras
+        — rules_in_scope (CLAUDE.md / AGENTS.md), subagents (Claude Code's
+        Task nesting), goals (Codex) — are populated by adapter overrides
+        via `_load_decay_rules` / `_load_decay_extras` hooks.
+
+        Returns:
+            session_id        : str
+            runtime           : str
+            duration_min      : float | None
+            turn_count        : int
+            peak_input_tokens : int | None
+            compact_events    : int
+            events            : [{turn, kind, content?, tool_name?, args_summary?, error?}]
+            rules_in_scope    : [{source, text}]
+            subagents         : [{parent_turn, events}]   (Claude Code only)
+            goals             : list[str]                  (Codex only)
+        """
+        from db import connect, init_schema  # type: ignore[import-not-found]
+
+        conn = connect()
+        init_schema(conn)
+        row = conn.execute(
+            """SELECT session_id, file_path,
+                      assistant_turns, user_turns,
+                      duration_ms, total_tokens, project, cwd
+                 FROM sessions WHERE runtime = ? AND session_id = ?""",
+            (self.id, session_id),
+        ).fetchone()
+        conn.close()
+        if row is None:
+            raise ValueError(f"session not found: runtime={self.id} id={session_id}")
+
+        file_path = row["file_path"]
+        replay = self.parse_replay(file_path, max_events=2000) if file_path else {"events": []}
+        events = self._number_turns_for_decay(replay.get("events") or [])
+
+        # Best-effort peak context — derive from replay's context_fill[].
+        # This is the only place we have it cheaply (already parsed for
+        # the timeline). When the parse fails, fall back to total_tokens
+        # as a rough proxy.
+        cf = replay.get("context_fill") or []
+        peak_input_tokens = max((s.get("tokens") or 0 for s in cf), default=0) or (row["total_tokens"] or 0)
+
+        return {
+            "session_id":        session_id,
+            "runtime":           self.id,
+            "project":           row["project"],
+            "duration_min":      round((row["duration_ms"] or 0) / 60_000, 1),
+            "turn_count":        (row["assistant_turns"] or 0) + (row["user_turns"] or 0),
+            "peak_input_tokens": peak_input_tokens,
+            "compact_events":    self._count_compact_events(replay),
+            "events":            events,
+            "rules_in_scope":    self._load_decay_rules(row),
+            "subagents":         self._load_decay_subagents(replay),
+            "goals":             self._load_decay_goals(row),
+        }
+
+    def _count_compact_events(self, replay: dict[str, Any]) -> int:
+        """Count `/compact` events in the parsed replay. Default scans
+        events for `kind='system'` with subtype/content matching compact
+        patterns. Adapters with explicit compact markers can override."""
+        n = 0
+        for ev in replay.get("events", []):
+            if ev.get("kind") == "system":
+                subtype = (ev.get("subtype") or "").lower()
+                content = (ev.get("content") or "").lower()
+                if "compact" in subtype or "/compact" in content or "compaction" in content:
+                    n += 1
+        return n
+
+    def _number_turns_for_decay(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Walk events in order, assigning a 1-indexed `turn` to each.
+        A turn increments at every `kind: 'user'` event — assistant text +
+        tool_use that follow share the same turn number as the user prompt
+        that triggered them."""
+        out: list[dict[str, Any]] = []
+        turn = 0
+        for ev in events:
+            kind = ev.get("kind")
+            if kind == "user":
+                turn += 1
+            if turn == 0:
+                # Pre-first-user events (system prompt, etc.) — skip
+                continue
+            ev_out = {"turn": turn, "kind": kind}
+            if kind in ("user", "assistant"):
+                ev_out["content"] = ev.get("content") or ""
+            elif kind == "tool_use":
+                ev_out["tool_name"] = ev.get("tool_name") or ev.get("name")
+                args = ev.get("tool_input") or ev.get("args") or {}
+                if isinstance(args, dict):
+                    # Compact arg summary — first 3 keys, truncated values
+                    parts = []
+                    for k in list(args.keys())[:3]:
+                        v = args.get(k)
+                        if isinstance(v, str):
+                            parts.append(f"{k}={v[:60]!r}")
+                        else:
+                            parts.append(f"{k}=…")
+                    ev_out["args_summary"] = ", ".join(parts)
+                else:
+                    ev_out["args_summary"] = str(args)[:200]
+                ev_out["error"] = bool(ev.get("is_error") or ev.get("error"))
+            else:
+                # tool_result / thinking / system — omit from decay corpus
+                continue
+            out.append(ev_out)
+        return out
+
+    def _load_decay_rules(self, session_row: Any) -> list[dict[str, str]]:
+        """Override to attach the runtime's "rules in scope" — prose from
+        CLAUDE.md / AGENTS.md / equivalent. Default returns nothing."""
+        del session_row
+        return []
+
+    def _load_decay_subagents(self, replay: dict[str, Any]) -> list[dict[str, Any]]:
+        """Override (Claude Code) to walk Task subagent nested transcripts.
+        Default returns nothing — most runtimes don't have nested subagents."""
+        del replay
+        return []
+
+    def _load_decay_goals(self, session_row: Any) -> list[str]:
+        """Override (Codex) to attach the session's stated goals. Default
+        returns nothing — most runtimes don't have an explicit goals concept."""
+        del session_row
+        return []
+
     def compute_cache_summary(
         self,
         totals: dict[str, int],

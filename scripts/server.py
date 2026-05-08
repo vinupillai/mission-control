@@ -61,6 +61,12 @@ from runtimes.rates import (  # noqa: E402
 # data doesn't change minute-to-minute, so daily is the right cadence.
 RATES_REFRESH_INTERVAL_S = int(__import__("os").environ.get("MC_RATES_REFRESH_S", "86400"))
 
+# Instruction-decay sweep cadence — fires the heuristic-gated batch
+# analysis. 30 minutes by default (matches §3.3 of the spec); override
+# via env for testing. Per-sweep work is bounded (max 5 sessions, daily
+# budget cap) so the cost ceiling is independent of cadence.
+DECAY_SWEEP_INTERVAL_S = int(__import__("os").environ.get("MC_DECAY_SWEEP_S", "1800"))
+
 
 SYNC_INTERVAL_SECONDS = int(__import__("os").environ.get("MC_SYNC_INTERVAL", "10"))
 START_TIME = time.time()
@@ -98,9 +104,10 @@ async def lifespan(app: FastAPI):
 
     stop = asyncio.Event()
     last_rates_refresh = time.monotonic()
+    last_decay_sweep = time.monotonic() - DECAY_SWEEP_INTERVAL_S  # Fire once early after boot
 
     async def loop():
-        nonlocal last_rates_refresh
+        nonlocal last_rates_refresh, last_decay_sweep
         while not stop.is_set():
             try:
                 await asyncio.wait_for(stop.wait(), timeout=SYNC_INTERVAL_SECONDS)
@@ -113,6 +120,14 @@ async def lifespan(app: FastAPI):
                 if (time.monotonic() - last_rates_refresh) >= RATES_REFRESH_INTERVAL_S:
                     last_rates_refresh = time.monotonic()
                     await asyncio.to_thread(_rates_refresh_if_stale)
+                # Instruction-decay sweep — runs every DECAY_SWEEP_INTERVAL_S.
+                # No-ops cleanly when the SDK isn't installed; per-sweep
+                # work is bounded by `max_per_sweep` + daily budget cap.
+                # Iterates registered runtimes; each adapter's sweep is
+                # independent.
+                if (time.monotonic() - last_decay_sweep) >= DECAY_SWEEP_INTERVAL_S:
+                    last_decay_sweep = time.monotonic()
+                    await asyncio.to_thread(_decay_sweep_all_runtimes)
 
     task = asyncio.create_task(loop())
     try:
@@ -151,6 +166,43 @@ def _rates_refresh_if_stale() -> None:
         "source": _rates_cache_source(),
         "upstream": _rates_upstream_url(),
     })
+
+
+def _decay_sweep_all_runtimes() -> None:
+    """Lifespan hook — runs the instruction-decay sweep across every
+    active runtime once per cadence tick. Failures are isolated per-
+    runtime; a Codex SDK error doesn't block Claude Code's sweep.
+
+    No-ops cleanly:
+      * Inactive runtimes are skipped (same active_ids gate as ingest).
+      * Runtimes whose provider SDK isn't installed return blocked_by
+        marker — no LLM call attempted.
+      * Per-day budget cap enforced inside `run_sweep`.
+    """
+    gate_conn = connect()
+    init_schema(gate_conn)
+    try:
+        active_ids = set(RUNTIME_REGISTRY.active_ids(gate_conn))
+    finally:
+        gate_conn.close()
+
+    for adapter in [RUNTIME_REGISTRY.get(rid) for rid in RUNTIME_REGISTRY.ids()]:
+        if adapter.id not in active_ids:
+            continue
+        try:
+            import llm_kit  # type: ignore[import-not-found]
+            deps = llm_kit.check_dependencies(adapter.id)
+            if deps.get("missing") or not deps.get("engineer360_supported"):
+                continue
+            from instruction_decay import run_sweep
+            result = run_sweep(adapter.id)
+            if result.get("analyzed", 0) > 0:
+                sys.stderr.write(
+                    f"[decay-sweep] {adapter.id}: analyzed={result['analyzed']} "
+                    f"skipped={result['skipped']} budget=${result.get('budget_used', 0):.2f}\n"
+                )
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write(f"[decay-sweep] {adapter.id} failed: {e}\n")
 
 
 def _sync_once(only: list[str] | None = None, force: bool = False) -> None:
@@ -4786,6 +4838,135 @@ def cache_insights_generate(
         "status": "generating",
         "preset": preset,
     }
+
+
+# ───────────────────────────────────────────────────────────────────────────
+# Instruction-decay detector — LLM-as-judge per-session quality check
+# (spec: docs/designs/2026-05-08-instruction-decay-detector.md)
+# Built on `llm_kit.run_stage()`, persisted to `instruction_decay_reports`.
+# Reuses Engineer 360's SDK gate + dependency-check infrastructure.
+# ───────────────────────────────────────────────────────────────────────────
+
+
+@app.get("/api/instruction-decay/latest")
+def instruction_decay_latest(
+    session_id: str = Query(...),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Most-recent decay report for this (session_id, runtime). Returns
+    `{report: null, fresh: false}` when nothing's been analyzed yet."""
+    from instruction_decay import latest_report, is_fresh
+    rep = latest_report(session_id, runtime)
+    return {"report": rep, "fresh": is_fresh(rep)}
+
+
+@app.post("/api/instruction-decay/estimate")
+def instruction_decay_estimate(
+    body: dict[str, Any],
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Per-preset cost estimate for analyzing one session before the user
+    clicks force-analyze. Cheap — uses session metadata only."""
+    from instruction_decay import estimate_cost
+    session_id = (body.get("session_id") or "").strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="session_id required")
+    try:
+        return estimate_cost(runtime, session_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/instruction-decay/analyze")
+def instruction_decay_analyze(
+    body: dict[str, Any],
+    background_tasks: BackgroundTasks,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Force-analyze one session. Body: `{session_id: string, preset?: string}`.
+
+    Pre-flight: refuse with `400 sdk_missing` when the runtime's provider
+    SDK isn't installed (Engineer 360 + cache_insights gate). The analysis
+    cost decrements the per-day budget — same accounting as auto-sweep."""
+    session_id = (body.get("session_id") or "").strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="session_id required")
+    preset = (body.get("preset") or "balanced").strip().lower()
+    if preset not in ("premium", "balanced", "economy"):
+        preset = "balanced"
+
+    import llm_kit  # type: ignore[import-not-found]
+    deps = llm_kit.check_dependencies(runtime)
+    if not deps.get("engineer360_supported"):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code":         "runtime_unsupported",
+                "message":      deps.get("reason", "Runtime not supported."),
+                "dependencies": deps,
+            },
+        )
+    if deps.get("missing"):
+        m = deps["missing"][0]
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code":         "sdk_missing",
+                "message":      f"{m['package']} SDK not installed. Click Install in the setup card.",
+                "package":      m["package"],
+                "install_cmd":  m.get("install_cmd"),
+                "dependencies": deps,
+            },
+        )
+
+    def _run():
+        try:
+            from instruction_decay import generate_decay_report, save_report, save_clean
+            result = generate_decay_report(runtime, session_id, preset=preset)
+            if result["severity"] == "none":
+                save_clean(session_id, runtime, preset)
+            else:
+                save_report(result)
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write(f"[decay] analyze failed for {session_id}: {e}\n")
+
+    background_tasks.add_task(_run)
+    return {"session_id": session_id, "status": "analyzing", "preset": preset}
+
+
+@app.post("/api/instruction-decay/sweep")
+def instruction_decay_sweep(
+    body: dict[str, Any] | None = None,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Heuristic-gated batch sweep — find recently-closed at-risk sessions
+    that haven't been analyzed yet, run them up to the daily budget cap.
+
+    Synchronous (not BackgroundTask) so the lifespan loop's call awaits the
+    result and can log the count. Per-sweep work is bounded (max 5 sessions
+    by default, ~$0.25-0.75 worst case)."""
+    body = body or {}
+    cap = float(body.get("budget_cap_usd") or 0) or None
+    preset = (body.get("preset") or "balanced").strip().lower()
+    max_per_sweep = int(body.get("max_per_sweep") or 5)
+
+    import llm_kit  # type: ignore[import-not-found]
+    deps = llm_kit.check_dependencies(runtime)
+    if deps.get("missing") or not deps.get("engineer360_supported"):
+        # Sweep is a no-op when the SDK isn't ready — don't 4xx, this is
+        # a background invocation, not user-initiated.
+        return {
+            "runtime": runtime, "analyzed": 0, "skipped": 0,
+            "blocked_by": "sdk_missing",
+        }
+
+    from instruction_decay import run_sweep, DEFAULT_BUDGET_CAP_USD
+    return run_sweep(
+        runtime,
+        budget_cap_usd=cap or DEFAULT_BUDGET_CAP_USD,
+        preset=preset,
+        max_per_sweep=max_per_sweep,
+    )
 
 
 @app.get("/api/harness/charter/cell")
