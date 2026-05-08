@@ -107,8 +107,10 @@ export function useRuntimeQuery<
       fingerprint = -1;  // circular / non-serialisable
     }
     const tag = isFirst ? '[refetch:initial]' : '[refetch:update]';
+    // console.log (not .debug) so it shows at default DevTools log level —
+    // .debug is hidden unless the user enables 'Verbose' in the filter.
     // eslint-disable-next-line no-console
-    console.debug(
+    console.log(
       `${tag} key=${composedKey.join('::')} fp=${fingerprint} at=${new Date(t).toISOString()}`,
     );
   }, [result.dataUpdatedAt, result.data, composedKey]);
