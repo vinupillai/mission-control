@@ -18,8 +18,17 @@ declare module '@tanstack/react-router' {
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      // Data is considered stale after 30s — controls whether navigation
+      // back to a surface triggers a fresh fetch. Kept tight so re-entries
+      // get up-to-date numbers.
       staleTime: 30_000,
-      refetchInterval: 30_000,
+      // Background polling cadence — quadrupled from 30s to 120s. The
+      // 30s default caused observed scroll-jump-while-idle as data-shape
+      // changes on every tick caused content height to shift under the
+      // user's viewport. Per-hook overrides (e.g. live cockpit's tighter
+      // cadence) still take precedence; this only affects hooks without
+      // explicit refetchInterval.
+      refetchInterval: 120_000,
       refetchOnWindowFocus: false,
     },
   },
