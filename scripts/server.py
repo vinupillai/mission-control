@@ -6087,14 +6087,108 @@ class CreateSkillBody(_ActionBase):
     overwrite: bool = False
 
 
+_SKILL_TRIGGER_PREFIXES = (
+    "use when",
+    "use this when",
+    "activates",
+    "activate when",
+    "when ",
+    "fires when",
+    "trigger",
+    "on ",
+)
+
+
+def _is_trigger_shaped(desc: str) -> bool:
+    """A condition-shaped description leads with a trigger phrase Claude
+    can pattern-match at discovery time. Generic blurbs ('Validates X',
+    'Auto-extracted from N occurrences') don't qualify — they describe
+    what the skill is, not when to use it."""
+    if not desc:
+        return False
+    head = desc.lstrip().lower()
+    return any(head.startswith(p) for p in _SKILL_TRIGGER_PREFIXES)
+
+
+def _extract_when_to_use(body: str) -> str | None:
+    """Pull a trigger-shaped sentence from a `## When to use` section in
+    the skill body — used as a fallback when the caller-supplied
+    description isn't trigger-shaped.
+
+    The section often opens with metadata ("You hand-rolled this 3-step
+    sequence 511 times…") followed by the actual trigger ("When you
+    notice yourself starting with Edit, invoke this skill"). We prefer
+    the trigger sentence and fall back to the first sentence only when
+    no trigger phrase is found."""
+    m = re.search(
+        r"^##\s+When to use\s*\n+(.+?)(?=\n##|\Z)",
+        body,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not m:
+        return None
+    para = m.group(1).strip()
+    if not para:
+        return None
+    # Sentence-split on terminal punctuation. Prefer the first sentence
+    # that already leads with a trigger phrase (so we surface the
+    # actual condition, not the metadata that sometimes precedes it).
+    sentences = re.split(r"(?<=[.!?])\s+", para)
+    for s in sentences:
+        s = s.strip()
+        if s and _is_trigger_shaped(s):
+            return s
+    # No trigger sentence found — fall back to the first non-empty.
+    for s in sentences:
+        s = s.strip()
+        if s:
+            return s
+    return None
+
+
+def _normalize_skill_description(raw: str, body: str) -> str:
+    """Normalise a skill description into Claude Code's expected
+    'when-to-use' shape. Holistic guard: every caller of
+    /api/actions/create-skill flows through this, so no matter what a
+    detector / charter primitive / curated catalogue passes in, the
+    SKILL.md frontmatter ends up condition-shaped.
+
+    Strategy:
+      1. If the caller's description already leads with a trigger
+         phrase, take it verbatim.
+      2. Otherwise, try to extract the first sentence from the body's
+         `## When to use` section — most generated skills include one.
+      3. Fall through to prepending `Use when: ` so even an off-spec
+         caller produces a description that matches at discovery time.
+    """
+    raw = (raw or "").strip()
+    if raw and _is_trigger_shaped(raw):
+        return raw
+    extracted = _extract_when_to_use(body)
+    if extracted:
+        if _is_trigger_shaped(extracted):
+            return extracted
+        # Lower-case the first word so the prefix flows: "Use when you ..."
+        first_char_lower = extracted[:1].lower() + extracted[1:]
+        return f"Use when {first_char_lower}"
+    # No body section to mine and the caller's description wasn't
+    # trigger-shaped — last resort is to prefix with `Use when:` so the
+    # text at least leads with a trigger phrase.
+    return f"Use when: {raw}" if raw else ""
+
+
 def _build_skill_md(body: CreateSkillBody) -> str:
     """Render the SKILL.md frontmatter + body. Frontmatter follows Claude
     Code's documented schema: kebab-case `name`, condition-shaped
-    `description`. Caller is responsible for validating that the
-    description names a *trigger* not a generic blurb."""
+    `description`. The description is normalised via
+    `_normalize_skill_description` so that every install — regardless
+    of which detector or catalogue produced the payload — emits a
+    trigger-shaped description Claude can match against task language
+    at discovery time."""
+    description = _normalize_skill_description(body.description, body.content)
     fm = ["---", f"name: {_slugify(body.name)}"]
-    if body.description:
-        fm.append(f"description: {body.description}")
+    if description:
+        fm.append(f"description: {description}")
     fm.append("---")
     return "\n".join(fm) + "\n\n" + body.content.rstrip() + "\n"
 
