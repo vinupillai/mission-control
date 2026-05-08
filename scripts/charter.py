@@ -122,7 +122,15 @@ def compute_state(conn: sqlite3.Connection) -> dict[str, Any]:
         else:
             e["tier"] = "monitor"
 
-    hero = [e for e in enriched if e["tier"] == "priority"][:3]
+    # Hero = top-3 most-leveraged gaps (regardless of tier). The tier
+    # classification above (priority/candidate/consider/monitor) still
+    # drives the full doctrine matrix view, but Investment backlog on
+    # Overview always surfaces 3 actionable cards as long as at least 3
+    # gaps exist. The previous filter-by-priority-tier semantics caused
+    # Investment backlog to show 0–1 cards when leverages didn't cross
+    # the p95 threshold — useful for signal-purity but bad for getting
+    # the user a concrete next step.
+    hero = list(gaps[:3])
 
     return {
         "primitives": enriched,
