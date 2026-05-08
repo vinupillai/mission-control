@@ -126,9 +126,9 @@ export function CharterOnboardingCard() {
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">Your doctrine map is empty</CardTitle>
         <CardDescription className="text-xs">
-          Primitives live in <code className="rounded bg-muted px-1 py-0.5 text-[10px]">docs/harness engineering/harness-doctrine-map.yml</code>.
-          Pick one of these starters, copy its YAML, and paste it under the <code className="rounded bg-muted px-1 py-0.5 text-[10px]">primitives:</code> key. Once the map has primitives,
-          this hub renders the full charter.
+          The default doctrine ships in <code className="rounded bg-muted px-1 py-0.5 text-[10px]">config/charter/harness-doctrine-map.yml</code>.
+          To customise, copy it to <code className="rounded bg-muted px-1 py-0.5 text-[10px]">~/.mission-control/charter/harness-doctrine-map.yml</code> and edit there — your local file overrides the shipped default.
+          Or copy a starter below to bootstrap a fresh map.
         </CardDescription>
       </CardHeader>
       <CardContent>

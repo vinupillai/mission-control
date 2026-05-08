@@ -9,17 +9,52 @@ from typing import Any
 import sqlite3
 from datetime import datetime, timedelta
 
-CHARTER_YAML = Path("docs/harness engineering/harness-doctrine-map.yml")
 HOME = Path(os.path.expanduser("~"))
 DNA = HOME / "dna"
 
+# Repo root — the directory containing scripts/, config/, etc. Computed
+# from this file's location so the loader works regardless of the
+# server's CWD (older path was bare `Path("docs/...")` relative to CWD,
+# which broke when the server launched from anywhere but repo root).
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Doctrine YAML lookup order — first match wins:
+#
+#   1. ~/.mission-control/charter/harness-doctrine-map.yml — user's
+#      personal override; lives alongside the user data dir, gitignored
+#      by virtue of being outside the repo. Use this for permanent
+#      customizations the user doesn't want overwritten by repo updates.
+#
+#   2. <repo>/docs/harness engineering/harness-doctrine-map.yml — legacy
+#      path. Pre-2026-05-08 the only doctrine location. Kept as a
+#      fallback so existing installs (yours) keep working without manual
+#      migration. New users / fresh checkouts won't have anything here.
+#
+#   3. <repo>/config/charter/harness-doctrine-map.yml — committed default.
+#      The 12 primitives synthesised from OpenAI Codex / Anthropic /
+#      Fowler / personal harness charter. Ships in git so a fresh
+#      checkout has a populated dashboard out-of-the-box. This is the
+#      "factory default" everyone gets.
+USER_DOCTRINE_YAML  = HOME / ".mission-control" / "charter" / "harness-doctrine-map.yml"
+LEGACY_DOCTRINE_YAML = REPO_ROOT / "docs" / "harness engineering" / "harness-doctrine-map.yml"
+DEFAULT_DOCTRINE_YAML = REPO_ROOT / "config" / "charter" / "harness-doctrine-map.yml"
+
+# Backward-compat alias — older code may still reference CHARTER_YAML.
+CHARTER_YAML = DEFAULT_DOCTRINE_YAML
+
 
 def load_doctrine_map() -> list[dict[str, Any]]:
-    """Read the curated doctrine YAML; return primitives list."""
-    if not CHARTER_YAML.exists():
-        return []
-    data = yaml.safe_load(CHARTER_YAML.read_text())
-    return data.get("primitives", [])
+    """Read the curated doctrine YAML; return primitives list.
+
+    Three-tier fallback (user override → legacy → committed default).
+    Returns [] only when ALL three locations are missing — which would
+    mean the repo is broken (default file should always exist)."""
+    for candidate in (USER_DOCTRINE_YAML, LEGACY_DOCTRINE_YAML, DEFAULT_DOCTRINE_YAML):
+        if candidate.exists():
+            data = yaml.safe_load(candidate.read_text())
+            if data:
+                return data.get("primitives") or []
+    return []
 
 
 def is_deployed(primitive: dict[str, Any]) -> bool:

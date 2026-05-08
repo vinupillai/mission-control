@@ -1,0 +1,310 @@
+# Charter hub — curated doctrine overlay
+# Each primitive: charter address + matrix coords + action template + audit refs
+# Wiki source-of-truth: docs/harness engineering/source-*.md
+# Hub renders this; wiki is the audit chain (per ~/dna/research-capture-protocol.md)
+
+version: 1
+captured: "2026-05-02"
+
+primitives:
+  - id: context-anxiety-detector
+    runtimes: [claude_code]
+    title: "Context-anxiety detector hook"
+    description: "Detect premature wrap-up patterns; alert before context fills"
+    charter: { axiom: 4, component: 4, improvement: null }
+    component: context
+    control_type: sensor
+    extension_tier: hook
+    action:
+      kind: add-hook
+      payload_template:
+        name: "context-anxiety-detector"
+        event: "PreSubmit"
+        path: "{{substrate_home}}/hooks/context-anxiety-detector.sh"
+        script: |
+          #!/usr/bin/env bash
+          # Fires when assistant text contains premature-wrap markers
+          set -e
+          if grep -qE "(I should stop here|let me wrap up|will continue later)" "${CLAUDE_LAST_MESSAGE:-/dev/null}"; then
+            echo "::context-anxiety::detected"
+          fi
+    effort_minutes: 30
+    priority_weight: 1.0
+    patterns: [premature-wrap, stuck-loop]
+    references:
+      - source: source-anthropic-harness-design
+        anchor: "#context-management"
+
+  - id: compaction-mode-tracker
+    runtimes: [claude_code]
+    title: "Compaction-mode tracker"
+    description: "Log every compaction event; detect compaction-vs-reset preference"
+    charter: { axiom: 4, component: 4, improvement: null }
+    component: context
+    control_type: sensor
+    extension_tier: hook
+    action:
+      kind: add-hook
+      payload_template:
+        name: "compaction-mode-tracker"
+        event: "ContextCompact"
+        path: "{{substrate_home}}/hooks/compaction-mode-tracker.sh"
+        script: |
+          #!/usr/bin/env bash
+          ts=$(date -Iseconds)
+          echo "{\"ts\":\"$ts\",\"event\":\"compact\"}" >> ~/.claude/logs/compaction.jsonl
+    effort_minutes: 20
+    priority_weight: 0.9
+    patterns: [compaction-event]
+    references:
+      - source: source-anthropic-harness-design
+        anchor: "#context-management"
+
+  - id: token-budget-alarm
+    runtimes: [claude_code]
+    title: "Token-budget alarm hook"
+    description: "Hard cap per turn; warn at 80%, block at 95%"
+    charter: { axiom: 4, component: 4, improvement: 7 }
+    component: context
+    control_type: sensor
+    extension_tier: hook
+    action:
+      kind: add-hook
+      payload_template:
+        name: "token-budget-alarm"
+        event: "PreSubmit"
+        path: "{{substrate_home}}/hooks/token-budget-alarm.sh"
+        script: |
+          #!/usr/bin/env bash
+          tokens="${CLAUDE_TURN_TOKENS:-0}"
+          if [ "$tokens" -gt 144000 ]; then echo "::budget::95"; exit 2; fi
+          if [ "$tokens" -gt 121000 ]; then echo "::budget::80"; fi
+    effort_minutes: 30
+    priority_weight: 1.0
+    patterns: [token-overflow]
+    references:
+      - source: source-openai-codex-harness-engineering
+        anchor: "#context-is-scarce"
+
+  - id: doc-gardening-agent
+    runtimes: [claude_code]
+    title: "Doc-gardening sub-agent"
+    description: "Recurring scan for stale docs; opens fix-up PRs"
+    charter: { axiom: 3, component: 5, improvement: null }
+    component: extensibility
+    control_type: action
+    extension_tier: plugin
+    action:
+      kind: create-agent
+      payload_template:
+        name: "doc-gardener"
+        path: "{{substrate_home}}/agents/doc-gardener.md"
+        body: |
+          # Doc-gardening agent
+          Scan project docs for stale references; open one PR per stale doc.
+    effort_minutes: 90
+    priority_weight: 0.7
+    patterns: [stale-doc-warning]
+    references:
+      - source: source-openai-codex-harness-engineering
+        anchor: "#doc-gardening"
+
+  - id: permission-trace-logger
+    runtimes: [claude_code]
+    title: "Permission decision trace"
+    description: "Log every permission grant/deny; later auto-approve baseline"
+    charter: { axiom: 5, component: 3, improvement: null }
+    component: permissions
+    control_type: audit
+    extension_tier: hook
+    action:
+      kind: add-hook
+      payload_template:
+        name: "permission-trace"
+        event: "PermissionDecision"
+        path: "{{substrate_home}}/hooks/permission-trace.sh"
+        script: |
+          #!/usr/bin/env bash
+          ts=$(date -Iseconds)
+          echo "{\"ts\":\"$ts\",\"action\":\"$1\",\"verdict\":\"$2\"}" >> ~/.claude/logs/permissions.jsonl
+    effort_minutes: 20
+    priority_weight: 0.8
+    patterns: [permission-prompt-spike]
+    references:
+      - source: source-anthropic-harness-design
+
+  - id: session-jsonl-validator
+    runtimes: [claude_code]
+    title: "Session JSONL validator skill"
+    description: "Validate ~/.claude/projects/.../session.jsonl shape; flag schema drift"
+    charter: { axiom: 3, component: 6, improvement: null }
+    component: persistence
+    control_type: audit
+    extension_tier: skill
+    action:
+      kind: create-skill
+      payload_template:
+        name: "session-jsonl-validator"
+        path: "{{substrate_home}}/skills/session-jsonl-validator/SKILL.md"
+        body: |
+          ---
+          name: session-jsonl-validator
+          description: Validate session JSONL shape against the canonical schema
+          ---
+          # Session JSONL Validator
+          Run on every session close; report any non-conformant rows.
+    effort_minutes: 60
+    priority_weight: 0.6
+    patterns: [jsonl-shape-anomaly]
+    references:
+      - source: source-openai-codex-harness-engineering
+
+  - id: mcp-tool-coverage-scan
+    runtimes: [claude_code]
+    title: "MCP tool coverage scan"
+    description: "Audit which configured MCP tools are actually called; flag unused"
+    charter: { axiom: 4, component: 2, improvement: null }
+    component: tools
+    control_type: sensor
+    extension_tier: skill
+    action:
+      kind: create-skill
+      payload_template:
+        name: "mcp-coverage-audit"
+        path: "{{substrate_home}}/skills/mcp-coverage-audit/SKILL.md"
+        body: |
+          ---
+          name: mcp-coverage-audit
+          description: Report MCP tools configured but never called in last 30d
+          ---
+    effort_minutes: 45
+    priority_weight: 0.7
+    patterns: [unused-mcp-tool]
+    references:
+      - source: source-openai-codex-harness-engineering
+
+  - id: subagent-roi-detector
+    runtimes: [claude_code]
+    title: "Sub-agent ROI detector"
+    description: "Track 7× context budget rule; flag sub-agents that don't justify isolation"
+    charter: { axiom: 2, component: 7, improvement: 4 }
+    component: sub-agents
+    control_type: sensor
+    extension_tier: hook
+    action:
+      kind: add-hook
+      payload_template:
+        name: "subagent-roi"
+        event: "SubagentReturn"
+        path: "{{substrate_home}}/hooks/subagent-roi.sh"
+        script: |
+          #!/usr/bin/env bash
+          ratio="${CLAUDE_SUBAGENT_TOKEN_RATIO:-0}"
+          if [ "$(echo "$ratio < 7" | bc)" = "1" ]; then echo "::subagent-roi::low"; fi
+    effort_minutes: 30
+    priority_weight: 0.7
+    patterns: [low-roi-subagent]
+    references:
+      - source: source-anthropic-harness-design
+
+  - id: evaluator-agent-template
+    runtimes: [claude_code]
+    title: "Evaluator agent template"
+    description: "Anthropic 4-criteria evaluator (design / originality / craft / functionality)"
+    charter: { axiom: 2, component: 7, improvement: null }
+    component: sub-agents
+    control_type: guide
+    extension_tier: plugin
+    action:
+      kind: create-agent
+      payload_template:
+        name: "evaluator"
+        path: "{{substrate_home}}/agents/evaluator.md"
+        body: |
+          # Evaluator Agent
+          Grade output across 4 criteria. Be strict — penalize AI-slop patterns.
+          1. Design Quality — coherent whole vs collection of parts
+          2. Originality — custom decisions vs template layouts
+          3. Craft — typography, spacing, color
+          4. Functionality — usability and task completion
+    effort_minutes: 90
+    priority_weight: 0.6
+    patterns: []
+    references:
+      - source: source-anthropic-harness-design
+
+  - id: sprint-contract-skill
+    runtimes: [claude_code]
+    title: "Sprint contract negotiation skill"
+    description: "Pre-implementation negotiated definition-of-done with testable thresholds"
+    charter: { axiom: 2, component: 7, improvement: null }
+    component: sub-agents
+    control_type: guide
+    extension_tier: skill
+    action:
+      kind: create-skill
+      payload_template:
+        name: "sprint-contract"
+        path: "{{substrate_home}}/skills/sprint-contract/SKILL.md"
+        body: |
+          ---
+          name: sprint-contract
+          description: Negotiate testable definition-of-done before implementation
+          ---
+          # Sprint contract
+          Before any non-trivial work, write the success criteria + threshold + verification command.
+    effort_minutes: 60
+    priority_weight: 0.6
+    patterns: []
+    references:
+      - source: source-anthropic-harness-design
+
+  - id: context-reset-skill
+    runtimes: [claude_code]
+    title: "Context-reset skill"
+    description: "Clean slate handoff with structured artifact (replaces compaction)"
+    charter: { axiom: 4, component: 4, improvement: null }
+    component: context
+    control_type: action
+    extension_tier: skill
+    action:
+      kind: create-skill
+      payload_template:
+        name: "context-reset"
+        path: "{{substrate_home}}/skills/context-reset/SKILL.md"
+        body: |
+          ---
+          name: context-reset
+          description: Reset to clean context with structured handoff artifact
+          ---
+          # Context reset
+          Write all in-flight state to disk; end conversation; resume in fresh session.
+    effort_minutes: 60
+    priority_weight: 0.7
+    patterns: [context-anxiety-detected]
+    references:
+      - source: source-anthropic-harness-design
+
+  - id: golden-principle-claude-md
+    runtimes: [claude_code]
+    title: "Golden-principles CLAUDE.md augmentation"
+    description: "Encode opinionated mechanical rules that keep codebase legible to agents"
+    charter: { axiom: 7, component: 5, improvement: null }
+    component: extensibility
+    control_type: guide
+    extension_tier: claude-md
+    action:
+      kind: append-claude-md
+      payload_template:
+        path: "./CLAUDE.md"
+        section: "Golden principles"
+        body: |
+          ## Golden principles (mechanical)
+          1. Prefer shared utility packages over hand-rolled helpers
+          2. Validate boundaries; never probe data YOLO-style
+          3. Promote rule into code when documentation falls short
+    effort_minutes: 20
+    priority_weight: 0.5
+    patterns: []
+    references:
+      - source: source-openai-codex-harness-engineering
