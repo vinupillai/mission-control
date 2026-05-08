@@ -12,12 +12,20 @@ import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/
 import { DrillSheet, type DrillSection } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter, useSessions } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
+import { usePreference } from '@/lib/preferences';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatCount, formatPercentRaw, formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import type { CharterPrimitive, SessionRow, ToolRow } from '@/lib/api';
+import type { CharterPrimitive, Range, SessionRow, ToolRow } from '@/lib/api';
+
+const RANGES: { value: Range; label: string }[] = [
+  { value: '7d',  label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: 'all', label: 'All' },
+];
 
 // Iteration buckets — chosen so a healthy session lands in one of the middle
 // bands; 0 calls flags premature wrap, 100+ flags context-anxiety / runaway.
@@ -44,15 +52,22 @@ const PREMATURE_WRAP_THRESHOLD = 0.10;
 export function HarnessLoopTab() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [{ value: range }, setRange] = usePreference('range.harness');
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
-  const { data: sessionsData, isLoading: loadingSessions } = useSessions('30d', 200);
-  const { data: byTool } = useByTool('30d', 12);
+  const { data: sessionsData, isLoading: loadingSessions } = useSessions(range, 200);
+  const { data: byTool } = useByTool(range, 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
   const [longLoopDrillOpen, setLongLoopDrillOpen] = useState(false);
   // Per-day and per-bucket session-list drills — make the trend-dots and
   // histogram bars clickable instead of inert. Audit recommendation 2026-05-09.
   const [daySessionDrill, setDaySessionDrill] = useState<{ date: string; sessions: SessionRow[] } | null>(null);
   const [bucketSessionDrill, setBucketSessionDrill] = useState<{ bucket: IterationBucket; sessions: SessionRow[] } | null>(null);
+  // Ad-hoc session list drill — used by the long-loop insight to surface
+  // the user's actual longest sessions instead of an aggregate tool list.
+  // Carries its own copy so labels read naturally regardless of source.
+  const [adHocSessionDrill, setAdHocSessionDrill] = useState<{
+    kicker: string; title: string; description: string; sessions: SessionRow[];
+  } | null>(null);
 
   // Re-open the long-loop drill when the user navigates back via ReturnBanner.
   useRestoreDrill((drill) => {
@@ -154,44 +169,82 @@ export function HarnessLoopTab() {
       });
     }
 
-    // B — p95 trend rising (late half > 1.2× early half). Primary: open the
-    // long-loop drill which surfaces the most-active tools during long loops.
-    if (
+    // B+C — long loops (formerly two near-duplicate insights, merged
+    // 2026-05-09 per audit). Fires when EITHER the trend is climbing OR
+    // the absolute p95 is high. The card carries both framings: a
+    // plain-English headline ("4× longer than they used to be"), the
+    // numerical comparison, and a telemetry-grounded "why" pulled from
+    // byTool — naming the tool that concentrates loop cost.
+    const trendClimbing =
       dailyTrend.points.length >= 4
       && dailyTrend.earlyP95Avg > 0
-      && dailyTrend.lateP95Avg > dailyTrend.earlyP95Avg * 1.2
-    ) {
+      && dailyTrend.lateP95Avg > dailyTrend.earlyP95Avg * 1.2;
+    const absoluteHigh = loopStats.p95Iters > 30;
+    if (trendClimbing || absoluteHigh) {
       const start = Math.round(dailyTrend.earlyP95Avg);
       const end = Math.round(dailyTrend.lateP95Avg);
-      const pctRise = Math.round(((dailyTrend.lateP95Avg - dailyTrend.earlyP95Avg) / dailyTrend.earlyP95Avg) * 100);
-      out.push({
-        observation: `p95 iterations climbed from ${formatCount(start)} to ${formatCount(end)} (+${pctRise}%) — long loops are getting longer.`,
-        recommendation: 'Inspect the most-active tools during your long loops in place — no need to leave the Loop surface.',
-        severity: 'warn',
-        ctaLabel: 'Investigate long loops',
-        onCta: () => setLongLoopDrillOpen(true),
-      });
-    }
+      // "4× longer than they used to be" reads more naturally than "+284%".
+      // Use ratio when ≥ 2×, otherwise fall back to a percentage delta.
+      const ratio = start > 0 ? dailyTrend.lateP95Avg / dailyTrend.earlyP95Avg : 1;
+      const trendPhrase = trendClimbing
+        ? ratio >= 2
+          ? `${ratio.toFixed(1)}× longer than they used to be`
+          : `${Math.round((ratio - 1) * 100)}% longer than they used to be`
+        : null;
+      const headline = trendPhrase
+        ? `Your longest sessions are ${trendPhrase}.`
+        : `The worst 5% of your sessions take ${formatCount(loopStats.p95Iters)}+ tool calls.`;
 
-    // C — long loops opportunity (p95 > 30 iterations). Primary: install the
-    // sprint-contract skill if charter has it; otherwise drill into long-loop
-    // investigation. Never fall back to the catch-all charter page.
-    if (loopStats.p95Iters > 30) {
+      // Comparison sentence — ties the headline to concrete numbers.
+      const comparison = trendClimbing
+        ? `30 days ago a long session ran ~${formatCount(start)} tool calls; now ~${formatCount(end)}.`
+        : `Your typical session is ${formatCount(loopStats.medianIters)} tool calls — long sessions sit at ${formatCount(loopStats.p95Iters)}+.`;
+
+      // Why — derive the dominant tool from byTool (calls × avg_ms cost).
+      // When one tool concentrates ≥ 40% of the cost, name it as the most
+      // likely culprit. Below that, the load is spread and we don't speculate.
+      const ranked = [...(byTool?.items ?? [])]
+        .filter((t) => t.avg_ms != null)
+        .map((t) => ({ tool: t.tool_name, cost: t.calls * (t.avg_ms ?? 0) }))
+        .sort((a, b) => b.cost - a.cost);
+      const totalCost = ranked.reduce((s, x) => s + x.cost, 0);
+      const top = ranked[0];
+      const topShare = top && totalCost > 0 ? top.cost / totalCost : 0;
+      const why = top && topShare >= 0.4
+        ? ` ${top.tool} concentrates ${formatPercentRaw(topShare * 100)} of your tool-call cost — a stuck pattern in one tool is the most common cause.`
+        : '';
+
+      // Sprint-contract skill — describe what it does, don't just name it.
       const prim = findPrimitiveById(allPrimitives, 'sprint-contract-skill');
+      const installLabel = prim
+        ? 'Install Sprint Contract — checkpoint every 50 calls'
+        : undefined;
+
       out.push({
-        observation: `P95 loop length is ${formatCount(loopStats.p95Iters)} — top of fleet's distribution.`,
-        recommendation: 'Sessions this long benefit from sprint contracts that break work into smaller chunks.',
-        severity: 'opportunity',
-        ctaLabel: prim ? truncateLabel(`Install ${prim.title}`) : 'Investigate long loops',
-        onCta: prim
-          ? () => setApplyTarget(prim)
-          : () => setLongLoopDrillOpen(true),
-        secondaryCtaLabel: prim ? 'Investigate long loops' : undefined,
-        onSecondaryCta: prim ? () => setLongLoopDrillOpen(true) : undefined,
+        observation: headline,
+        recommendation: comparison + why,
+        severity: trendClimbing ? 'warn' : 'opportunity',
+        // Primary: open the user's actual longest sessions, not a generic
+        // tool-pressure list. The user wants to read what happened in those
+        // sessions, not see another aggregate.
+        ctaLabel: 'Open longest 3 sessions',
+        onCta: () => {
+          const longest = [...sessions]
+            .sort((a, b) => b.tool_count - a.tool_count)
+            .slice(0, 3);
+          setAdHocSessionDrill({
+            kicker: 'Long-loop investigation',
+            title: 'Your 3 longest sessions',
+            description: 'Open each to read the run — look for repeated tool calls, retry loops, or scope creep that compounded the iteration count.',
+            sessions: longest,
+          });
+        },
+        secondaryCtaLabel: installLabel,
+        onSecondaryCta: prim ? () => setApplyTarget(prim) : undefined,
       });
     }
     return out;
-  }, [sessions, loopStats, dailyTrend, allPrimitives, navigate]);
+  }, [sessions, loopStats, dailyTrend, byTool, allPrimitives, navigate]);
 
   return (
     <div className="space-y-6">
@@ -206,11 +259,16 @@ export function HarnessLoopTab() {
             Reasoning loop health · iteration count · premature-wrap detection
           </p>
         </div>
-        {(loadingSessions || loadingCharter) ? (
-          <div className="ml-auto">
-            <LoadingStrip label="Loading loop data…" />
-          </div>
-        ) : null}
+        <div className="ml-auto flex items-center gap-3">
+          {(loadingSessions || loadingCharter) ? <LoadingStrip label="Loading loop data…" /> : null}
+          <Tabs value={range} onValueChange={(v) => setRange({ value: v as Range })}>
+            <TabsList className="h-8">
+              {RANGES.map((r) => (
+                <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">{r.label}</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
       </div>
 
       {/* Insight strip — observations + one-click actions */}
@@ -328,6 +386,16 @@ export function HarnessLoopTab() {
         title={bucketSessionDrill ? `${bucketSessionDrill.bucket.label} tool calls` : ''}
         description={bucketSessionDrill ? `${formatCount(bucketSessionDrill.sessions.length)} session${bucketSessionDrill.sessions.length === 1 ? '' : 's'} in this bucket` : ''}
         sessions={bucketSessionDrill?.sessions ?? []}
+        navigate={navigate}
+      />
+
+      <SessionListDrill
+        open={adHocSessionDrill != null}
+        onClose={() => setAdHocSessionDrill(null)}
+        kicker={adHocSessionDrill?.kicker ?? ''}
+        title={adHocSessionDrill?.title ?? ''}
+        description={adHocSessionDrill?.description ?? ''}
+        sessions={adHocSessionDrill?.sessions ?? []}
         navigate={navigate}
       />
     </div>

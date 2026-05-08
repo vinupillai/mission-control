@@ -58,9 +58,16 @@ export function InsightStrip({
     );
   }
 
+  // Adaptive column count — match the HeroStrip pattern. A single insight
+  // takes the full width (no orphan slot at 1/3 width); two insights split
+  // the row evenly; three+ wrap into a 3-column grid.
+  const visible = insights.slice(0, 3);
+  const cols = visible.length === 1 ? 'md:grid-cols-1'
+             : visible.length === 2 ? 'md:grid-cols-2'
+             :                        'md:grid-cols-3';
   return (
-    <div className="grid gap-3 md:grid-cols-3">
-      {insights.slice(0, 3).map((insight, i) => (
+    <div className={cn('grid grid-cols-1 gap-3', cols)}>
+      {visible.map((insight, i) => (
         <InsightCard key={i} insight={insight} />
       ))}
     </div>

@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { Compass } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { LoadingState } from '@/components/widgets/charter/loading-states';
+import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { StatBox } from '@/components/widgets/StatBox';
 import { DoctrinePrimitives } from '@/components/widgets/charter/DoctrinePrimitives';
 import { HeroStrip } from '@/components/widgets/charter/HeroStrip';
@@ -11,7 +12,7 @@ import { CharterOnboardingCard } from '@/components/widgets/charter/CharterOnboa
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { useHarnessCharter } from '@/hooks/useApi';
-import { formatCount, formatCountUnit } from '@/lib/format';
+import { formatCount } from '@/lib/format';
 import type { CharterPrimitive } from '@/lib/api';
 
 export function HarnessCharterTab() {
@@ -61,7 +62,13 @@ export function HarnessCharterTab() {
   const yamlEmpty = !!data && data.primitives.length === 0;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      {/* Header — title + plain-English blurb + integrated stat strip.
+          Mirrors the Skills + Tools tab rhythm so the Charter screen
+          reads as the same paradigm: top-of-page status, then actionable
+          insights, then grouped browse, then practice tracking. */}
+      <Header loading={loading} summary={summary} />
+
       {yamlEmpty ? <CharterOnboardingCard /> : null}
 
       {/* Hero strip + primitives only render when the YAML has content. With
@@ -92,25 +99,6 @@ export function HarnessCharterTab() {
         )
       ) : null}
 
-      {summary && summary.total > 0 ? (
-        <div className="grid gap-3 md:grid-cols-4">
-          <StatBox kicker="Covered"
-                   value={`${formatCount(summary.deployed)} / ${formatCount(summary.total)}`}
-                   sub="of mapped primitives" />
-          <StatBox kicker="Active pain"
-                   value={formatCount(summary.active_pain_cells)}
-                   tone="destructive"
-                   sub={formatCountUnit(summary.active_pain_cells, 'cell') + ' firing'} />
-          <StatBox kicker="Priority"
-                   value={formatCount(summary.priority_count)}
-                   tone="primary"
-                   sub="= hero count" />
-          <StatBox kicker="Primitives mapped"
-                   value={formatCount(summary.primitives_mapped)}
-                   sub="in doctrine YAML" />
-        </div>
-      ) : null}
-
       <PracticeLayer />
 
       <CellSheet
@@ -119,7 +107,12 @@ export function HarnessCharterTab() {
         component={drill?.component ?? null}
         lens={drill?.lens ?? null}
         axisVal={drill?.axisVal ?? null}
-        onApply={(p) => { setDrill(null); setApplyTarget(p); }}
+        // Don't close CellSheet when launching ActionConfirmSheet — keep
+        // it open underneath so cancelling the install returns the user
+        // to where they were picking. Radix stacks the inner sheet on top
+        // and traps focus there until it closes, then focus returns to
+        // the parent.
+        onApply={(p) => setApplyTarget(p)}
         onUninstall={onUninstall}
       />
 
@@ -131,6 +124,76 @@ export function HarnessCharterTab() {
           kind={action.kind}
           onApplied={onApplied}
         />
+      ) : null}
+    </div>
+  );
+}
+
+// ─── Header — title + blurb + integrated stat strip ───────────────────────
+//
+// Same shape as the Skills + Tools tab Headers. Stats are friendlier than
+// the previous bottom-strip: "Coverage" reads "1 / 12" with "in place"
+// caption, "Top recommendations" replaces "Priority", "Active signal"
+// replaces "Active pain", "Recommendations" replaces "Primitives mapped".
+
+function Header({
+  loading,
+  summary,
+}: {
+  loading: boolean;
+  summary?: {
+    deployed: number;
+    total: number;
+    active_pain_cells: number;
+    priority_count: number;
+    primitives_mapped: number;
+  };
+}) {
+  const ready = !loading && summary && summary.total > 0;
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Compass className="h-5 w-5 text-muted-foreground" />
+          <div>
+            <h2 className="text-base font-semibold">Charter</h2>
+            <p className="text-xs text-muted-foreground">
+              What's in your harness today and what to add next — recommendations grouped by the part of the agent runtime they touch.
+            </p>
+          </div>
+        </div>
+        {loading ? (
+          <div className="ml-auto"><LoadingStrip label="Loading charter…" /></div>
+        ) : null}
+      </div>
+      {ready ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatBox
+            kicker="Coverage"
+            value={`${formatCount(summary!.deployed)} / ${formatCount(summary!.total)}`}
+            tone="primary"
+            sub="recommendations in place"
+          />
+          <StatBox
+            kicker="Top recommendations"
+            value={formatCount(summary!.priority_count)}
+            tone={summary!.priority_count > 0 ? 'positive' : 'muted'}
+            sub="surfaced as the next 3 to install"
+          />
+          <StatBox
+            kicker="Active signal"
+            value={formatCount(summary!.active_pain_cells)}
+            tone={summary!.active_pain_cells > 0 ? 'destructive' : 'positive'}
+            sub={summary!.active_pain_cells === 1
+              ? 'slice firing detectors'
+              : 'slices firing detectors'}
+          />
+          <StatBox
+            kicker="Recommendations"
+            value={formatCount(summary!.primitives_mapped)}
+            sub="curated from harness doctrine"
+          />
+        </div>
       ) : null}
     </div>
   );

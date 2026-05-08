@@ -170,9 +170,20 @@ def pain_count(primitive: dict[str, Any], conn: sqlite3.Connection, days: int = 
     return row["n"] if row else 0
 
 
-def compute_state(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Compute the full Charter state — primitives × deployed × pain × leverage."""
+def compute_state(conn: sqlite3.Connection, runtime: str | None = None) -> dict[str, Any]:
+    """Compute the full Charter state — primitives × deployed × pain × leverage.
+
+    `runtime` (optional) filters primitives by their declared `runtimes:`
+    YAML field. A primitive that declares `runtimes: [claude_code]` only
+    surfaces when `runtime == 'claude_code'`. Primitives without a
+    `runtimes` field are runtime-agnostic and surface for every runtime.
+    """
     primitives = load_doctrine_map()
+    if runtime:
+        primitives = [
+            p for p in primitives
+            if not p.get("runtimes") or runtime in p.get("runtimes", [])
+        ]
     if not primitives:
         return {"primitives": [], "hero": [], "matrix": _empty_matrix(), "summary": _empty_summary()}
 
@@ -331,16 +342,19 @@ def _percentile(xs: list[float], p: int) -> float:
     return s[f] if f == c else s[f] + (s[c] - s[f]) * (k - f)
 
 
-def cell_detail(conn: sqlite3.Connection, component: str, lens: str, axis_val: str) -> dict[str, Any]:
+def cell_detail(conn: sqlite3.Connection, component: str, lens: str, axis_val: str, runtime: str | None = None) -> dict[str, Any]:
     """Detail for a single matrix cell — investments + deployed + doctrine refs + 30d pain trend.
 
     Performance note: this re-runs full `compute_state` (filesystem stat per
     primitive + per-primitive pain SQL). At ~12 primitives this is fine; if the
     YAML grows past ~50, memoize the state per-request or share a cache key.
+
+    `runtime` is forwarded to `compute_state` so the cell only includes
+    primitives whose `runtimes:` field admits the active runtime.
     """
     if lens not in ("control_types", "extension_tiers"):
         raise ValueError(f"unknown lens: {lens!r}")
-    state = compute_state(conn)
+    state = compute_state(conn, runtime)
     axis_field = "control_type" if lens == "control_types" else "extension_tier"
     members = [p for p in state["primitives"]
                if p["component"] == component and p.get(axis_field) == axis_val]
@@ -474,7 +488,7 @@ def _classify_outcome(pre: int, post: int) -> str:
     return "neutral"
 
 
-def cell_deep(conn: sqlite3.Connection, component: str, lens: str, axis_val: str) -> dict[str, Any]:
+def cell_deep(conn: sqlite3.Connection, component: str, lens: str, axis_val: str, runtime: str | None = None) -> dict[str, Any]:
     """Deep payload — same shape as cell_detail + related cells + action history.
 
     The `lens` arg is the axis VALUE (e.g. 'sensor' or 'hook'), not the lens
@@ -483,10 +497,13 @@ def cell_deep(conn: sqlite3.Connection, component: str, lens: str, axis_val: str
     sheet payload with cross-cell context — same row + same column
     neighbours, plus a recent slice of actions_log entries scoped to the
     primitives that live in this cell.
+
+    `runtime` forwards to compute_state / cell_detail for runtime-scoped
+    primitive filtering — same contract as the cell_detail entry point.
     """
     lens_kind = "control_types" if axis_val in ("guide", "sensor", "action", "audit") else "extension_tiers"
-    base = cell_detail(conn, component, lens_kind, axis_val)
-    state = compute_state(conn)
+    base = cell_detail(conn, component, lens_kind, axis_val, runtime)
+    state = compute_state(conn, runtime)
 
     axis_field = "control_type" if lens_kind == "control_types" else "extension_tier"
     components = state["matrix"]["components"]

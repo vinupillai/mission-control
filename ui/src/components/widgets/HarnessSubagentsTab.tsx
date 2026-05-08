@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Network } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
@@ -9,13 +9,21 @@ import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
 import { InsightStrip, type Insight } from '@/components/widgets/charter/InsightStrip';
 import { useHarnessCharter, useHarnessSubagents } from '@/hooks/useApi';
+import { usePreference } from '@/lib/preferences';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatDuration, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import type { CharterPrimitive } from '@/lib/api';
+import type { CharterPrimitive, Range } from '@/lib/api';
+
+const RANGES: { value: Range; label: string }[] = [
+  { value: '7d',  label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: 'all', label: 'All' },
+];
 
 const TOP_PAIRS = 12;
 
@@ -36,8 +44,9 @@ type DispatchPair = {
 export function HarnessSubagentsTab() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [{ value: range }, setRange] = usePreference('range.harness');
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
-  const { data: subagents, isLoading: loadingSubagents } = useHarnessSubagents('30d', 200);
+  const { data: subagents, isLoading: loadingSubagents } = useHarnessSubagents(range, 200);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
   const primitives = useMemo(
@@ -100,27 +109,14 @@ export function HarnessSubagentsTab() {
   };
   const action = applyTarget ? primitiveToActionRequest(applyTarget) : null;
 
-  // The lineage UUID isn't always emitted by the runtime's session log; in
-  // that case the endpoint returns supported='lineage_uuid_unsupported' and
-  // there is no meaningful data to render. Empty data WITH lineage support
-  // (i.e. the user just hasn't dispatched sub-agents recently) falls
-  // through to the populated branch's empty state — which is honest.
+  // The lineage UUID isn't always emitted by the runtime's session log.
+  // When the endpoint reports `lineage_uuid_unsupported`, parent → child
+  // links are missing — but the API still surfaces Task tool calls as a
+  // proxy so the user gets approximate dispatch counts. A banner names
+  // the limitation so the user reads the numbers as approximate.
   const lineageSupported = subagents?.summary?.supported;
-  const isLineageUnsupported =
+  const isLineageApproximate =
     !loadingSubagents && lineageSupported === 'lineage_uuid_unsupported';
-
-  // When lineage isn't emitted, redirect to Charter — sub-agent doctrine
-  // lives there, and a "confession card" inside an empty tab is worse UX
-  // than letting the user land on the conceptually closest substitute.
-  // Capability gating in routes.ts hides the tab entirely for runtimes
-  // that don't model sub-agents at all (e.g. Codex); this redirect catches
-  // the per-runtime-version case where the capability is declared but the
-  // emit-shape isn't there yet.
-  useEffect(() => {
-    if (isLineageUnsupported) {
-      navigate({ to: '/harness', search: { tab: 'charter' } as never, replace: true });
-    }
-  }, [isLineageUnsupported, navigate]);
 
   // Drill into the project page that owns the concentrated dispatches. The
   // /project/$slug route accepts the raw project name; the API uses the same
@@ -188,32 +184,35 @@ export function HarnessSubagentsTab() {
     return out;
   }, [pairs, childTotal, avgMs, errRate, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (isLineageUnsupported) {
-    // useEffect above is mid-flight redirecting to /harness?tab=charter.
-    // Render nothing — a flash of the loading skeleton is the wrong UX for
-    // a tab we're choosing to hide, not load.
-    return null;
-  }
-
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Network className="h-5 w-5 text-muted-foreground" />
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold">Sub-agents</h2>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Sub-agent dispatch ROI · planner / generator / evaluator triad · 7× context budget rule
-          </p>
-        </div>
-        {(loadingSubagents || loadingCharter) ? (
-          <div className="ml-auto">
-            <LoadingStrip label="Loading sub-agents data…" />
-          </div>
-        ) : null}
-      </div>
+      <Header
+        loading={loadingSubagents || loadingCharter}
+        parentTotal={parentTotal}
+        childTotal={childTotal}
+        errorTotal={errorTotal}
+        errRate={errRate}
+        avgMs={avgMs}
+        range={range}
+        onRange={(v) => setRange({ value: v })}
+      />
+
+      {/* Approximate-data banner — surfaces honestly when the runtime's
+          session log doesn't emit parent/child UUID lineage. The numbers
+          below are still grounded telemetry (Task tool calls per session)
+          but they can't yet stitch into a parent → child dispatch tree. */}
+      {isLineageApproximate ? (
+        <Card className="border-chart-1/40 bg-chart-1/[0.05]">
+          <CardContent className="px-3 py-2.5 text-[11px]">
+            <p className="text-foreground">
+              <span className="font-medium">Approximate counts.</span>{' '}
+              Your runtime's session log doesn't yet emit parent→child UUID lineage, so we can't show a real dispatch tree.
+              The figures below come from Task tool calls per session — a faithful proxy for dispatch frequency,
+              but not lineage. Once the runtime emits lineage UUIDs, this surface fills in automatically.
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Insight strip — observations + one-click actions */}
       <InsightStrip insights={dataInsights} loading={loadingSubagents || loadingCharter} />
@@ -239,29 +238,6 @@ export function HarnessSubagentsTab() {
           {!loadingSubagents ? <Takeaway>{takeawayLine}</Takeaway> : null}
         </CardContent>
       </Card>
-
-      {/* Stat strip — three telemetry-grounded cells. The fourth slot
-          ("Sub-agent primitives") was a YAML-state count masquerading as
-          a vital — dropped 2026-05-09 per the systemic jargon cleanup. */}
-      <div className="grid gap-3 md:grid-cols-3">
-        <StatBox
-          kicker="Parent sessions"
-          value={formatCount(parentTotal)}
-          tone="primary"
-          sub="dispatched at least one sub-agent"
-        />
-        <StatBox
-          kicker="Sub-agent runs"
-          value={formatCount(childTotal)}
-          sub={avgMs != null ? `avg ${formatDuration(avgMs)}` : 'avg —'}
-        />
-        <StatBox
-          kicker="Error rate"
-          value={childTotal > 0 ? formatPercent(errRate) : '—'}
-          tone={errRate > 0.05 ? 'destructive' : 'positive'}
-          sub={`${formatCount(errorTotal)} of ${formatCount(childTotal)}`}
-        />
-      </div>
 
       {/* Recommended primitives — install affordances ranked by leverage. */}
       <Card>
@@ -350,6 +326,72 @@ function DispatchRankedList({ pairs, maxCount }: { pairs: DispatchPair[]; maxCou
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+// ─── Header — title + blurb + integrated stat strip ───────────────────────
+//
+// Same shape as the Skills, Tools, Charter, MCP tab Headers. Stats live on
+// top so the user reads "what's happening at a glance" before drilling
+// into the dispatch ranked list below. Dropped the bottom-of-page stat
+// strip the previous layout had — top-of-page placement is the project
+// rhythm.
+
+function Header({
+  loading, parentTotal, childTotal, errorTotal, errRate, avgMs, range, onRange,
+}: {
+  loading: boolean;
+  parentTotal: number;
+  childTotal: number;
+  errorTotal: number;
+  errRate: number;
+  avgMs: number | null;
+  range: Range;
+  onRange: (r: Range) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Network className="h-5 w-5 text-muted-foreground" />
+          <div>
+            <h2 className="text-base font-semibold">Sub-agents</h2>
+            <p className="text-xs text-muted-foreground">
+              How often the agent dispatches a child sub-agent — concentration by project, average run time, error rate. The 7× context-budget rule says a sub-agent earns its slot when the parent saves more than 7× the dispatched tokens.
+            </p>
+          </div>
+        </div>
+        <div className="ml-auto flex items-center gap-3">
+          {loading ? <LoadingStrip label="Loading sub-agents…" /> : null}
+          <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
+            <TabsList className="h-8">
+              {RANGES.map((r) => (
+                <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">{r.label}</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <StatBox
+          kicker="Parent sessions"
+          value={formatCount(parentTotal)}
+          tone="primary"
+          sub="dispatched at least one sub-agent"
+        />
+        <StatBox
+          kicker="Sub-agent runs"
+          value={formatCount(childTotal)}
+          sub={avgMs != null ? `avg ${formatDuration(avgMs)}` : 'avg —'}
+        />
+        <StatBox
+          kicker="Error rate"
+          value={childTotal > 0 ? formatPercent(errRate) : '—'}
+          tone={errRate > 0.05 ? 'destructive' : 'positive'}
+          sub={`${formatCount(errorTotal)} of ${formatCount(childTotal)}`}
+        />
+      </div>
     </div>
   );
 }

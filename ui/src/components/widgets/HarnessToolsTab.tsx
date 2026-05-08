@@ -3,6 +3,7 @@ import { Wrench, Eye, Pencil, Hand, ChevronRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState, LoadingStrip } from '@/components/widgets/charter/loading-states';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StatBox } from '@/components/widgets/StatBox';
 import { ActionConfirmSheet } from '@/components/widgets/ActionConfirmSheet';
 import { primitiveToActionRequest } from '@/components/widgets/charter/primitiveToActionRequest';
@@ -12,13 +13,20 @@ import { findPrimitiveByPattern, findPrimitiveById } from '@/components/widgets/
 import { DrillSheet } from '@/components/widgets/charter/DrillSheet';
 import { useByTool, useHarnessCharter } from '@/hooks/useApi';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
+import { usePreference } from '@/lib/preferences';
 import { pushReturnContext } from '@/lib/return-context';
 import { formatCount, formatDuration, formatPercentRaw } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import type { CharterPrimitive, ToolRow } from '@/lib/api';
+import type { CharterPrimitive, Range, ToolRow } from '@/lib/api';
+
+const RANGES: { value: Range; label: string }[] = [
+  { value: '7d',  label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: 'all', label: 'All' },
+];
 
 // ─── Risk categorisation ────────────────────────────────────────────────────
 //
@@ -146,8 +154,9 @@ const TRUST_TONE: Record<ToolTrustSignal['kind'], string> = {
 export function HarnessToolsTab() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [{ value: range }, setRange] = usePreference('range.harness');
   const { data: charter, isLoading: loadingCharter } = useHarnessCharter();
-  const { data: byTool, isLoading: loadingTools } = useByTool('30d', 12);
+  const { data: byTool, isLoading: loadingTools } = useByTool(range, 12);
   const [applyTarget, setApplyTarget] = useState<CharterPrimitive | null>(null);
 
   const primitives = useMemo(
@@ -290,6 +299,8 @@ export function HarnessToolsTab() {
         totalErrors={totalErrors}
         overallErrorRate={overallErrorRate}
         takeawayLine={takeawayLine}
+        range={range}
+        onRange={(v) => setRange({ value: v })}
       />
 
       {/* Insight strip — observations + one-click actions */}
@@ -438,7 +449,7 @@ function truncateLabel(label: string, max = 28): string {
 // ─── Header — title + integrated stat strip ───────────────────────────────
 
 function Header({
-  loading, toolsTracked, totalCalls, totalErrors, overallErrorRate, takeawayLine,
+  loading, toolsTracked, totalCalls, totalErrors, overallErrorRate, takeawayLine, range, onRange,
 }: {
   loading: boolean;
   toolsTracked: number;
@@ -446,7 +457,10 @@ function Header({
   totalErrors: number;
   overallErrorRate: number;
   takeawayLine: string;
+  range: Range;
+  onRange: (r: Range) => void;
 }) {
+  const rangeLabel = RANGES.find((r) => r.value === range)?.label ?? range;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -457,12 +471,19 @@ function Header({
             <p className="text-xs text-muted-foreground">{takeawayLine}</p>
           </div>
         </div>
-        {loading ? (
-          <div className="ml-auto"><LoadingStrip label="Loading tools data…" /></div>
-        ) : null}
+        <div className="ml-auto flex items-center gap-3">
+          {loading ? <LoadingStrip label="Loading tools data…" /> : null}
+          <Tabs value={range} onValueChange={(v) => onRange(v as Range)}>
+            <TabsList className="h-8">
+              {RANGES.map((r) => (
+                <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">{r.label}</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <StatBox kicker="Tools tracked" value={formatCount(toolsTracked)} sub="distinct tools · 30d" />
+        <StatBox kicker="Tools tracked" value={formatCount(toolsTracked)} sub={`distinct tools · ${rangeLabel.toLowerCase()}`} />
         <StatBox kicker="Total calls"   value={formatCount(totalCalls)}   tone="primary" />
         <StatBox
           kicker="Overall error rate"
