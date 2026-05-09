@@ -46,40 +46,59 @@ export function WhatIfCard() {
 
   const models = useMemo(() => {
     const items = ratesData?.items ?? [];
-    // De-dup by family — keep the latest (highest effective_from per family),
-    // but fall back to the model itself when there's no family. This lines
-    // the dropdown up with what /model in the runtime CLI would show.
-    const byFamily = new Map<string, RateModel>();
-    for (const r of items) {
-      const key = r.family ?? r.model;
-      const prev = byFamily.get(key);
-      if (!prev) {
-        byFamily.set(key, r);
-        continue;
-      }
-      // Prefer the row with the higher effective_from; fall back to the
-      // longer model name (typically the more specific / newer version).
-      const cmp = (r.effective_from || '').localeCompare(prev.effective_from || '');
-      if (cmp > 0 || (cmp === 0 && r.model.length > prev.model.length)) {
-        byFamily.set(key, r);
-      }
-    }
-    return Array.from(byFamily.values()).sort((a, b) => a.model.localeCompare(b.model));
+    // Strip date-stamped aliases (claude-opus-4-7-20260416,
+    // gpt-4o-2024-08-06, etc.) — those are duplicate rows for the same
+    // model under a calendar id. The version-only canonical name
+    // (claude-opus-4-7) already represents the same rate. Keeps the
+    // dropdown short without losing any actual option.
+    return items
+      .filter((r) =>
+        !/-\d{4}-\d{2}-\d{2}$/.test(r.model) &&
+        !/-\d{8}$/.test(r.model)
+      )
+      .sort((a, b) => {
+        // Group by family first so Opus / Sonnet / Haiku appear in
+        // contiguous blocks. Within a family, sort descending so the
+        // latest version (e.g. claude-opus-4-7) lands at the top of
+        // its group — the most-likely default for "what would I have
+        // paid on the current generation?".
+        const fa = a.family ?? a.model;
+        const fb = b.family ?? b.model;
+        if (fa !== fb) return fa.localeCompare(fb);
+        return b.model.localeCompare(a.model);
+      });
   }, [ratesData]);
 
+  // Group by family for the dropdown UI so the user sees Opus / Sonnet /
+  // Haiku as distinct sections rather than one flat list.
+  const grouped = useMemo(() => {
+    const out: { family: string; rows: RateModel[] }[] = [];
+    let current: { family: string; rows: RateModel[] } | null = null;
+    for (const m of models) {
+      const key = m.family ?? m.model;
+      if (!current || current.family !== key) {
+        current = { family: key, rows: [] };
+        out.push(current);
+      }
+      current.rows.push(m);
+    }
+    return out;
+  }, [models]);
+
   const [selected, setSelected] = useState<string | null>(null);
-  // Default the picker to a sensible "what-if-cheaper" guess: pick the
-  // family with the lowest input rate that isn't the user's current one.
-  // Re-runs when models load.
+  // Default to the latest version of the family the user is most active
+  // in. We don't have a per-runtime "active model" pointer, so use the
+  // session-count winner from the rates response — that's "the model
+  // you've used most across all-time", which is a sensible anchor for
+  // "what if today went different".
   const defaultModel = useMemo(() => {
     if (!models.length) return null;
     if (selected) return selected;
-    // Active model = the model with the most spend today (best proxy).
-    const activeModel = summary?.input_tokens != null ? null : null;
-    void activeModel;
-    const cheapest = [...models].sort((a, b) => a.input_per_m - b.input_per_m)[0];
-    return cheapest?.model ?? null;
-  }, [models, selected, summary]);
+    const sortedByUsage = [...models].sort(
+      (a, b) => (b.session_count ?? 0) - (a.session_count ?? 0),
+    );
+    return sortedByUsage[0]?.model ?? null;
+  }, [models, selected]);
 
   const target = useMemo(
     () => models.find((m) => m.model === (selected ?? defaultModel)) ?? null,
@@ -142,14 +161,30 @@ export function WhatIfCard() {
                 <SelectTrigger className="h-8 w-auto min-w-[14rem] text-xs">
                   <SelectValue placeholder="Pick a model" />
                 </SelectTrigger>
-                <SelectContent>
-                  {models.map((m) => (
-                    <SelectItem key={m.model} value={m.model} className="text-xs">
-                      <span className="num">{m.model}</span>
-                      <span className="ml-2 text-muted-foreground">
-                        ${m.input_per_m}/M in · ${m.output_per_m}/M out
-                      </span>
-                    </SelectItem>
+                <SelectContent className="max-h-[60vh]">
+                  {grouped.map((g, gi) => (
+                    <div key={g.family}>
+                      {gi > 0 && <div className="my-1 border-t border-border/50" />}
+                      <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                        {g.family}
+                      </div>
+                      {g.rows.map((m) => {
+                        const isCurrent = (m.session_count ?? 0) > 0;
+                        return (
+                          <SelectItem key={m.model} value={m.model} className="text-xs">
+                            <span className="num">{m.model}</span>
+                            {isCurrent && (
+                              <span className="ml-1.5 text-[10px] text-chart-2">
+                                · used {m.session_count}×
+                              </span>
+                            )}
+                            <span className="ml-2 text-muted-foreground">
+                              ${m.input_per_m}/M in · ${m.output_per_m}/M out
+                            </span>
+                          </SelectItem>
+                        );
+                      })}
+                    </div>
                   ))}
                 </SelectContent>
               </Select>

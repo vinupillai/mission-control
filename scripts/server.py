@@ -524,11 +524,12 @@ def rates_models(
     used_models: set[tuple[str, str]] = set()
     used_families: set[tuple[str, str]] = set()  # (provider, family)
     used_meta: dict[tuple[str, str], dict[str, Any]] = {}
-    if scope == "used":
-        # Find every (provider, model) actually consumed. We don't store the
-        # provider on the session row, so derive it from the runtime via the
-        # adapter's `rates_provider`. Sessions whose runtime isn't registered
-        # (legacy rows) are skipped.
+    # Always compute usage metadata when a runtime is pinned — even in
+    # scope=provider/all, the dropdown / table benefits from a "used Nx"
+    # annotation so the user can spot their own models inside a longer
+    # list. Filtering by scope is applied later, separately from
+    # populating these maps.
+    if scope == "used" or runtime:
         sess_where = "WHERE model IS NOT NULL AND model != '' AND model != '<synthetic>'"
         sess_params: list[Any] = []
         if runtime:
