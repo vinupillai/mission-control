@@ -2217,17 +2217,24 @@ def _local_date(ts_iso: str) -> str:
 # re-reads a 200K cached prefix on every turn has billions of total
 # tokens but the work signal lives in `output_tokens`.
 #
-# Anchors based on typical session profiles:
-#   * "fix a typo / quick lookup": output < 100K, ≤ 4 distinct tools, 0
-#     errors. Almost certainly Haiku.
-#   * "normal coding session":      output 100K–2M, up to 12 tool kinds,
-#     a handful of errors. Sonnet would handle these at ~60% the cost.
-#   * "deep refactor / many-error retry / very long sessions": output
-#     ≥ 2M OR many distinct tools OR many errors. Stay on Opus.
+# Two threshold modes, controlled by the `?calibration=...` query param:
 #
-# We deliberately keep this as plain dicts so the criteria are readable
-# in code review and explainable to the user via the `reasons` field.
-_FIT_THRESHOLDS: dict[str, dict[str, float]] = {
+#   * `static`    — fixed cutoffs anchored to typical Claude Code session
+#                   profiles. Same for every user. Used when the session
+#                   sample is too small to derive percentiles, or when
+#                   the user explicitly requests it.
+#
+#   * `percentile` (default) — cutoffs are this user's session-distribution
+#                   percentiles, so the recommendation adapts to each user's
+#                   actual pattern. The bottom 30% of YOUR sessions by output
+#                   tokens become Haiku candidates; the bottom 80% Sonnet;
+#                   the rest stay Opus. Same for distinct_tools. errors stays
+#                   absolute (zero errors is universally a Haiku signal,
+#                   not a percentile thing).
+#
+# Plain dicts so the criteria are readable in code review and explainable
+# to the user via the `reasons` field.
+_FIT_STATIC_THRESHOLDS: dict[str, dict[str, float]] = {
     "haiku": {
         "max_output_tokens": 100_000,
         "max_distinct_tools": 5,
@@ -2240,6 +2247,63 @@ _FIT_THRESHOLDS: dict[str, dict[str, float]] = {
     },
     # Anything that fails sonnet → opus.
 }
+
+
+def _percentile(values: list[float], p: float) -> float:
+    """Linear-interpolated percentile. Pure-Python so it doesn't pull
+    numpy. Returns 0 for empty input — caller treats that as "no data,
+    use static fallback"."""
+    if not values:
+        return 0.0
+    s = sorted(values)
+    if len(s) == 1:
+        return s[0]
+    idx = (len(s) - 1) * p
+    lo = int(idx)
+    hi = min(lo + 1, len(s) - 1)
+    frac = idx - lo
+    return s[lo] + (s[hi] - s[lo]) * frac
+
+
+def _percentile_thresholds(
+    output_tokens_per_session: list[int],
+    distinct_tools_per_session: list[int],
+) -> dict[str, dict[str, float]]:
+    """Derive tier thresholds from this user's own session distribution.
+    Used when `?calibration=percentile`. Falls back to the static table
+    when the sample is too small to be meaningful (< 5 sessions)."""
+    if len(output_tokens_per_session) < 5:
+        return _FIT_STATIC_THRESHOLDS
+    return {
+        "haiku": {
+            # Bottom 30% by output tokens AND by tool variety.
+            "max_output_tokens": _percentile(
+                [float(v) for v in output_tokens_per_session], 0.30,
+            ),
+            "max_distinct_tools": max(
+                3.0,
+                _percentile(
+                    [float(v) for v in distinct_tools_per_session], 0.30,
+                ),
+            ),
+            # Errors stays absolute — zero errors is a universal signal,
+            # not a percentile-of-this-user.
+            "max_errors": 0,
+        },
+        "sonnet": {
+            # Bottom 80% by output tokens AND tool variety.
+            "max_output_tokens": _percentile(
+                [float(v) for v in output_tokens_per_session], 0.80,
+            ),
+            "max_distinct_tools": max(
+                8.0,
+                _percentile(
+                    [float(v) for v in distinct_tools_per_session], 0.80,
+                ),
+            ),
+            "max_errors": 10,
+        },
+    }
 
 
 def _tier_of_model(model: Optional[str]) -> Optional[str]:
@@ -2261,6 +2325,7 @@ def _classify_session(
     output_tokens: int,
     distinct_tools: int,
     error_count: int,
+    thresholds: dict[str, dict[str, float]],
 ) -> tuple[str, str, list[str]]:
     """Return (recommended_tier, confidence, reasons[]) for a session.
 
@@ -2270,9 +2335,10 @@ def _classify_session(
       * `output_tokens` — model's actual generated work (excludes cache_read)
       * `distinct_tools` — variety of tool kinds invoked
       * `error_count` — friction signal
+      * `thresholds` — tier cutoffs (static or percentile-derived).
     """
-    h = _FIT_THRESHOLDS["haiku"]
-    s = _FIT_THRESHOLDS["sonnet"]
+    h = thresholds["haiku"]
+    s = thresholds["sonnet"]
 
     if (
         output_tokens < h["max_output_tokens"]
@@ -2351,6 +2417,7 @@ def _latest_in_tier(conn, provider: str, tier: str) -> Optional[str]:
 def model_fit(
     range: Range = Query("7d"),
     runtime: str = Query(...),
+    calibration: Literal["static", "percentile"] = Query("percentile"),
 ) -> dict[str, Any]:
     """Per-session model-tier recommendation + retro-savings rollup.
 
@@ -2401,6 +2468,22 @@ def model_fit(
         from runtimes.rates import RateHistoryCache as _RateCache  # noqa: PLC0415
         rates_cache = _RateCache(conn)
 
+        # Derive thresholds. Percentile mode adapts to this user's own
+        # distribution; static mode uses fixed cutoffs.
+        if calibration == "percentile":
+            thresholds = _percentile_thresholds(
+                [int(s["output_tokens"] or 0) for s in sessions],
+                [int(s["distinct_tools"] or 0) for s in sessions],
+            )
+            calibration_used = (
+                "percentile"
+                if thresholds is not _FIT_STATIC_THRESHOLDS
+                else "static (sample too small)"
+            )
+        else:
+            thresholds = _FIT_STATIC_THRESHOLDS
+            calibration_used = "static"
+
         items: list[dict[str, Any]] = []
         sum_actual = 0.0
         sum_recommended = 0.0
@@ -2412,6 +2495,7 @@ def model_fit(
                 int(s["output_tokens"] or 0),
                 int(s["distinct_tools"] or 0),
                 int(s["error_count"] or 0),
+                thresholds,
             )
             rec_model = tier_models.get(rec_tier)
 
@@ -2472,7 +2556,8 @@ def model_fit(
             "savings_pct": round(savings_pct, 1),
             "by_recommended_tier": by_tier,
         },
-        "thresholds": _FIT_THRESHOLDS,
+        "thresholds": thresholds,
+        "calibration": calibration_used,
         "disclaimer": (
             "Heuristic recommendation. Pricing-only — no latency/quality "
             "simulation; cache hit rate held constant. A real switch could "

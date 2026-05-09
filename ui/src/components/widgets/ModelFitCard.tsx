@@ -80,6 +80,13 @@ export function ModelFitCard({ range = '7d' }: Props) {
               the savings figure as an upper-bound estimate.
             </CardDescription>
           </div>
+          <Badge variant="outline" className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
+            {data.calibration === 'percentile'
+              ? 'calibrated to your sessions'
+              : data.calibration.startsWith('static')
+                ? 'static thresholds'
+                : data.calibration}
+          </Badge>
         </div>
       </CardHeader>
 
@@ -102,15 +109,15 @@ export function ModelFitCard({ range = '7d' }: Props) {
             sub={`${opportunities.length} downgrade candidate${opportunities.length === 1 ? '' : 's'}`}
           />
           <StatBox
-            kicker="Recommendation mix"
+            kicker="Where sessions land"
             value={
-              <TierMix
+              <TierBreakdown
                 haiku={summary.by_recommended_tier.haiku}
                 sonnet={summary.by_recommended_tier.sonnet}
                 opus={summary.by_recommended_tier.opus}
               />
             }
-            sub={`H ${summary.by_recommended_tier.haiku} · S ${summary.by_recommended_tier.sonnet} · O ${summary.by_recommended_tier.opus}`}
+            sub="recommended tier per session"
           />
         </div>
 
@@ -246,7 +253,7 @@ function TierBadge({ tier, muted = false }: { tier: ModelTier; muted?: boolean }
   );
 }
 
-function TierMix({
+function TierBreakdown({
   haiku,
   sonnet,
   opus,
@@ -256,29 +263,26 @@ function TierMix({
   opus: number;
 }) {
   const total = haiku + sonnet + opus || 1;
+  // Three explicit rows — count, label, share. The previous tiny stacked
+  // bar had cryptic colors and no inline numbers; this is wide enough to
+  // be self-explanatory without a tooltip.
+  const rows: { tier: 'haiku' | 'sonnet' | 'opus'; count: number; tone: string }[] = [
+    { tier: 'haiku',  count: haiku,  tone: 'bg-chart-2' },
+    { tier: 'sonnet', count: sonnet, tone: 'bg-chart-1' },
+    { tier: 'opus',   count: opus,   tone: 'bg-chart-5' },
+  ];
   return (
-    <div className="mt-1 flex h-3 w-full overflow-hidden rounded-sm border border-border/40">
-      {haiku > 0 && (
-        <div
-          className="bg-chart-2"
-          style={{ width: `${(haiku / total) * 100}%` }}
-          title={`Haiku · ${haiku}`}
-        />
-      )}
-      {sonnet > 0 && (
-        <div
-          className="bg-chart-1"
-          style={{ width: `${(sonnet / total) * 100}%` }}
-          title={`Sonnet · ${sonnet}`}
-        />
-      )}
-      {opus > 0 && (
-        <div
-          className="bg-chart-5"
-          style={{ width: `${(opus / total) * 100}%` }}
-          title={`Opus · ${opus}`}
-        />
-      )}
+    <div className="mt-1 space-y-0.5">
+      {rows.map((r) => (
+        <div key={r.tier} className="flex items-center gap-2 text-[11px]">
+          <span className={cn('inline-block h-1.5 w-1.5 shrink-0 rounded-full', r.tone)} />
+          <span className="num w-3 shrink-0 text-right tabular-nums text-foreground/80">{r.count}</span>
+          <span className="capitalize text-muted-foreground">{r.tier}</span>
+          <span className="ml-auto text-[10px] text-muted-foreground tabular-nums">
+            {Math.round((r.count / total) * 100)}%
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

@@ -1783,6 +1783,7 @@ export type ModelFitResponse = {
     by_recommended_tier: Record<ModelTier, number>;
   };
   thresholds: Record<string, Record<string, number>>;
+  calibration: string;
   disclaimer: string;
 };
 
