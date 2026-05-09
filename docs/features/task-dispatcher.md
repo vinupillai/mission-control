@@ -1,7 +1,7 @@
 ---
 purpose: launchd-driven task dispatcher — heartbeat, queue, classic vs stream mode
 canonical_for: dispatcher pipeline, HITL stream mode, DECISION/INBOX markers
-loads_with: 21-screens-live.md (Decisions tab) · 42-telegram.md (inbound bridge)
+loads_with: 21-screens-live.md (Decisions tab)
 ---
 
 # Task dispatcher
@@ -29,7 +29,7 @@ The dispatcher monitors stdout for two markers:
 
 - **`DECISION:`** — followed by a question the model wants the user to answer. Inserts a row into `ops_decisions` with status `pending`. Surfaced in `/live?tab=decisions`. The user replies inline; the response is written to the child's stdin pipe; the child resumes; the row flips to `answered`.
 
-- **`INBOX:`** — followed by a non-blocking notification. Written to `notification_log`; surfaced in the dashboard's notifier and (optionally) Telegram outbound.
+- **`INBOX:`** — followed by a non-blocking notification. Written to `notification_log`; surfaced in the dashboard's notifier panel.
 
 The fence-aware parser skips triple-backtick fenced blocks line-by-line (so a code example showing the marker doesn't trigger HITL).
 

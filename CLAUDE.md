@@ -15,7 +15,6 @@ Two-process system, single laptop, single SQLite file:
 - **Runtime adapters** — `scripts/runtimes/` package. Each runtime (Claude Code, Codex) is a single file that subclasses `RuntimeAdapter`. Self-registers in `registry.py` at import. The manifest (`manifest.py`) is the only seam between an adapter and the rest of the system.
 - **Data sources** — (1) `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) and `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (Codex), parsed by their respective adapters; (2) OTLP/HTTP JSON pushed by Claude Code itself when telemetry envs are set.
 - **Frontend** — Vite + React 18 + TS + Tailwind + TanStack Router (file-based) + React Query (per-runtime cache lanes via `useRuntimeQuery`) + Framer Motion + lucide-react. Five hubs: `/today`, `/live`, `/context`, `/harness`, `/library`. Plus system surfaces and drill pages.
-- **Telegram bridge** — Optional. `notifier.py` outbound (30s loop, dedupe via `notification_log` UNIQUE), `telegram_handler.py` polling daemon for inbound, `dash_router.py` for `dash:<action>:<id>` callback buttons.
 
 ## Stack constraints (directive — do not deviate)
 
@@ -35,7 +34,6 @@ Traps that will burn a session if forgotten:
 - **Emergency stop uses PID marker files, not env scanning.** macOS 12+ blocks `ps eww` env disclosure at user privilege, so `ATOMICOPS_DISPATCHED=1` is invisible. Dispatcher writes `.tmp/mission-control-queue/pids/{pid}` on spawn, deletes on exit. Stop endpoint also verifies via `ps -p {pid} -o command=` that argv contains `claude` and `-p` (defends against PID recycling). Interactive `claude` sessions in other terminals must survive.
 - **Atomic task claim.** `UPDATE ops_tasks SET status='running' WHERE id=? AND status='pending'` with rowcount check — prevents daemon + manual `--once` racing.
 - **Schedule materialization races.** Wrap in `BEGIN IMMEDIATE` to prevent double-materialization across concurrent heartbeats.
-- **Telegram: plain text only.** Drop `parse_mode` entirely. DB-sourced content (errors, prompts) contains unescaped backticks that fail markdown parsing silently and create infinite retry loops.
 - **`ops_decisions` UNIQUE.** Partial `UNIQUE(session_id, prompt) WHERE session_id IS NOT NULL` to dedupe duplicate marker lines. Use `INSERT OR IGNORE` and return `{id, created: bool}`.
 - **DECISION/INBOX parser must be fence-aware.** Skip triple-backtick fenced blocks line-by-line.
 - **Rerun gating.** Only allow on `status='failed'` (400 otherwise) — gate on `t.status === 'failed'`, not `done`.

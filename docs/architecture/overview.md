@@ -22,9 +22,8 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    │   /api/* (~80 endpoints)                             │
    │   ui/dist (static files)                             │
    │                                                      │
-   │   3 lifespan loops:                                  │
+   │   2 lifespan loops:                                  │
    │     • JSONL sync         every 120 s                 │
-   │     • Notifier (Telegram out)  every 30 s            │
    │     • Live session watcher     every 5 s             │
    │                                                      │
    │   adapter calls into runtimes.{REGISTRY}             │
@@ -156,12 +155,11 @@ UI components read every label / path / gating off the manifest. **No component 
 
 ## Lifespan loops
 
-Three loops run concurrently in the FastAPI app's lifespan context (declared in `server.py:lifespan`):
+Two loops run concurrently in the FastAPI app's lifespan context (declared in `server.py:lifespan`):
 
 | Loop | Cadence | Purpose |
 |---|---|---|
 | JSONL sync | 120 s | Ingest pass over every active runtime |
-| Notifier outbound | 30 s | Send queued Telegram notifications |
 | Live session watcher | 5 s | Tail-scan in-flight session JSONLs to populate `peek_session_state` for the Now Pulse |
 
 Each loop uses `asyncio.to_thread` so a blocking call doesn't stall the event loop.

@@ -130,15 +130,6 @@ chmod 600 .env
 
 `mission-control/.env` is read on every Engineer 360 run via `mc_secrets.py`. The `chmod 600` is enforced — the server warns to stderr if the file is world-readable.
 
-## Telegram (optional)
-
-```bash
-export TELEGRAM_BOT_TOKEN=...
-export TELEGRAM_CHAT_ID=...
-```
-
-Persist across reboots via `~/.zshrc` or your shell init. The dashboard reads them at startup. → `42-telegram.md`.
-
 ## First-run flow
 
 If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, the app redirects to `/onboarding`. → `13-runtime-lifecycle.md` for the full lifecycle UX.
@@ -168,8 +159,7 @@ mission-control/                    # the repo
 └── AGENTS.md                       # Codex's CLAUDE.md equivalent
 
 ~/Library/LaunchAgents/             # launchd plists
-├── com.missioncontrol.dispatcher.plist
-└── com.missioncontrol.notifier.plist
+└── com.missioncontrol.dispatcher.plist
 ```
 
 ## Environment variables
@@ -180,8 +170,6 @@ mission-control/                    # the repo
 | `CLAUDE_HOME` | Override `~/.claude/` | No |
 | `CODEX_HOME` | Override `~/.codex/` | No |
 | `ANTHROPIC_API_KEY` | Patterns intelligence summariser | No (heuristics work without it) |
-| `TELEGRAM_BOT_TOKEN` | Telegram bridge | No |
-| `TELEGRAM_CHAT_ID` | Telegram bridge | No |
 
 Empty values are treated as unset (the dashboard uses `or` rather than `.get(default)` so empty `.env` lines don't shadow defaults).
 

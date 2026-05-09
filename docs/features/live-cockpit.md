@@ -39,7 +39,7 @@ When a dispatcher-spawned `claude -p` child running in **stream** mode emits a `
 - Why-now: the most recent assistant context that led to the question
 - Inline reply box
 
-Click "Reply" → POST your answer → the dispatcher's stdin pipe carries it back to the running child → the session resumes. The decision row flips to `answered`. The same machinery powers Telegram inbound — answering on phone is identical to replying here (the Telegram handler writes the same `ops_decisions` answer column).
+Click "Reply" → POST your answer → the dispatcher's stdin pipe carries it back to the running child → the session resumes. The decision row flips to `answered`.
 
 ## Polling
 

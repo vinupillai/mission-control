@@ -14,7 +14,6 @@ Mission Control is local-only. The security model is "trust the user; defend aga
 |---|---|---|
 | FastAPI server | `127.0.0.1:8765` | none |
 | Vite dev server | `127.0.0.1:5173` | none |
-| Telegram outbound | external (telegram.org HTTPS) | bot token |
 
 OTLP ingest (`/v1/logs`, `/v1/metrics`) is documented in the architecture but the handlers are not currently registered — see `docs/architecture/otel-ingest.md` for the original contract.
 
@@ -57,10 +56,6 @@ Result: only dispatched children are reachable. Interactive `claude` sessions in
 | Lifecycle transitions | `BEGIN IMMEDIATE` so two browser tabs hitting `/lifecycle` can't race |
 | settings.json merge | Read → modify → atomic temp+rename; backup file `.bak.<ts>` before write |
 
-## Telegram contents
-
-Plain text only. **Drop `parse_mode` entirely.** DB-sourced content (errors, prompts, code snippets) contains unescaped backticks / asterisks / underscores. Any of these in HTML or Markdown mode silently fails parsing on Telegram's side and creates infinite retry loops. → `42-telegram.md`.
-
 ## OTLP contract (reserved)
 
 When the OTLP fast path is wired, per-row try/except inside the batch is mandatory — Claude Code does NOT retry on 200, so dropping a malformed row must not poison the batch. **Always return 200**. Count drops to stderr. Currently the handlers are not registered.
@@ -69,7 +64,6 @@ When the OTLP fast path is wired, per-row try/except inside the batch is mandato
 
 - **Local file-system snooping.** A malicious actor with shell access to the user's account can read `~/.mission-control/mission-control.db` directly. The dashboard doesn't add encryption beyond what the OS provides.
 - **Substrate write by other agents.** If another agent on the user's machine writes to `~/.claude/skills/`, Mission Control will pick it up on the next sync.
-- **Telegram bot credentials.** They live in env vars; not encrypted at rest.
 
 These are accepted risks for a local-only tool.
 
@@ -78,7 +72,6 @@ These are accepted risks for a local-only tool.
 ```bash
 # Stop everything
 launchctl bootout gui/$UID com.missioncontrol.dispatcher
-launchctl bootout gui/$UID com.missioncontrol.notifier
 lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
 
 # Wipe data

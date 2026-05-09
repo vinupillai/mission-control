@@ -135,7 +135,6 @@ Interactive `claude` sessions in **other terminals** survive — the PID-marker 
 | Codex sessions show 0 cost | Codex token-delta bug (cross-midnight) | Pending fix in `14-ingest.md#known-bugs` — workaround: ignore today's Codex cost until session ends |
 | 422 on every API call | Frontend forgot `?runtime=` | `withRuntime()` injection broke; check `lib/api.ts` |
 | Dispatcher not running | launchd plist points at wrong python | Re-run `./install.sh` to rewrite |
-| Telegram silent | Bot token / chat id wrong, or `parse_mode` slipped in | Check `~/.zshrc`; verify bot token; confirm no `parse_mode` in code |
 | Replay page slow / blank | Session has > 3000 events; `max_events` cap hit | Reduce events or raise the URL `?max_events=` |
 | Onboarding shows old runtimes after Remove | Frontend cache stale | Hard refresh (⌘⇧R) — invalidates `useRuntimes` |
 

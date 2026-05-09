@@ -55,8 +55,8 @@ Full reference (17 commands, every flag, every env var): [docs/operations/cli.md
 
    Plus: Engineer 360° (opt-in monthly diary-style reports), closing-loop actions
    (write skills/hooks/agents/memory/CLAUDE.md from the dashboard), a launchd-driven
-   task dispatcher with HITL stream mode, a Telegram bridge, and the Discovery
-   surface for adding/removing runtimes.
+   task dispatcher with HITL stream mode, and the Discovery surface for
+   adding/removing runtimes.
 ```
 
 Workspace switcher pivots every screen onto the active runtime. Codex's tool-cost numbers don't pool with Claude's. Each runtime is a single adapter file under `scripts/runtimes/`.

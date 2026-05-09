@@ -39,7 +39,7 @@ export const hubRoutes: RouteEntry[] = [
 
 export const systemRoutes: RouteEntry[] = [
   { path: '/actions',  label: 'Actions',  hub: 'system', blurb: 'Closing-loop audit — applied harness mutations' },
-  { path: '/settings', label: 'Settings', hub: 'system', blurb: 'Runtime, OTLP, Telegram, plugins, calibration' },
+  { path: '/settings', label: 'Settings', hub: 'system', blurb: 'Runtime, OTLP, plugins, calibration' },
   { path: '/account',  label: 'Account',  hub: 'system', blurb: 'Profile, version, workspace, danger zone' },
 ];
 

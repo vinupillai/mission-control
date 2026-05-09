@@ -106,10 +106,6 @@ else
 # Engineer 360 — provider SDKs (one or both, only if you use the hub):
 # ANTHROPIC_API_KEY=sk-...
 # OPENAI_API_KEY=sk-...
-
-# Telegram bridge (optional):
-# TELEGRAM_BOT_TOKEN=
-# TELEGRAM_CHAT_ID=
 EOF
   chmod 600 .env
   ok ".env scaffolded (chmod 600)"
