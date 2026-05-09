@@ -330,7 +330,7 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
         <CacheNudgeCard />
       </div>
 
-      <ModelFitCard range="7d" />
+      <ModelFitCard />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <WhereTokensWent />

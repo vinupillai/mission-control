@@ -3,6 +3,7 @@ import { Activity, ArrowRight, ChevronDown, Layers, TrendingDown } from 'lucide-
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useModelFit } from '@/hooks/useApi';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { formatCost, formatPercentRaw } from '@/lib/format';
@@ -13,8 +14,18 @@ import type { ModelFitItem, ModelTier, Range } from '@/lib/api';
 type CalibrationMode = 'percentile' | 'static';
 
 type Props = {
+  /** Initial range. The card has its own range selector — this just
+   *  seeds the first render. Default 30d so a typical user lands on a
+   *  meaningful sample (a 7d default returns ≤10 sessions for most
+   *  users, which collapses the percentile classifier to static). */
   range?: Range;
 };
+
+const RANGES: { value: Range; label: string }[] = [
+  { value: '7d',  label: '7d'  },
+  { value: '30d', label: '30d' },
+  { value: 'all', label: 'All' },
+];
 
 /**
  * Per-session model-tier recommendation summary + top retro-savings
@@ -33,8 +44,9 @@ type Props = {
  *   * The disclaimer (pricing-only, no quality / latency simulation)
  *     is the always-visible footer.
  */
-export function ModelFitCard({ range = '7d' }: Props) {
+export function ModelFitCard({ range: initialRange = '30d' }: Props) {
   const drillNav = useDrillNav();
+  const [range, setRange] = useState<Range>(initialRange);
   const [calibration, setCalibration] = useState<CalibrationMode>('percentile');
   const { data, isLoading } = useModelFit(range, calibration);
   const [expandedAll, setExpandedAll] = useState(false);
@@ -83,10 +95,22 @@ export function ModelFitCard({ range = '7d' }: Props) {
               the savings figure as an upper-bound estimate.
             </CardDescription>
           </div>
-          {/* Calibration toggle — flip between per-user percentile and
-              fixed static thresholds. The third state (auto-static when
-              sample is too small) appears as a passive label. */}
-          <div className="shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Range selector — widens the analysis window. Default 30d
+                gives the percentile classifier enough sample to be honest;
+                7d collapses to static for typical users. */}
+            <Tabs value={range} onValueChange={(v) => setRange(v as Range)}>
+              <TabsList className="h-8">
+                {RANGES.map((r) => (
+                  <TabsTrigger key={r.value} value={r.value} className="h-6 px-3 text-xs">
+                    {r.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            {/* Calibration toggle — flip between per-user percentile and
+                fixed static thresholds. The third state (auto-static when
+                sample is too small) appears as a passive label. */}
             <CalibrationToggle
               value={calibration}
               onChange={setCalibration}
