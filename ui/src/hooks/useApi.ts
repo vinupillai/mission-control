@@ -178,6 +178,20 @@ export function useIsLive(id: string | null): boolean {
   return data.items.some((s) => s.session_id === id);
 }
 
+/**
+ * `useHasLiveSessions()` — true when ANY session in the active runtime
+ * is currently live. Drives the Context hub tabs (Health / Degradation /
+ * Cache) so their cadence flips to live (~10 s) while activity is
+ * happening and falls back to slow polling once everything's idle.
+ *
+ * Same source as `useIsLive` (the existing `/api/sessions/live` 5 s
+ * poll), so subscribing here is free.
+ */
+export function useHasLiveSessions(): boolean {
+  const { data } = useLiveSessions();
+  return !!data?.items && data.items.length > 0;
+}
+
 export function useSession(id: string | null) {
   const live = useIsLive(id);
   return useRuntimeQuery({
@@ -232,11 +246,16 @@ export function useToolDetail(name: string | null) {
 }
 
 export function useContextDecay(range: Range = '30d', bucketSize: number = 50) {
+  const live = useHasLiveSessions();
   return useRuntimeQuery({
     queryKey: ['context-decay', range, bucketSize],
     queryFn: () => api.contextDecay(range, bucketSize),
-    refetchInterval: 5 * 60_000,
-    staleTime: 2 * 60_000,
+    // Live: 30 s — same throttle as Context Degradation since the
+    // bucket math is heavier than the simpler health / cache reads.
+    // Closed: 5-minute cadence (the original default).
+    refetchInterval: live ? 30_000 : 5 * 60_000,
+    staleTime: live ? 15_000 : 2 * 60_000,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -532,20 +551,46 @@ export const useHourMatrix = (days = 14) => {
   return useRuntimeQuery({ queryKey: ['hour-matrix', days], queryFn: () => api.hourMatrix(days), refetchInterval: 5 * 60_000, staleTime: 60_000 });
 };
 
+/* Context-hub tabs (Health / Degradation / Cache) flip cadence based on
+ * whether any session is currently live. While someone's actively
+ * burning tokens, these aggregates evolve every few seconds and the
+ * user wants the dashboard to reflect that without a refresh. When
+ * everything's idle, the underlying numbers don't change quickly —
+ * back off to the slower defaults to save work. Same `useLiveSessions`
+ * 5 s poll as the per-session detail; subscribing here is free. */
 export const useCacheInsights = (range: Range = '30d') => {
-  return useRuntimeQuery({ queryKey: ['cache-insights', range], queryFn: () => api.cacheInsights(range), refetchInterval: 60_000, staleTime: 30_000 });
+  const live = useHasLiveSessions();
+  return useRuntimeQuery({
+    queryKey: ['cache-insights', range],
+    queryFn: () => api.cacheInsights(range),
+    refetchInterval: live ? 10_000 : 60_000,
+    staleTime: live ? 5_000 : 30_000,
+    placeholderData: (prev) => prev,
+  });
 };
 
 export const useContextHealth = (range: Range = '7d') => {
-  return useRuntimeQuery({ queryKey: ['context-health', range], queryFn: () => api.contextHealth(range), refetchInterval: 60_000, staleTime: 30_000 });
+  const live = useHasLiveSessions();
+  return useRuntimeQuery({
+    queryKey: ['context-health', range],
+    queryFn: () => api.contextHealth(range),
+    refetchInterval: live ? 10_000 : 60_000,
+    staleTime: live ? 5_000 : 30_000,
+    placeholderData: (prev) => prev,
+  });
 };
 
 export const useContextDegradation = (range: Range = '30d', project?: string) => {
+  const live = useHasLiveSessions();
   return useRuntimeQuery({
     queryKey: ['context-degradation', range, project ?? null],
     queryFn: () => api.contextDegradation(range, project),
-    refetchInterval: 5 * 60_000,
-    staleTime: 60_000,
+    // Degradation is heavier (full-window stats); stay at 30 s when
+    // live rather than 10 s so we don't pile up server work. Closed:
+    // 5-minute cadence — these stats don't change once sessions end.
+    refetchInterval: live ? 30_000 : 5 * 60_000,
+    staleTime: live ? 15_000 : 60_000,
+    placeholderData: (prev) => prev,
   });
 };
 

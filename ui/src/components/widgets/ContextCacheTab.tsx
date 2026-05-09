@@ -8,6 +8,7 @@ import { Sparkline } from '@/components/charts/Sparkline';
 import { ChartLegend } from '@/components/charts/ChartLegend';
 import { Gauge } from '@/components/charts/Gauge';
 import { Donut, type DonutSlice } from '@/components/charts/Donut';
+import { LiveChip } from './LiveChip';
 import { StatBox } from './StatBox';
 import { RankList, type RankItem } from './RankList';
 import { Takeaway } from './charter/Takeaway';
@@ -96,7 +97,10 @@ function Header({ range, onRange }: { range: Range; onRange: (r: Range) => void 
   return (
     <div className="flex items-center justify-between">
       <div>
-        <h2 className="text-base font-semibold">Cache strategy</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold">Cache strategy</h2>
+          <LiveChip watchAny />
+        </div>
         <p className="text-xs text-muted-foreground">
           Anthropic prompt-cache effectiveness · target {formatPercentRaw(70)}
         </p>

@@ -13,6 +13,7 @@ import {
 } from '@/lib/format';
 import { usePreference } from '@/lib/preferences';
 import type { ContextDegradation, Range } from '@/lib/api';
+import { LiveChip } from './LiveChip';
 
 const RANGES: { value: Range; label: string }[] = [
   { value: '7d',  label: '7 days' },
@@ -56,7 +57,10 @@ function Header({ range, onRange }: { range: Range; onRange: (r: Range) => void 
   return (
     <div className="flex items-center justify-between">
       <div>
-        <h2 className="text-base font-semibold">Long-context degradation</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold">Long-context degradation</h2>
+          <LiveChip watchAny />
+        </div>
         <p className="text-xs text-muted-foreground">
           Tool-call accuracy as input fills · binned 0-100% of model context
         </p>

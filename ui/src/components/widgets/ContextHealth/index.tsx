@@ -10,6 +10,7 @@ import { SessionLeakTape } from './SessionLeakTape';
 import { ResetEventTimeline } from './ResetEventTimeline';
 import { Recommendations } from './Recommendations';
 import { LoadingState } from '../charter/loading-states';
+import { LiveChip } from '../LiveChip';
 
 const RANGES: { value: Range; label: string }[] = [
   { value: '7d',  label: '7 days' },
@@ -56,7 +57,10 @@ function Header({ range, onRange }: { range: Range; onRange: (r: Range) => void 
   return (
     <div className="flex items-center justify-between">
       <div>
-        <h2 className="text-base font-semibold">Context health</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold">Context health</h2>
+          <LiveChip watchAny />
+        </div>
         <p className="text-xs text-muted-foreground">
           Where the input dollar goes · the leak vs. an idealised 95% reuse
         </p>
