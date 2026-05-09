@@ -1754,6 +1754,8 @@ export type SystemIdentity = {
 export type RateModel = {
   provider: string;
   model: string;
+  family?: string | null;
+  runtimes?: string[];
   effective_from: string;
   input_per_m: number;
   output_per_m: number;
@@ -1764,6 +1766,7 @@ export type RateModel = {
   recorded_at: string | null;
   session_count?: number;
   last_used_at?: string | null;
+  in_family?: boolean;
 };
 
 export type RateScope = 'used' | 'provider' | 'all';

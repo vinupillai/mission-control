@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -432,6 +433,42 @@ def rates_status() -> dict[str, Any]:
     }
 
 
+def _model_family(provider: str, model: str) -> Optional[str]:
+    """Group a model name into its tier family. Same family = same product
+    tier across versions, so "scope=used" can include sibling versions
+    (you ran Opus 4-7; show Opus 4-6, 4-5, etc. so model-switching
+    decisions have context).
+
+    Anthropic: any of the variant naming styles collapses to its tier:
+        claude-opus-4-7              → claude-opus
+        claude-3-opus-20240229       → claude-opus
+        claude-4-opus-20250514       → claude-opus
+        claude-3-5-sonnet-20241022   → claude-sonnet
+        claude-haiku-4-5             → claude-haiku
+
+    OpenAI: tier name + size modifier, with trailing date stamps stripped:
+        gpt-4o-2024-08-06            → gpt-4o
+        gpt-4o-mini                  → gpt-4o-mini   (its own tier, NOT gpt-4o)
+        o3-mini                      → o3-mini
+        o3-2025-01-31                → o3
+
+    Returns None when no family rule applies — caller should treat the
+    model as its own family of one.
+    """
+    if not provider or not model:
+        return None
+    p = provider.lower()
+    if p == "anthropic":
+        m = re.search(r"claude-(?:\d+(?:-\d+)*-)?(opus|sonnet|haiku)", model)
+        if m:
+            return f"claude-{m.group(1)}"
+        return None
+    if p == "openai":
+        # Strip trailing -YYYY-MM-DD or -YYYYMMDD or -latest.
+        return re.sub(r"(-\d{4}-\d{2}-\d{2}|-\d{8}|-latest)$", "", model)
+    return None
+
+
 @app.get("/api/rates/models")
 def rates_models(
     scope: Literal["used", "provider", "all"] = Query("used"),
@@ -461,21 +498,37 @@ def rates_models(
     conn = connect()
     init_schema(conn)
 
+    # Runtime ↔ provider map — built once, reused for both the "used" filter
+    # AND the per-row `runtimes` annotation that attaches each rate row to
+    # the runtimes that can actually invoke it. Routing-prefixed models
+    # (vertex_ai/..., bedrock/...) are excluded from this attachment since
+    # Claude Code's CLI talks to api.anthropic.com direct, not via cloud
+    # routers — even though those rows live under provider=anthropic.
+    runtime_to_provider: dict[str, str] = {}
+    for rid in RUNTIME_REGISTRY.ids():
+        try:
+            rp = RUNTIME_REGISTRY.get(rid).rates_provider
+            if rp:
+                runtime_to_provider[rid] = rp
+        except AttributeError:
+            pass
+    provider_to_runtimes: dict[str, list[str]] = {}
+    for rid, prov in runtime_to_provider.items():
+        provider_to_runtimes.setdefault(prov, []).append(rid)
+
+    def _runtimes_for(row_provider: str, row_model: str) -> list[str]:
+        if "/" in row_model:
+            return []  # routing alias — no runtime in this dashboard uses it
+        return sorted(provider_to_runtimes.get(row_provider, []))
+
     used_models: set[tuple[str, str]] = set()
+    used_families: set[tuple[str, str]] = set()  # (provider, family)
     used_meta: dict[tuple[str, str], dict[str, Any]] = {}
     if scope == "used":
         # Find every (provider, model) actually consumed. We don't store the
         # provider on the session row, so derive it from the runtime via the
         # adapter's `rates_provider`. Sessions whose runtime isn't registered
         # (legacy rows) are skipped.
-        runtime_to_provider: dict[str, str] = {}
-        for rid in RUNTIME_REGISTRY.ids():
-            try:
-                rp = RUNTIME_REGISTRY.get(rid).rates_provider
-                if rp:
-                    runtime_to_provider[rid] = rp
-            except AttributeError:
-                pass
         sess_where = "WHERE model IS NOT NULL AND model != '' AND model != '<synthetic>'"
         sess_params: list[Any] = []
         if runtime:
@@ -494,6 +547,9 @@ def rates_models(
                 continue
             key = (prov, r["model"])
             used_models.add(key)
+            fam = _model_family(prov, r["model"])
+            if fam:
+                used_families.add((prov, fam))
             # Multiple runtimes may map to the same provider in principle;
             # accumulate counts across them so "used" is provider-scoped.
             existing = used_meta.get(key, {"session_count": 0, "last_used_at": None})
@@ -545,12 +601,30 @@ def rates_models(
     items: list[dict[str, Any]] = []
     for r in rows:
         key = (r["provider"], r["model"])
-        if scope == "used" and key not in used_models:
+        family = _model_family(r["provider"], r["model"])
+        runtimes_for_row = _runtimes_for(r["provider"], r["model"])
+        # In `scope=used` we include any rate row whose model is either
+        # directly in the user's session history OR shares a family with
+        # something in it. That way a user who's run Opus 4-7 also sees
+        # Opus 4-6 / 4-5 / 4-1 / 3-opus for context — useful for "should
+        # I downgrade?" decisions.
+        if scope == "used":
+            in_used = key in used_models
+            in_family = (family is not None
+                         and (r["provider"], family) in used_families
+                         and "/" not in r["model"])
+            if not (in_used or in_family):
+                continue
+        # When the caller pinned a runtime, exclude rate rows that no runtime
+        # can actually invoke (routing aliases) — they're noise, not options.
+        if scope in ("used", "provider") and runtime and not runtimes_for_row:
             continue
         meta = used_meta.get(key, {"session_count": 0, "last_used_at": None})
         items.append({
             "provider": r["provider"],
             "model": r["model"],
+            "family": family,
+            "runtimes": runtimes_for_row,
             "effective_from": r["effective_from"],
             "input_per_m": r["input_per_m"],
             "output_per_m": r["output_per_m"],
@@ -561,6 +635,7 @@ def rates_models(
             "recorded_at": r["recorded_at"],
             "session_count": meta["session_count"],
             "last_used_at":  meta["last_used_at"],
+            "in_family":     family in {f for (_, f) in used_families} and meta["session_count"] == 0,
         })
 
     if scope == "used":

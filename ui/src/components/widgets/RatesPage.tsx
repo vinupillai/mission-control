@@ -407,7 +407,8 @@ function CurrentRatesTable({ rows, scope }: { rows: RateModel[]; scope: RateScop
       <table className="w-full border-collapse text-xs num">
         <thead>
           <tr className="border-b border-border/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-            <th className="py-2 pr-3 font-medium">provider</th>
+            <th className="py-2 pr-3 font-medium">runtime</th>
+            <th className="py-2 pr-3 font-medium">family</th>
             <th className="py-2 pr-3 font-medium">model</th>
             {showUsage && <th className="py-2 pr-3 font-medium text-right">sessions</th>}
             {showUsage && <th className="py-2 pr-3 font-medium">last used</th>}
@@ -421,33 +422,57 @@ function CurrentRatesTable({ rows, scope }: { rows: RateModel[]; scope: RateScop
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={`${r.provider}/${r.model}`} className="border-b border-border/30 hover:bg-accent/40">
-              <td className="py-1.5 pr-3 text-muted-foreground">{r.provider}</td>
-              <td className="py-1.5 pr-3 font-medium">{r.model}</td>
-              {showUsage && (
-                <td className="py-1.5 pr-3 text-right">
-                  {r.session_count ? r.session_count.toLocaleString() : '—'}
-                </td>
-              )}
-              {showUsage && (
+          {rows.map((r) => {
+            // Family-expansion rows (you didn't use this version, but used a
+            // sibling) get a slightly dimmer tone — visible context, not noise.
+            const dim = scope === 'used' && (r.session_count ?? 0) === 0;
+            return (
+              <tr
+                key={`${r.provider}/${r.model}`}
+                className={cn(
+                  'border-b border-border/30 hover:bg-accent/40',
+                  dim && 'opacity-70',
+                )}
+              >
                 <td className="py-1.5 pr-3 text-muted-foreground">
-                  {r.last_used_at ? formatRelativeTime(r.last_used_at) : '—'}
+                  {(r.runtimes ?? []).length > 0 ? (
+                    <span className="num text-[11px]">{(r.runtimes ?? []).join(', ')}</span>
+                  ) : (
+                    <span className="italic">—</span>
+                  )}
                 </td>
-              )}
-              <td className="py-1.5 pr-3 text-right">{fmtRate(r.input_per_m)}</td>
-              <td className="py-1.5 pr-3 text-right">{fmtRate(r.output_per_m)}</td>
-              <td className="py-1.5 pr-3 text-right">{fmtRate(r.cache_read_per_m)}</td>
-              <td className="py-1.5 pr-3 text-right">{fmtRate(r.cache_write_per_m)}</td>
-              <td className="py-1.5 pr-3 text-right text-muted-foreground">
-                {r.context_window ? r.context_window.toLocaleString() : '—'}
-              </td>
-              <td className="py-1.5 pr-3 text-muted-foreground">{r.effective_from}</td>
-              <td className="py-1.5 pr-0">
-                <SourceTag value={r.source} />
-              </td>
-            </tr>
-          ))}
+                <td className="py-1.5 pr-3 text-muted-foreground">{r.family ?? '—'}</td>
+                <td className="py-1.5 pr-3 font-medium">{r.model}</td>
+                {showUsage && (
+                  <td className="py-1.5 pr-3 text-right">
+                    {r.session_count ? (
+                      r.session_count.toLocaleString()
+                    ) : (
+                      <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                        family
+                      </span>
+                    )}
+                  </td>
+                )}
+                {showUsage && (
+                  <td className="py-1.5 pr-3 text-muted-foreground">
+                    {r.last_used_at ? formatRelativeTime(r.last_used_at) : '—'}
+                  </td>
+                )}
+                <td className="py-1.5 pr-3 text-right">{fmtRate(r.input_per_m)}</td>
+                <td className="py-1.5 pr-3 text-right">{fmtRate(r.output_per_m)}</td>
+                <td className="py-1.5 pr-3 text-right">{fmtRate(r.cache_read_per_m)}</td>
+                <td className="py-1.5 pr-3 text-right">{fmtRate(r.cache_write_per_m)}</td>
+                <td className="py-1.5 pr-3 text-right text-muted-foreground">
+                  {r.context_window ? r.context_window.toLocaleString() : '—'}
+                </td>
+                <td className="py-1.5 pr-3 text-muted-foreground">{r.effective_from}</td>
+                <td className="py-1.5 pr-0">
+                  <SourceTag value={r.source} />
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
