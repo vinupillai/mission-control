@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# Mission Control — one-shot installer.
+#
+#   git clone <repo> mission-control
+#   cd mission-control
+#   ./install.sh
+#   mc serve
+#
+# Idempotent: re-running upgrades deps and re-builds the UI; never destroys
+# data, .env, or existing symlinks pointing elsewhere.
+#
+# Flags:
+#   --no-launchd   Skip the launchd plist generation (no scheduled tasks).
+#   --bin-dir DIR  Where to symlink `mc` (default: ~/.local/bin).
+#   --skip-ui      Don't build the frontend (api-only setup).
+#   --skip-deps    Don't run pip / npm install (just do dirs + symlink).
+#   -h | --help    Print this help.
+
+set -euo pipefail
+
+# ── parse flags ─────────────────────────────────────────────────────────
+INSTALL_LAUNCHD=1
+SYMLINK_DIR="$HOME/.local/bin"
+SKIP_UI=0
+SKIP_DEPS=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-launchd)  INSTALL_LAUNCHD=0;;
+    --bin-dir)     SYMLINK_DIR="$2"; shift;;
+    --skip-ui)     SKIP_UI=1;;
+    --skip-deps)   SKIP_DEPS=1;;
+    -h|--help)     sed -n '2,/^set -/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0;;
+    *) echo "unknown flag: $1" >&2; exit 1;;
+  esac
+  shift
+done
+
+# ── colours (only if stdout is a TTY) ───────────────────────────────────
+if [[ -t 1 ]]; then
+  C_OK=$'\033[32m'; C_WARN=$'\033[33m'; C_ERR=$'\033[31m'
+  C_DIM=$'\033[2m'; C_BOLD=$'\033[1m'; C_RESET=$'\033[0m'
+else
+  C_OK=""; C_WARN=""; C_ERR=""; C_DIM=""; C_BOLD=""; C_RESET=""
+fi
+
+ok()    { printf '%s✓%s %s\n'  "$C_OK"   "$C_RESET" "$*"; }
+warn()  { printf '%s!%s %s\n'  "$C_WARN" "$C_RESET" "$*"; }
+err()   { printf '%s✗%s %s\n'  "$C_ERR"  "$C_RESET" "$*" >&2; }
+step()  { printf '\n%s▸ %s%s\n' "$C_BOLD" "$*" "$C_RESET"; }
+hint()  { printf '  %s%s%s\n'  "$C_DIM"  "$*" "$C_RESET"; }
+
+REPO_ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$REPO_ROOT"
+
+# ── prereq checks ───────────────────────────────────────────────────────
+step "Prerequisites"
+
+if ! command -v python3 >/dev/null 2>&1; then
+  err "python3 not found on PATH"; exit 1
+fi
+PY_VER=$(python3 -c 'import sys;print(f"{sys.version_info[0]}.{sys.version_info[1]}")')
+PY_MAJOR=$(python3 -c 'import sys;print(sys.version_info[0])')
+PY_MINOR=$(python3 -c 'import sys;print(sys.version_info[1])')
+if (( PY_MAJOR < 3 )) || { (( PY_MAJOR == 3 )) && (( PY_MINOR < 10 )); }; then
+  err "python3 must be ≥ 3.10 (found $PY_VER)"
+  hint "macOS-shipped 3.9 lacks PEP 585 / PEP 604 syntax used here. Use brew or pyenv."
+  exit 1
+fi
+ok "python $PY_VER  ($(command -v python3))"
+
+if [[ $SKIP_UI -eq 0 ]]; then
+  if ! command -v node >/dev/null 2>&1; then
+    err "node not found on PATH (re-run with --skip-ui to skip the frontend)"; exit 1
+  fi
+  NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
+  if (( NODE_MAJOR < 22 )); then
+    warn "node $(node -v) — Vite expects ≥ 22; build may still work but is unsupported"
+  else
+    ok "node $(node -v)  ($(command -v node))"
+  fi
+  command -v npm >/dev/null 2>&1 || { err "npm not found"; exit 1; }
+fi
+
+# ── data dir ────────────────────────────────────────────────────────────
+step "Data directory"
+DATA_DIR="${MC_DATA_DIR:-$HOME/.mission-control}"
+mkdir -p "$DATA_DIR"
+ok "data dir   $DATA_DIR"
+
+# ── .env scaffold ───────────────────────────────────────────────────────
+step "Environment file"
+if [[ -f .env ]]; then
+  ok ".env present (left untouched)"
+  chmod 600 .env || warn "couldn't chmod 600 .env"
+else
+  cat > .env <<'EOF'
+# Mission Control environment.
+# Every variable is OPTIONAL — defaults work for a fresh install.
+# Uncomment + set the ones you need.
+
+# MC_DATA_DIR=~/.mission-control          # where the SQLite db lives
+# MC_PORT=8765                            # backend port
+# MC_RATES_REFRESH_S=86400                # rate-card refresh cadence
+
+# Engineer 360 — provider SDKs (one or both, only if you use the hub):
+# ANTHROPIC_API_KEY=sk-...
+# OPENAI_API_KEY=sk-...
+
+# Telegram bridge (optional):
+# TELEGRAM_BOT_TOKEN=
+# TELEGRAM_CHAT_ID=
+EOF
+  chmod 600 .env
+  ok ".env scaffolded (chmod 600)"
+fi
+
+# ── python deps ─────────────────────────────────────────────────────────
+if [[ $SKIP_DEPS -eq 0 ]]; then
+  step "Python dependencies"
+  if python3 -m pip --version >/dev/null 2>&1; then
+    if [[ -n "${VIRTUAL_ENV:-}" ]]; then
+      python3 -m pip install --upgrade pip >/dev/null
+      python3 -m pip install -r scripts/requirements.txt
+      ok "installed into venv  ($VIRTUAL_ENV)"
+    else
+      python3 -m pip install --user --upgrade pip >/dev/null 2>&1 || true
+      python3 -m pip install --user -r scripts/requirements.txt
+      ok "installed (user-site)"
+    fi
+  else
+    err "python3 -m pip not available"
+    hint "install pip first: python3 -m ensurepip --upgrade"
+    exit 1
+  fi
+fi
+
+# ── ui build ────────────────────────────────────────────────────────────
+if [[ $SKIP_UI -eq 0 ]]; then
+  step "Frontend"
+  pushd ui >/dev/null
+  if [[ ! -d node_modules ]]; then
+    npm install
+  else
+    hint "node_modules present — running npm ci to keep lockfile authoritative"
+    npm ci || npm install
+  fi
+  npm run build
+  popd >/dev/null
+  ok "ui/dist built  $(du -sh ui/dist 2>/dev/null | awk '{print $1}')"
+fi
+
+# ── mc symlink ──────────────────────────────────────────────────────────
+step "CLI"
+mkdir -p "$SYMLINK_DIR"
+TARGET="$SYMLINK_DIR/mc"
+SOURCE="$REPO_ROOT/bin/mc"
+if [[ -L "$TARGET" ]]; then
+  CURRENT=$(readlink "$TARGET")
+  if [[ "$CURRENT" == "$SOURCE" ]]; then
+    ok "mc already symlinked  $TARGET"
+  else
+    warn "$TARGET points to a different mc ($CURRENT) — leaving it alone"
+    hint "remove it manually if you want this clone's mc on PATH:  rm $TARGET"
+  fi
+elif [[ -e "$TARGET" ]]; then
+  warn "$TARGET exists and is not a symlink — leaving it alone"
+else
+  ln -s "$SOURCE" "$TARGET"
+  ok "symlinked  $TARGET → $SOURCE"
+fi
+
+# Ensure $SYMLINK_DIR is on PATH; warn if not.
+case ":$PATH:" in
+  *":$SYMLINK_DIR:"*) :;;
+  *) warn "$SYMLINK_DIR is not on \$PATH — add this to your shell rc:"
+     hint "export PATH=\"\$HOME/.local/bin:\$PATH\"";;
+esac
+
+# ── launchd (optional) ──────────────────────────────────────────────────
+if [[ $INSTALL_LAUNCHD -eq 1 ]]; then
+  step "launchd"
+  if [[ ! -f scripts/mission-control/heartbeat.py ]]; then
+    hint "heartbeat.py not present in this clone — skipping plist generation"
+    hint "(the dashboard works without it; you only lose scheduled tasks)"
+  else
+    PLIST_DIR="$HOME/Library/LaunchAgents"
+    mkdir -p "$PLIST_DIR"
+    PY_BIN="$(command -v python3)"
+    cat > "$PLIST_DIR/com.missioncontrol.dispatcher.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.missioncontrol.dispatcher</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$PY_BIN</string>
+    <string>$REPO_ROOT/scripts/mission-control/heartbeat.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>$REPO_ROOT</string>
+  <key>StartInterval</key><integer>120</integer>
+  <key>StandardOutPath</key><string>/tmp/mission-control-dispatcher.log</string>
+  <key>StandardErrorPath</key><string>/tmp/mission-control-dispatcher.err</string>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+EOF
+    launchctl unload "$PLIST_DIR/com.missioncontrol.dispatcher.plist" 2>/dev/null || true
+    launchctl load   "$PLIST_DIR/com.missioncontrol.dispatcher.plist"
+    ok "dispatcher loaded  $PLIST_DIR/com.missioncontrol.dispatcher.plist"
+    hint "logs: /tmp/mission-control-dispatcher.{log,err}"
+  fi
+fi
+
+# ── done ────────────────────────────────────────────────────────────────
+step "Setup complete"
+echo
+printf "  %sNext:%s\n" "$C_BOLD" "$C_RESET"
+echo "    mc serve                 # start the dashboard at http://127.0.0.1:8765/"
+echo "    mc doctor                # 7 health checks (exits non-zero on red)"
+echo "    mc status                # server + sync + runtime overview"
+echo
+hint "docs: docs/operations/cli.md  ·  docs/getting-started/setup.md"

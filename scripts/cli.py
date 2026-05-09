@@ -36,6 +36,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -542,6 +543,42 @@ def cmd_tasks_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Start the FastAPI server. Auto-builds the UI bundle if missing."""
+    repo_root = Path(__file__).resolve().parent.parent
+    ui_dir = repo_root / "ui"
+    ui_dist = ui_dir / "dist"
+    scripts_dir = repo_root / "scripts"
+
+    needs_build = not (ui_dist / "index.html").exists()
+    if needs_build and not args.no_build:
+        print(f"{yellow('▸')} ui/dist is missing — running `npm install && npm run build` (one-off, ~30s)")
+        if not (ui_dir / "node_modules").exists():
+            subprocess.run(["npm", "install"], cwd=str(ui_dir), check=True)
+        subprocess.run(["npm", "run", "build"], cwd=str(ui_dir), check=True)
+    elif needs_build:
+        print(yellow("warning: ui/dist/index.html missing — dashboard at / will 404 (api still works)"))
+
+    cmd = [
+        sys.executable, "-m", "uvicorn", "server:app",
+        "--app-dir", str(scripts_dir),
+        "--host", args.host,
+        "--port", str(args.port),
+        "--log-level", args.log_level,
+    ]
+    if args.reload:
+        cmd += ["--reload", "--reload-dir", str(scripts_dir)]
+
+    print(f"{green('▸')} starting Mission Control")
+    print(f"  {dim('dashboard')}  http://{args.host}:{args.port}/")
+    print(f"  {dim('health')}     http://{args.host}:{args.port}/api/health")
+    print(f"  {dim('press Ctrl-C to stop')}")
+    print()
+
+    os.execvp(cmd[0], cmd)
+    return 0  # unreachable, but satisfies the type signature
+
+
 def cmd_rates(args: argparse.Namespace) -> int:
     if args.refresh:
         payload = _post(args.server, "/api/rates/refresh",
@@ -586,6 +623,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-color", action="store_true", help="Disable ANSI colour")
 
     subs = p.add_subparsers(dest="cmd", required=True, metavar="<command>")
+
+    s = subs.add_parser("serve", help="Start the FastAPI server (auto-builds UI if missing)")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=int(os.environ.get("MC_PORT", "8765")))
+    s.add_argument("--reload", action="store_true", help="Restart on Python file changes")
+    s.add_argument("--no-build", action="store_true", help="Skip the auto-build of ui/dist")
+    s.add_argument("--log-level", default="info",
+                   choices=["debug", "info", "warning", "error"])
+    s.set_defaults(func=cmd_serve)
 
     s = subs.add_parser("status", help="Server + DB + sync + runtimes overview")
     s.set_defaults(func=cmd_status)

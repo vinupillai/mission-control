@@ -26,54 +26,87 @@ Pinned for macOS 11 compatibility. Vite 5+ pulls in esbuild ≥ 0.21 whose darwi
 git clone <repo> mission-control
 cd mission-control
 ./install.sh
+mc serve
 ```
 
-`install.sh`:
-1. Creates `~/.mission-control/` (data dir).
-2. Installs Python deps via `pip install -r requirements.txt`.
-3. Registers the launchd plists at `~/Library/LaunchAgents/com.missioncontrol.{dispatcher,notifier}.plist`.
-4. Starts the agents.
+That's the whole setup. `mc serve` starts the FastAPI backend on `127.0.0.1:8765` and serves the dashboard at the same port. Open `http://127.0.0.1:8765/` and you're in.
 
-Opt-out of launchd: `./install.sh --no-launchd`. The dashboard works without the dispatcher; you just lose scheduled tasks.
+`install.sh` does the following, in order, idempotently:
+
+1. Verifies prerequisites (Python ≥ 3.10, Node ≥ 22 unless `--skip-ui`).
+2. Creates `~/.mission-control/` (data dir; honours `MC_DATA_DIR`).
+3. Scaffolds `.env` (chmod 600) — only when no `.env` exists yet.
+4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected).
+5. Builds the frontend (`cd ui && npm install && npm run build`).
+6. Symlinks `bin/mc` into `~/.local/bin/mc` so the CLI is on your PATH.
+7. Optionally registers a launchd plist for the dispatcher (skipped if `scripts/mission-control/heartbeat.py` is absent or `--no-launchd` is passed).
+
+Re-running `./install.sh` is safe: it never destroys `.env`, the database, or a symlink that points elsewhere — it just upgrades deps and rebuilds the UI.
+
+### `install.sh` flags
+
+| Flag           | Effect                                                           |
+| :------------- | :--------------------------------------------------------------- |
+| `--no-launchd` | Skip the dispatcher plist (dashboard works without scheduled tasks). |
+| `--bin-dir DIR` | Install the `mc` symlink somewhere other than `~/.local/bin`.   |
+| `--skip-ui`    | Don't build the frontend (api-only setup).                       |
+| `--skip-deps`  | Don't run pip / npm install (dirs + symlink + .env only).        |
+| `-h` / `--help` | Print the inline help.                                          |
 
 ## Python interpreter pinning (launchd plist)
 
-The plist must point to a real Python ≥ 3.10. Templates in `install.sh` substitute `{{PYTHON}}` with `which python3.12` (or your homebrew path). **Do NOT hardcode `/usr/bin/python3`** — that's macOS-shipped 3.9 and breaks at import.
-
-If you've upgraded Python, re-run `./install.sh` to rewrite the plists with the new path.
+The plist points at the `python3` resolved by `command -v` at install time. **Don't hardcode `/usr/bin/python3`** — that's macOS-shipped 3.9 and breaks on PEP 585 / 604 syntax used in the codebase. If you upgrade Python, re-run `./install.sh` to rewrite the plist with the new path.
 
 ## Frontend install
 
+`install.sh` runs `npm install && npm run build` for you. If you want to do it manually:
+
 ```bash
-cd ui
-npm install
+cd ui && npm install
 ```
 
 Installs ~ 800 MB of node_modules (TanStack, Framer Motion, lucide-react, Recharts, Playwright). The Playwright install step downloads its chromium-headless-shell — fine on macOS 12+; on Big Sur, set `channel: 'chrome'` (already in `playwright.config.ts`) to use installed Chrome instead.
 
 ## Run
 
-### Development mode
+### Production mode (default — single port)
+
+```bash
+mc serve
+```
+
+`mc serve` will rebuild `ui/dist/` if it's missing, then run uvicorn against `scripts/server.py`. The server mounts `ui/dist/` at `/`, with `/assets/*` served via `StaticFiles` and a SPA fallback that serves `index.html` for any non-`/api/*` non-`/v1/*` path. Open `http://127.0.0.1:8765/`.
+
+Useful flags:
+
+```bash
+mc serve --port 9000        # use a non-default port
+mc serve --reload           # restart on Python changes (dev work on the backend)
+mc serve --no-build         # skip the auto-build (fast restart when ui/dist is current)
+mc serve --log-level debug  # uvicorn log verbosity
+```
+
+### Development mode (two ports — only if you're hacking on the UI)
 
 ```bash
 # Terminal 1 — backend
-python3 scripts/server.py
+mc serve
 
-# Terminal 2 — Vite dev server
+# Terminal 2 — Vite dev server with HMR
 cd ui && npm run dev
 ```
 
-Opens `http://127.0.0.1:5173/`. Vite proxies `/api/*` to `127.0.0.1:8765`.
+Opens `http://127.0.0.1:5173/` with hot-module reload. Vite proxies `/api/*` to `127.0.0.1:8765`.
 
-### Production mode
+### Bypass the CLI
+
+The CLI just wraps `python3 -m uvicorn server:app --app-dir scripts ...`. If you need to start the server without `mc serve` for any reason, the underlying call is:
 
 ```bash
-cd ui && npm run build       # writes ui/dist/
-git add ui/dist && git commit -m "chore: rebuild dist"
-python3 scripts/server.py    # serves ui/dist/ as static files
+python3 scripts/server.py
 ```
 
-Open `http://127.0.0.1:8765/`.
+This honours `MC_PORT` (default 8765) and runs without `--reload`.
 
 ## Engineer 360° SDK (optional)
 

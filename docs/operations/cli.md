@@ -34,6 +34,8 @@ command.
 ## Commands
 
 ```
+mc serve [--port N] [--reload] [--no-build]
+                                   start the FastAPI server (auto-builds ui/dist)
 mc status                          server + DB + sync + runtimes overview
 mc doctor                          diagnostic checks (exit 1 on red)
 mc runtimes                        list registered runtimes + capabilities
@@ -48,6 +50,11 @@ mc tasks show <id>                 single task detail (falls back to DB)
 mc tasks new --prompt P [--mode stream|classic] [--cwd C] [--model M]
                                    enqueue a task for the dispatcher
 ```
+
+`mc serve` builds the UI on first run if `ui/dist/index.html` is missing,
+then execs `python3 -m uvicorn server:app --app-dir scripts ...`. Use
+`--no-build` to skip the auto-build (fast restart when dist is current).
+`--reload` enables uvicorn's file-watcher for backend hacking.
 
 Range values: `today` (default for `summary`), `7d`, `30d`, `all`.
 `sessions` defaults to `30d`. Mode for `tasks new` defaults to `stream`

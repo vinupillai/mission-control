@@ -52,7 +52,8 @@ Linear / Raycast / Vercel. Dark theme palette. Paired cards use subgrid + `[grid
 
 ## Acceptance contract
 
-- `./install.sh` runs clean.
+- `./install.sh` runs clean (idempotent: prereqs → data dir → .env → pip → npm build → mc symlink → optional launchd).
+- `mc serve` boots the dashboard at http://127.0.0.1:8765/ (FastAPI mounts `ui/dist/` with SPA fallback for client routes; `/api/*` and `/v1/*` are carved out and 404 cleanly).
 - OTEL events appear within 30s of restart.
 - MCP drill-down animates smoothly.
 - Queued Interactive task runs end-to-end.

@@ -6682,6 +6682,36 @@ def patterns_intelligence_refresh() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# UI static files — registered AFTER every API + OTLP route so the catch-all
+# doesn't shadow /api/* or /v1/*. Two paths:
+#   /assets/*  → mounted via StaticFiles so vite-hashed files keep their
+#                long cache-control headers.
+#   /<rest>    → catch-all that serves a real file when one exists, else
+#                falls through to index.html for client-side SPA routes.
+# An /api/* or /v1/* request that lands on the catch-all is a genuine 404
+# (no handler matched), not a misdirected SPA route — return 404 so curl
+# / jq users still see proper errors instead of HTML.
+# ---------------------------------------------------------------------------
+
+_UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"
+if (_UI_DIST / "index.html").exists():
+    from fastapi.responses import FileResponse           # noqa: PLC0415
+    from fastapi.staticfiles import StaticFiles          # noqa: PLC0415
+
+    if (_UI_DIST / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=str(_UI_DIST / "assets")), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def _serve_ui(full_path: str):
+        if full_path.startswith(("api/", "v1/")):
+            raise HTTPException(status_code=404, detail="not found")
+        candidate = _UI_DIST / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_UI_DIST / "index.html")
+
+
+# ---------------------------------------------------------------------------
 # Entrypoint
 # ---------------------------------------------------------------------------
 

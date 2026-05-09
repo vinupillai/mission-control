@@ -2,7 +2,7 @@
 
 A local-only dashboard that observes AI coding runtimes — **Claude Code**, **Codex**, and any future adapter — running on your machine. Two-process system, single SQLite file, no cloud, no auth, no network egress.
 
-> **First time?** Run `./install.sh`, then `python3 scripts/server.py` + `cd ui && npm run dev`. Open `http://127.0.0.1:5173/`. The first-run flow walks you through adding a runtime. → [docs/getting-started/](docs/getting-started/) for details.
+> **First time?** `./install.sh && mc serve`. Open `http://127.0.0.1:8765/`. The first-run flow walks you through adding a runtime. → [docs/getting-started/](docs/getting-started/) for details.
 
 ---
 
