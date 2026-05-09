@@ -43,14 +43,17 @@ export function useHealth(enabled = true) {
   });
 }
 
-/* Today's unified cost timeline — runtime-scoped (auto-injected via
- * api.ts). Polls every 10s to feed the hero-strip live cost line. */
+/* Today's unified cost timeline — runtime-scoped. Now driven by SSE
+ * (see `useEventStream`); the 60 s poll here is a safety net for when
+ * the stream is disconnected. Once SSE is healthy the cache is
+ * populated by `setQueryData` from the gateway and this fetcher only
+ * fires on first mount + the rare fallback tick. */
 export function useTodayCostTimeline() {
   return useRuntimeQuery({
     queryKey: ['today', 'cost-timeline'],
     queryFn: api.todayCostTimeline,
-    refetchInterval: 10_000,
-    staleTime: 5_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     retry: 1,
   });
 }
@@ -127,8 +130,11 @@ export function useSummary(range: Range, enabled = true) {
   return useRuntimeQuery({
     queryKey: ['summary', range],
     queryFn: () => api.summary(range),
-    refetchInterval: 10_000,
-    staleTime: 5_000,
+    // Today's summary is pushed via SSE; older ranges stay on a 30 s
+    // poll because the server doesn't emit them yet. 60 s here is the
+    // cross-range fallback when the SSE stream is disconnected.
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     enabled,
   });
 }
@@ -344,7 +350,18 @@ export function useActivity(args: {
 }
 
 export const useLiveSessions = () => {
-  return useRuntimeQuery({ queryKey: ['live-sessions'], queryFn: api.liveSessions, refetchInterval: 5_000, staleTime: 2_000 });
+  // Driven by SSE (`useEventStream` patches `['live-sessions', runtime]`
+  // on each `live-sessions` event). Polling is now a slow fallback for
+  // when the stream is disconnected. Mid-lag while reconnecting: up to
+  // 60 s before a fresh live session is detected; SSE typically beats
+  // that to single-digit seconds in steady state.
+  return useRuntimeQuery({
+    queryKey: ['live-sessions'],
+    queryFn: api.liveSessions,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
+  });
 };
 
 // Runtime registry — 5s cadence. Detection is a few stat calls per

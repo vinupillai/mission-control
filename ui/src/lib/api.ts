@@ -1205,6 +1205,7 @@ const RUNTIME_AGNOSTIC_PREFIXES: readonly string[] = [
   '/api/system',           // local machine identity (username @ host, initials)
   '/api/rates',            // rate-card source + history (covers /api/rates/{models,history,refresh} too)
   '/api/sync',             // ingest trigger
+  '/api/events',           // SSE stream — caller passes `runtime=` explicitly
   '/v1/logs',              // OTLP — runtime is in the payload, not the URL
   '/v1/metrics',
 ];

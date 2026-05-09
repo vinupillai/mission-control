@@ -311,6 +311,56 @@ def _sync_once(only: list[str] | None = None, force: bool = False) -> None:
                    if "claude_code" in merged_per_runtime else None),
     })
 
+    # ── Push live-payload events to SSE subscribers. We compute payloads
+    #    only for runtimes that have at least one subscriber — no point
+    #    building JSON nobody is listening for. Each event is a typed
+    #    `{type, data}` envelope; the client patches its React Query
+    #    cache directly so the affected cards re-render in place.
+    try:
+        from events import BROKER  # noqa: PLC0415
+    except Exception:
+        BROKER = None  # type: ignore[assignment]
+    if BROKER is not None:
+        for runtime_id in list(per_runtime.keys()):
+            if BROKER.subscriber_count(runtime_id) <= 0:
+                continue
+            try:
+                _publish_post_sync_payloads(runtime_id)
+            except Exception as e:  # noqa: BLE001
+                # Never let payload-build errors break the sync loop.
+                # Worst case: one event is missed; client's slow polling
+                # fallback (60 s) catches the next change.
+                pass
+
+
+def _publish_post_sync_payloads(runtime_id: str) -> None:
+    """Build and publish the SSE payloads for a runtime after a sync.
+    Called once per runtime per sync, only when subscribers exist.
+    Each payload mirrors the shape of its corresponding REST endpoint
+    so `setQueryData` can drop it straight into the React Query cache."""
+    from events import BROKER  # noqa: PLC0415
+
+    # Live-sessions payload — same shape as `/api/sessions/live`.
+    try:
+        live = sessions_live(runtime=runtime_id)
+        BROKER.publish(runtime_id, {"type": "live-sessions", "data": live})
+    except Exception:
+        pass
+
+    # Today summary — same shape as `/api/summary?range=today`.
+    try:
+        s = summary(range="today", runtime=runtime_id)
+        BROKER.publish(runtime_id, {"type": "summary", "range": "today", "data": s})
+    except Exception:
+        pass
+
+    # Today's cost timeline — feeds the hero strip's live curve.
+    try:
+        ts = today_cost_timeline(runtime=runtime_id)
+        BROKER.publish(runtime_id, {"type": "today-cost-timeline", "data": ts})
+    except Exception:
+        pass
+
 
 # ---------------------------------------------------------------------------
 # App
@@ -399,6 +449,84 @@ def system_identity() -> dict[str, Any]:
         "display": f"{username} @ {hostname}",
         "initials": initials,
     }
+
+
+@app.get("/api/events/stream")
+async def event_stream(runtime: str = Query(...)):
+    """Server-Sent Events stream of typed payloads.
+
+    Replaces the per-surface polling that used to drive live cards.
+    Each event is `{"type": "...", "data": ...}` and the client patches
+    its React Query cache via `setQueryData` so the corresponding card
+    re-renders in place — no full-page refetch, no polling traffic
+    when nothing has changed.
+
+    The stream is runtime-scoped: only events for the requested runtime
+    are delivered. The browser's `EventSource` auto-reconnects on
+    disconnect; we send a `keep-alive` comment every 15 s so any
+    intermediate proxy or load-balancer doesn't time out the stream.
+    """
+    import asyncio as _asyncio  # noqa: PLC0415
+    from fastapi.responses import StreamingResponse  # noqa: PLC0415
+    from events import BROKER  # noqa: PLC0415
+
+    async def gen():
+        # Hello so the client knows the connection is open. Client uses
+        # this to flip from "connecting" to "live".
+        yield f"event: connected\ndata: {json.dumps({'runtime': runtime})}\n\n"
+
+        # On connect, we don't emit a snapshot — the client already
+        # bootstrapped from the REST endpoints (still the source of
+        # truth on first paint). SSE only delivers UPDATES.
+
+        keep_alive_interval = 15.0
+        async with _SubscribeContext(runtime) as feed:
+            while True:
+                try:
+                    event = await _asyncio.wait_for(feed.__anext__(), timeout=keep_alive_interval)
+                except _asyncio.TimeoutError:
+                    # SSE comment line. Browsers / proxies treat this as
+                    # a no-op heartbeat. Without it, idle minutes can
+                    # cause some HTTP intermediaries to drop the stream.
+                    yield ":keep-alive\n\n"
+                    continue
+                except StopAsyncIteration:
+                    break
+                yield f"data: {json.dumps(event, default=str)}\n\n"
+        # Subscriber removed on context exit.
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            # Disable buffering on any reverse-proxy that respects this header.
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+class _SubscribeContext:
+    """Tiny async context manager around BROKER.subscribe so we can use
+    `async with` for guaranteed cleanup of the subscriber slot when the
+    client disconnects mid-stream."""
+
+    def __init__(self, runtime: str) -> None:
+        self.runtime = runtime
+        self._iter = None
+
+    async def __aenter__(self):
+        from events import BROKER  # noqa: PLC0415
+        self._iter = BROKER.subscribe(self.runtime).__aiter__()
+        return self._iter
+
+    async def __aexit__(self, exc_type, exc, tb):
+        if self._iter is not None:
+            try:
+                await self._iter.aclose()  # type: ignore[attr-defined]
+            except (StopAsyncIteration, RuntimeError):
+                pass
 
 
 @app.get("/api/health")

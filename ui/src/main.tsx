@@ -4,6 +4,7 @@ import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@/lib/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
+import { EventStreamGateway } from '@/hooks/useEventStream';
 import { routeTree } from './routeTree.gen';
 import './globals.css';
 
@@ -41,6 +42,10 @@ ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <ThemeProvider defaultTheme="dark" storageKey="mc:theme">
       <QueryClientProvider client={queryClient}>
+        {/* SSE gateway — opens a single connection to the server's
+            event stream and patches the React Query cache as payloads
+            arrive. Replaces polling for live-driven surfaces. */}
+        <EventStreamGateway />
         <RouterProvider router={router} />
         <Toaster richColors closeButton />
       </QueryClientProvider>
