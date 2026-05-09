@@ -79,6 +79,10 @@ class CodexAdapter(RuntimeAdapter):
     def label(self) -> str:
         return "Codex"
 
+    @property
+    def rates_provider(self) -> str:
+        return "openai"
+
     def detect(self) -> tuple[bool, Optional[str], Optional[str]]:
         if not CODEX_HOME.exists():
             return False, None, None
@@ -304,10 +308,14 @@ class CodexAdapter(RuntimeAdapter):
         """Per-million-token rates for cache decomposition under the
         `openai` provider. OpenAI doesn't expose a separate cache-write
         rate (cache creation is implicit in input pricing), so we
-        return 0 for the cache_write slot when the rate sheet says so."""
+        return 0 for the cache_write slot when the rate sheet says so.
+        Returns `(0.0, 0.0, 0.0)` when the model isn't in the rate cache
+        — strict "no hardcoded prices" contract; an unrecognised model
+        renders zero-cost decompositions until upstream rate sheets
+        catch up rather than fabricating a ballpark figure."""
         rate = self.rate_record(model)
         if rate is None:
-            return (2.5, 0.25, 0.0)
+            return (0.0, 0.0, 0.0)
         return (
             rate.input_per_m,
             rate.cache_read_per_m if rate.cache_read_per_m is not None else 0.0,
@@ -815,17 +823,26 @@ class RolloutAggregate:
 
 
 def write_aggregate(conn: sqlite3.Connection, agg: RolloutAggregate) -> None:
-    # Compute cost via the shared rate loader. Codex's provider is
-    # `openai`; lookup tolerates date-suffixed model names. Stays 0.0
-    # when the model isn't in the table — surfaced to the user via the
-    # "no rate sheet for this model" warning rather than a silent
-    # default-to-something-similar fallback.
-    from .rates import compute_cost as _rates_cost  # noqa: PLC0415
-    cost_usd = _rates_cost(
-        "openai", agg.model or "",
-        agg.input_tokens, agg.output_tokens,
-        agg.cache_read_tokens, agg.cache_create_tokens,
-    ) if agg.model else 0.0
+    # Cost is resolved against the rate that was in effect on the session's
+    # start date — not "today's" rate. Future OpenAI price changes write a
+    # new history row with effective_from=today; old sessions keep the
+    # rate they consumed at. Stays 0.0 when no row covers the date —
+    # surfaced via the "no rate sheet for this model on this date"
+    # audit feed rather than a silent default-to-something-similar.
+    from .rates import compute_cost_at as _rates_cost_at  # noqa: PLC0415
+    if agg.model and agg.started_at:
+        try:
+            on_date = agg.started_at.split("T", 1)[0]
+        except (AttributeError, IndexError):
+            on_date = datetime.now().strftime("%Y-%m-%d")
+        cost_usd = _rates_cost_at(
+            conn,
+            "openai", agg.model, on_date,
+            agg.input_tokens, agg.output_tokens,
+            agg.cache_read_tokens, agg.cache_create_tokens,
+        )
+    else:
+        cost_usd = 0.0
     """Idempotent write — INSERT … ON CONFLICT DO UPDATE for the session
     row, plus a clean DELETE+INSERT for the tool_calls + token_delta rows
     keyed by session_id. Mirrors sync_sessions.py's pattern so re-running

@@ -1,20 +1,26 @@
 """Per-runtime pricing rate cards.
 
+Source of truth: LiteLLM's `model_prices_and_context_window.json`,
+fetched on a 24-hour cadence into `~/.mission-control/rates.cache.json`.
+No prices are hardcoded anywhere in the repo — if the cache is missing
+and the network is unreachable, costs render 0 with a "rates unavailable"
+flag rather than a silent best-effort fallback.
+
 Two layers:
 
-  1. Bundled JSON  (rates.json)
-        Multi-provider rate table — schemaVersion + lastUpdated header,
-        one entry per (provider, model). Adopted verbatim from
-        sift/packages/core/src/providers/pricing.json so both projects
-        stay aligned. Manually edited when vendors rotate prices.
+  1. Fetched cache (`rates.cache.json`) — populated by `fetcher.py`,
+     read by `loader.py` for the in-memory snapshot the dashboard's
+     "current rates" surfaces (manifest model lists, /api/rates).
 
-  2. Lookup module (loader.py)
-        Reads the JSON once, caches in memory, exposes `find_rate()` and
-        `compute_cost()`. Each runtime adapter calls `compute_cost()`
-        through the shared loader — no adapter ever reads the JSON
-        directly, no caller outside the adapter sees a model name.
+  2. Per-date history (`rate_history` table, written by `history.py`)
+     — every successful fetch diffs against the previous snapshot and
+     appends a new row when rates change. Cost computation for an
+     ingested session resolves the rate that was in effect ON THAT
+     SESSION'S DATE, not today's rate. A future vendor price change
+     writes a new history row with `effective_from=today`; sessions
+     consumed before that day keep the rate they were charged at.
 
-Future enrichment paths use environment variables — never hardcoded:
+Override paths use environment variables — still no hardcoded values:
 
   * `ANTHROPIC_API_KEY`   → enables `/v1/models` refresh of model ids
   * `OPENAI_API_KEY`      → same for OpenAI model list
@@ -39,17 +45,33 @@ from .fetcher import (
     upstream_url,
     CACHE_PATH,
 )
+from .history import (
+    HistoricalRate,
+    RateHistoryCache,
+    compute_cost_at,
+    find_rate_at,
+    init_schema as init_history_schema,
+    record_history,
+    seed_from_loader as seed_rate_history_from_loader,
+)
 
 __all__ = [
     "cache_age_seconds",
     "cache_source",
     "compute_cost",
+    "compute_cost_at",
     "fetch_and_cache",
     "find_rate",
+    "find_rate_at",
+    "HistoricalRate",
+    "init_history_schema",
     "load_rates",
     "ModelRate",
+    "RateHistoryCache",
     "rates_for_provider",
+    "record_history",
     "reset_cache",
+    "seed_rate_history_from_loader",
     "upstream_url",
     "CACHE_PATH",
 ]

@@ -226,6 +226,16 @@ def init_schema(conn: sqlite3.Connection) -> None:
             (rid, first),
         )
 
+    # Per-date rate history — DB-backed source of truth for cost
+    # computation. Lives in its own module so the rates package owns its
+    # own migration; we just call it here so init_schema is the single
+    # entry point every server-side caller already invokes.
+    try:
+        from runtimes.rates.history import init_schema as _init_rate_history  # noqa: PLC0415
+        _init_rate_history(conn)
+    except ImportError:
+        pass
+
 
 def _now_iso() -> str:
     """Local helper to avoid importing datetime at module top — keeps the

@@ -78,6 +78,16 @@ class RuntimeAdapter(ABC):
     def label(self) -> str:
         """Human-friendly name shown in the workspace switcher."""
 
+    @property
+    def rates_provider(self) -> str:
+        """Provider key used when looking up the runtime's models in the
+        rate cache / `rate_history` table — e.g. `'anthropic'` for Claude
+        Code, `'openai'` for Codex. Endpoints that need historical rates
+        for a session call this rather than maintaining their own
+        runtime-id → provider mapping (no hardcoded mappings outside the
+        adapter)."""
+        return ""
+
     @abstractmethod
     def detect(self) -> tuple[bool, Optional[str], Optional[str]]:
         """Probe the user's machine for this runtime.
@@ -152,11 +162,15 @@ class RuntimeAdapter(ABC):
         need per-token rates, not just a final cost number — they
         attribute spend to fresh-input vs cache-read vs cache-create
         buckets to drive the leak diagnostics. Adapters resolve via the
-        shared rate loader; default is a Sonnet-tier fallback so a
-        runtime without registered rates produces ballpark numbers
-        rather than silent zeros."""
+        shared rate loader.
+
+        Default is `(0.0, 0.0, 0.0)` — strict "no hardcoded prices"
+        contract. A runtime without registered rates produces zero-cost
+        decompositions and the UI surfaces a 'rates unavailable' state
+        rather than a silent best-effort fallback that could mislead the
+        user about what they're actually paying."""
         del model
-        return (3.0, 0.3, 3.75)
+        return (0.0, 0.0, 0.0)
 
     def rate_record(self, model: Optional[str]) -> Optional[Any]:
         """Return the FULL ModelRate row for this runtime's lookup of

@@ -42,6 +42,10 @@ class ClaudeCodeAdapter(RuntimeAdapter):
     def label(self) -> str:
         return "Claude Code"
 
+    @property
+    def rates_provider(self) -> str:
+        return "anthropic"
+
     def detect(self) -> tuple[bool, Optional[str], Optional[str]]:
         if not PROJECTS_DIR.exists():
             return False, None, None
@@ -99,12 +103,15 @@ class ClaudeCodeAdapter(RuntimeAdapter):
 
     def rates_for(self, model: Optional[str]) -> tuple[float, float, float]:
         """Per-million-token rates for cache decomposition. Looks up
-        under the `anthropic` provider; falls back to Sonnet-tier when
-        the model isn't in the rate cache (rather than the legacy
-        Opus-default that silently 3×-inflated every Sonnet session)."""
+        under the `anthropic` provider. Returns `(0.0, 0.0, 0.0)` when
+        the model isn't in the rate cache — strict "no hardcoded
+        prices" contract. The legacy Sonnet-tier fallback was removed
+        because it silently produced ballpark numbers for unrecognised
+        models (which masked typos / new model rollouts and made the
+        cost number look authoritative when it wasn't)."""
         rate = self.rate_record(model)
         if rate is None:
-            return (3.0, 0.3, 3.75)
+            return (0.0, 0.0, 0.0)
         return (
             rate.input_per_m,
             rate.cache_read_per_m if rate.cache_read_per_m is not None else 0.0,

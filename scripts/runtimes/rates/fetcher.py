@@ -12,8 +12,11 @@ URL is overridable via the `LITELLM_PRICING_URL` env var (already in the
 
 This module never raises — every failure path returns a tuple of
 `(success: bool, error: Optional[str])`. The caller decides whether to
-warn / retry / fall back to bootstrap. Crashing the lifespan loop over a
-network blip would be worse than serving slightly stale rates.
+warn or retry; with bootstrap rates removed (the strict "no hardcoded
+prices" contract), a missing cache + offline state surfaces as
+`source: 'empty'` and cost = 0 until the next successful fetch.
+Crashing the lifespan loop over a network blip would be worse than
+serving 0 cost for one cycle.
 """
 from __future__ import annotations
 
@@ -75,6 +78,26 @@ def fetch_and_cache(timeout_s: float = 8.0) -> tuple[bool, Optional[str]]:
             json.dump(out, f, indent=2)
     except OSError as e:
         return False, f"cache write failed: {e}"
+
+    # Record any rate changes into the per-date history table. This is the
+    # source of truth for cost computation — `compute_cost_at(on_date)`
+    # resolves rates from this table, not from the JSON cache, so a future
+    # vendor price change writes a NEW history row instead of silently
+    # rewriting historical session costs. First sight of a model backdates
+    # to 1970-01-01 so any pre-existing session finds a rate.
+    try:
+        from db import connect            # noqa: PLC0415
+        from .history import record_history  # noqa: PLC0415
+        conn = connect()
+        try:
+            record_history(conn, rates)
+        finally:
+            conn.close()
+    except Exception:
+        # Best-effort — never block the fetcher on a history write failure.
+        # The next fetch will retry. Cost computations fall back to 0 for
+        # uncovered dates, which the audit feed already surfaces.
+        pass
 
     return True, None
 

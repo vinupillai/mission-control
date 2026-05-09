@@ -94,9 +94,15 @@ LAST_RATES_SYNC: dict[str, Any] = {
 async def lifespan(app: FastAPI):
     # Rates refresh hook — runs before the first sync. Cheap when the
     # cache is fresh (no network call); fetches when stale or missing.
-    # Non-fatal: if the network is down, sync still runs and the
-    # bootstrap snapshot serves until the next refresh window.
+    # Non-fatal: if the network is down, sync still runs and prior rate
+    # history (if any) keeps cost lookups working until the next refresh.
     await asyncio.to_thread(_rates_refresh_if_stale)
+
+    # Seed rate_history from the loaded cache. Idempotent — only writes
+    # rows for (provider, model) pairs that don't already have history.
+    # Required on the first boot after the per-date pricing feature lands
+    # so existing cache contents map onto the new history table.
+    await asyncio.to_thread(_seed_rate_history)
 
     # Eager startup sync — block until DB has data so the first request
     # doesn't hand back zeros.
@@ -135,6 +141,27 @@ async def lifespan(app: FastAPI):
     finally:
         stop.set()
         await task
+
+
+def _seed_rate_history() -> None:
+    """One-shot lifespan hook — seeds `rate_history` from the loaded
+    rate cache when the table is empty for any (provider, model) pair.
+    Idempotent: existing history rows are never rewritten."""
+    try:
+        from runtimes.rates import seed_rate_history_from_loader  # noqa: PLC0415
+    except ImportError:
+        return
+    conn = connect()
+    init_schema(conn)
+    try:
+        seed_rate_history_from_loader(conn)
+    except Exception:
+        # Non-fatal — the lifespan loop already swallows rate-fetch errors;
+        # a seed failure would only mean cost lookups return 0 for one
+        # cycle while the next fetch retries. Surfaced via /api/rates.
+        pass
+    finally:
+        conn.close()
 
 
 def _rates_refresh_if_stale() -> None:
@@ -2602,8 +2629,6 @@ def session_detail(
             "errors": int(tc["errors"] or 0) if tc else 0,
         })
 
-    conn.close()
-
     total_calls = sum(t["calls"] for t in tools) or 1
 
     # Cost breakdown via the runtime's adapter — endpoint never branches
@@ -2618,9 +2643,36 @@ def session_detail(
         if RUNTIME_REGISTRY.has(sess_runtime)
         else RUNTIME_REGISTRY.get("claude_code")
     )
-    p_in, p_read, p_create = sess_adapter.rates_for(sess_dict.get("model"))
-    rate_row = sess_adapter.rate_record(sess_dict.get("model"))
-    p_out = rate_row.output_per_m if rate_row else (p_in * 5.0)  # ratio fallback
+    # Pricing for the breakdown is resolved against the rate that was in
+    # effect on this session's start date — so the per-bucket decomposition
+    # always adds up to the locked `session.cost_usd`, even after a vendor
+    # changes upstream rates. Falls back to current rates only when there's
+    # no history row for the date (typical only on a brand-new install
+    # before the first fetch lands a `rate_history` row).
+    #
+    # Provider id comes from `adapter.rates_provider` — no runtime-id →
+    # provider map lives in this endpoint. New runtime adapters declare
+    # their own provider once and every cost surface uses it.
+    from runtimes.rates import find_rate_at as _find_rate_at  # noqa: PLC0415
+    sess_date = (sess_dict.get("started_at") or "").split("T", 1)[0] or None
+    provider = sess_adapter.rates_provider or None
+    hist = None
+    if provider and sess_date and sess_dict.get("model"):
+        hist = _find_rate_at(conn, provider, sess_dict["model"], sess_date)
+    if hist is not None:
+        p_in     = hist.input_per_m
+        p_out    = hist.output_per_m
+        p_read   = hist.cache_read_per_m or 0.0
+        p_create = hist.cache_write_per_m or 0.0
+    else:
+        p_in, p_read, p_create = sess_adapter.rates_for(sess_dict.get("model"))
+        rate_row = sess_adapter.rate_record(sess_dict.get("model"))
+        # No hardcoded "input × N" ratio when the model isn't in the rate
+        # cache — every per-token rate is 0 and the UI flags it as
+        # 'rates unavailable' rather than fabricating a decomposition.
+        p_out = rate_row.output_per_m if rate_row else 0.0
+
+    conn.close()
     cost_breakdown = {
         "input_cost":        round(int(sess_dict.get("input_tokens") or 0)        * p_in     / 1_000_000, 6),
         "output_cost":       round(int(sess_dict.get("output_tokens") or 0)       * p_out    / 1_000_000, 6),

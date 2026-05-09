@@ -21,7 +21,14 @@ from pathlib import Path
 from typing import Iterable
 
 from db import connect, init_schema
-from pricing import cost_for
+# Costs are computed from the per-date rate history table (`rate_history`)
+# rather than a "current rates" snapshot. The fetcher writes a new history
+# row whenever upstream rates change; lookups by session date pick the row
+# in effect on that date. Net effect: a future Anthropic price change does
+# NOT retroactively rewrite costs on sessions that have already been
+# consumed. The legacy hardcoded `pricing.py` table was deleted because
+# it drifted from upstream (Opus 4-5/6/7 was priced at the Opus-3 rate).
+from runtimes.rates import RateHistoryCache
 
 
 CLAUDE_PROJECTS_DIR = Path(os.environ.get(
@@ -80,9 +87,10 @@ class _SessionAggregate:
         "input_tokens", "output_tokens", "cache_read_tokens", "cache_create_tokens",
         "tool_uses", "tool_calls", "errors", "assistant_turns", "user_turns",
         "model_breakdown",
+        "_rates",
     )
 
-    def __init__(self, session_id: str) -> None:
+    def __init__(self, session_id: str, rates: RateHistoryCache) -> None:
         self.session_id = session_id
         self.project: str | None = None
         self.cwd: str | None = None
@@ -104,6 +112,9 @@ class _SessionAggregate:
         self.model_breakdown: dict[tuple[str, str], dict[str, float]] = defaultdict(
             lambda: {"input": 0, "output": 0, "cache_read": 0, "cache_create": 0, "cost": 0.0}
         )
+        # Snapshot of `rate_history` keyed by (provider, model). Per-message
+        # cost lookups hit RAM, not SQLite.
+        self._rates = rates
 
     # -- ingestion -------------------------------------------------------
 
@@ -168,7 +179,13 @@ class _SessionAggregate:
                 slot["output"] += o
                 slot["cache_read"] += r
                 slot["cache_create"] += c
-                slot["cost"] += cost_for(model or "", i, o, r, c)
+                # Cost is resolved against the rate that was in effect on
+                # `day` — not "today's" rate. Future vendor price changes
+                # write a new history row with effective_from=today; old
+                # sessions keep their compute-time rate forever.
+                slot["cost"] += self._rates.cost(
+                    "anthropic", model or "", day, i, o, r, c,
+                )
 
         # Tool use blocks
         for c in msg.get("content") or []:
@@ -268,9 +285,13 @@ def sync(verbose: bool = False) -> dict[str, int]:
 
     counts["files_changed"] = len(changed_files)
 
+    # Snapshot the rate-history table once at the top of the pass — every
+    # per-message cost lookup hits this in-RAM cache instead of SQLite.
+    rates_cache = RateHistoryCache(conn)
+
     for fp in changed_files:
         sid = fp.stem
-        agg = _SessionAggregate(sid)
+        agg = _SessionAggregate(sid, rates_cache)
         try:
             with fp.open("r", encoding="utf-8", errors="replace") as f:
                 for line in f:

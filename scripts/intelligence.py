@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from db import connect, init_schema
-from pricing import PRICING
+from runtimes.rates import find_rate as _find_rate
 
 Range = Literal["7d", "30d", "all"]
 
@@ -139,13 +139,18 @@ def _bust_threshold_tokens() -> int:
 
 
 def _price_per_m_create(model: str | None) -> float:
+    """Cache-creation price per million tokens for the cache-bust detector.
+    Resolves against the same rate cache the rest of the dashboard uses.
+    Returns 0.0 when the model isn't in the rate table — strict "no
+    hardcoded prices" contract; the detector renders a `$0` impact for
+    that pattern instance until upstream rate sheets catch up rather than
+    fabricating a Sonnet-tier estimate that would mislead the user."""
     if not model:
-        return 18.75   # default to Opus tier
-    base = model.lower().split("[")[0]
-    p = PRICING.get(base)
-    if p is None:
-        return 3.75    # Sonnet default for unknown
-    return p[3]        # cache_create slot
+        return 0.0
+    rate = _find_rate("anthropic", model)
+    if rate is None or rate.cache_write_per_m is None:
+        return 0.0
+    return rate.cache_write_per_m
 
 
 def _file_for_session(conn: Any, session_id: str) -> Path | None:

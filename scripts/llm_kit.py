@@ -425,10 +425,16 @@ def stage_cost(stage_result: dict[str, Any]) -> float:
         stage_result["token_input"]  * rate.input_per_m  / 1_000_000
         + stage_result["token_output"] * rate.output_per_m / 1_000_000
     )
-    cache_read_per_m   = getattr(rate, "cache_read_per_m",   None)
-    cache_create_per_m = getattr(rate, "cache_create_per_m", None)
+    # ModelRate exposes the cache-creation rate as `cache_write_per_m`
+    # (mirroring LiteLLM's "cacheWritePricePerMToken"). The earlier
+    # `cache_create_per_m` getattr-with-default-None silently dropped
+    # every cache-create cost from the Engineer 360 stage cost rollup —
+    # a ~6× under-attribution on cache-heavy stages (Opus cache_write
+    # is 6.25/M; we'd been counting only the cache-read $0.50/M instead).
+    cache_read_per_m  = getattr(rate, "cache_read_per_m",  None)
+    cache_write_per_m = getattr(rate, "cache_write_per_m", None)
     if cache_read_per_m is not None:
         cost += stage_result["cache_read"]   * cache_read_per_m   / 1_000_000
-    if cache_create_per_m is not None:
-        cost += stage_result["cache_create"] * cache_create_per_m / 1_000_000
+    if cache_write_per_m is not None:
+        cost += stage_result["cache_create"] * cache_write_per_m / 1_000_000
     return round(cost, 4)

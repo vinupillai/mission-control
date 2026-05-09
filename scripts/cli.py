@@ -364,9 +364,12 @@ def cmd_runtimes(args: argparse.Namespace) -> int:
 
 def cmd_sync(args: argparse.Namespace) -> int:
     runtime = args.runtime if args.scope_runtime else None
+    # `_post` collects URL params via **kwargs — a `params=` arg would land
+    # in the catch-all dict as a literal "params" key (Python kwarg shadowing),
+    # which is why earlier `mc sync --force` quietly didn't force anything.
     payload = _post(args.server, "/api/sync",
-                    params={"force": "true" if args.force else None,
-                            "runtime": runtime})
+                    force=("true" if args.force else None),
+                    runtime=runtime)
 
     def render(p: dict) -> None:
         last = (p.get("last_sync") or {})
