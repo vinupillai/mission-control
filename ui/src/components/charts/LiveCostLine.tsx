@@ -27,6 +27,13 @@ type Props = {
    *  that should own the available space, e.g. the hero strip's right
    *  30%. */
   responsive?: boolean;
+  /** Override the "now" label value (top-right when axes=true). Used when
+   *  the displayed total must reconcile to a different source than the
+   *  curve's last point — e.g. on the hero strip where the cost figure is
+   *  authoritative (`session_token_deltas` SQL aggregate) while the curve
+   *  uses live JSONL data for shape. Pass `undefined` to use the curve's
+   *  computed last point. */
+  currentValue?: number;
 };
 
 /**
@@ -53,6 +60,7 @@ export function LiveCostLine({
   gradientId,
   axes = false,
   responsive = false,
+  currentValue,
 }: Props) {
   // Container measurement for responsive mode. The hook is always called
   // (rules-of-hooks); the measured value is only consulted when
@@ -143,7 +151,13 @@ export function LiveCostLine({
     );
   }
 
-  const peakIsCurrent = Math.abs(peak - latest) < 0.005;
+  // The displayed "now" value uses the explicit override if the caller
+  // passed one (so the sparkline label can reconcile to an authoritative
+  // total computed elsewhere). Falls back to the curve's last point.
+  const displayLatest = currentValue ?? latest;
+  // Peak comparison uses the displayed-now so the "peak" label hides
+  // correctly when the override happens to equal the peak.
+  const peakIsCurrent = Math.abs(peak - displayLatest) < 0.005;
   const elapsed = startTs && endTs ? humanizeElapsed(startTs, endTs) : '';
   const startClock = startTs ? clockHHMM(startTs) : '';
 
@@ -250,7 +264,7 @@ export function LiveCostLine({
           {!peakIsCurrent && <>peak <span className="text-foreground/80">{fmtMoney(peak)}</span></>}
         </span>
         <span className="truncate">
-          <span className="text-foreground/80">{fmtMoney(latest)}</span>
+          <span className="text-foreground/80">{fmtMoney(displayLatest)}</span>
           <span className="ml-1 text-muted-foreground">now</span>
         </span>
       </div>

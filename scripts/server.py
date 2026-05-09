@@ -2297,16 +2297,39 @@ def today_cost_timeline(runtime: str = Query(...)) -> dict[str, Any]:
         cum = sum(latest_per_session.values())
         timeline_points.append({"ts": ts, "cost_usd": round(cum, 6)})
 
-    # Downsample.
+    # Downsample. Preserve the last point so the curve's right edge
+    # aligns with the authoritative total — naive `[::step]` slicing
+    # can drop the final sample, which would visually understate the
+    # current burn relative to other surfaces.
     MAX_POINTS = 120
     if len(timeline_points) > MAX_POINTS:
         step = max(1, len(timeline_points) // MAX_POINTS)
-        timeline_points = timeline_points[::step]
+        sampled = timeline_points[::step]
+        if sampled and sampled[-1] is not timeline_points[-1]:
+            sampled.append(timeline_points[-1])
+        timeline_points = sampled
 
-    today_total = timeline_points[-1]["cost_usd"] if timeline_points else 0.0
+    # Authoritative today_total — same SQL the /api/summary endpoint uses,
+    # so the "now" label on the sparkline reconciles to the hero KPI exactly.
+    # (The curve itself walks JSONLs for shape; that path can drift by a
+    # few dollars from session_token_deltas because sync runs on a 30s
+    # cadence and the JSONL has fresher writes.)
+    auth_conn = connect()
+    try:
+        auth_row = auth_conn.execute(
+            f"""SELECT COALESCE(SUM(d.cost_usd), 0) AS total
+                FROM session_token_deltas d
+                JOIN sessions s ON s.session_id = d.session_id
+                WHERE d.date = ?{_runtime_clause('s')}""",
+            (today_local, runtime),
+        ).fetchone()
+        auth_total = float(auth_row["total"] or 0.0)
+    finally:
+        auth_conn.close()
+
     return {
         "items": timeline_points,
-        "today_total": today_total,
+        "today_total": auth_total,
         "today": today_local,
     }
 

@@ -159,8 +159,8 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
 
   return (
     <div className="space-y-1">
-      {/* Two-column row: identity/activity on the left, live cost line on
-          the right at ~50% of the card width. */}
+      {/* Two equal columns, vertically centred so the chart and the
+          identity block share a baseline. */}
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Terminal className="h-4 w-4 shrink-0 text-chart-2" />
@@ -189,11 +189,9 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
           </div>
         </div>
 
-        {/* Live cost — column at ~50% width with peak / current / start /
-            elapsed labels around the curve. The Catmull-Rom line animates
-            between polls so the user sees the burn-rate evolving rather
-            than snapping. */}
-        <div className="hidden w-[48%] shrink-0 flex-col items-stretch gap-0.5 sm:flex">
+        {/* Live cost — equal-width column with peak / current / start /
+            elapsed labels around the curve. */}
+        <div className="hidden flex-1 flex-col items-stretch gap-0.5 sm:flex">
           <Tooltip>
             <TooltipTrigger asChild>
               <div className="cursor-help">
@@ -203,6 +201,7 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
                   gradientId={gradientId}
                   axes
                   responsive
+                  currentValue={cost}
                 />
               </div>
             </TooltipTrigger>

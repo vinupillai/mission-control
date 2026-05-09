@@ -186,16 +186,16 @@ export function DailyBriefingCard() {
           </div>
         </div>
 
-        {/* HERO — today's spend, big, with delta + drill. Right column
-            (~30% width on >= sm) hosts the live cost timeline so the
-            shape of today's accumulation is glanceable next to the
-            number itself. Hidden on small viewports so the cost number
-            stays large and uncluttered. */}
+        {/* HERO — today's spend on the left, live cost line on the right.
+            Two equal columns vertically centred so the chart and the
+            number share a baseline. The drill arrow is absolute-positioned
+            in the corner so it doesn't push the chart inward and the
+            chart's right edge aligns with the card's right edge. */}
         <button
           type="button"
           data-anchor-id="today-hero-spend"
           onClick={() => drillNav('/cost-detail', 'Cost detail')}
-          className="group flex w-full items-stretch justify-between gap-3 rounded-lg p-2 -mx-2 text-left transition-colors hover:bg-muted/30"
+          className="group relative flex w-full items-center justify-between gap-4 rounded-lg p-2 -mx-2 text-left transition-colors hover:bg-muted/30"
         >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-2.5">
@@ -222,20 +222,24 @@ export function DailyBriefingCard() {
             </p>
           </div>
 
-          <div className="hidden w-[30%] shrink-0 flex-col items-stretch justify-end gap-1 sm:flex">
+          <div className="hidden flex-1 flex-col items-stretch gap-1 sm:flex">
             <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
               today's burn · {(costTimeline.data?.items?.length ?? 0)} turn{costTimeline.data?.items?.length === 1 ? '' : 's'}
             </span>
             <LiveCostLine
               points={costTimeline.data?.items ?? []}
-              height={48}
+              height={52}
               gradientId="hero-today-cost-grad"
               axes
               responsive
+              currentValue={spend}
             />
           </div>
 
-          <ArrowUpRight className="h-4 w-4 shrink-0 self-end text-muted-foreground/60 transition-colors group-hover:text-foreground" />
+          <ArrowUpRight
+            aria-hidden
+            className="absolute right-2 top-2 h-3.5 w-3.5 text-muted-foreground/40 transition-colors group-hover:text-foreground"
+          />
         </button>
 
         {/* Stat tiles — Cache · Errors · Live */}
