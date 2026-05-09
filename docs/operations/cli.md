@@ -136,7 +136,8 @@ version, last-activity age, sorted capability list (truncated to fit).
 ### `mc sync`
 
 POST `/api/sync`. By default runs an incremental ingest across every
-registered runtime — same path the lifespan loop fires every 120 s.
+registered runtime — same path the lifespan loop fires every 10 s
+(override with the `MC_SYNC_INTERVAL` env on the server).
 
 ```
 mc sync [--force] [--scope-runtime]

@@ -14,7 +14,7 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
                          ~/.claude/projects/<hash>/<sid>.jsonl
                          ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
                                        │
-                                       │ (every 120 s ingest)
+                                       │ (every 10 s ingest)
                                        ▼
    ┌──────────────────────────────────────────────────────┐
    │  scripts/server.py — FastAPI on 127.0.0.1:8765       │
@@ -23,7 +23,7 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    │   ui/dist (static files)                             │
    │                                                      │
    │   2 lifespan loops:                                  │
-   │     • JSONL sync         every 120 s                 │
+   │     • JSONL sync         every 10 s                  │
    │     • Live session watcher     every 5 s             │
    │                                                      │
    │   adapter calls into runtimes.{REGISTRY}             │
@@ -159,7 +159,7 @@ Two loops run concurrently in the FastAPI app's lifespan context (declared in `s
 
 | Loop | Cadence | Purpose |
 |---|---|---|
-| JSONL sync | 120 s | Ingest pass over every active runtime |
+| JSONL sync | 10 s (override `MC_SYNC_INTERVAL`) | Ingest pass over every active runtime |
 | Live session watcher | 5 s | Tail-scan in-flight session JSONLs to populate `peek_session_state` for the Now Pulse |
 
 Each loop uses `asyncio.to_thread` so a blocking call doesn't stall the event loop.

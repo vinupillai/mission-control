@@ -15,7 +15,7 @@ A third path — OTLP push from Claude Code's telemetry stream — is reserved a
 
 ## Path 1 — the lifespan loop
 
-Declared in `server.py:lifespan`. Calls `_sync_once(only=None, force=False)` every 120 s.
+Declared in `server.py:lifespan`. Calls `_sync_once(only=None, force=False)` every 10 s by default (override via the `MC_SYNC_INTERVAL` env).
 
 `_sync_once` walks every adapter where `lifecycle_status='active'`. For each:
 

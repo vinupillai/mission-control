@@ -110,7 +110,7 @@ export function SystemPage({ variant }: { variant: Variant }) {
                 Last ingest pass
               </CardTitle>
               <CardDescription className="text-xs">
-                The lifespan loop runs every registered runtime adapter every 120s. Each adapter
+                The lifespan loop runs every registered runtime adapter every 10s. Each adapter
                 walks its own session log (Claude Code: <code className="num">~/.claude/projects/</code>;
                 Codex: <code className="num">~/.codex/sessions/</code>) and writes runtime-tagged
                 rows into the shared SQLite store.

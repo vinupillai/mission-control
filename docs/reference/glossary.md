@@ -42,7 +42,7 @@ An algorithm whose math differs across runtimes. The cache amortization is conce
 The token budget for a single conversation turn. Capped per model (200K for Claude 4.x base, 1M for the 1m tier; varies by OpenAI model). The Context hub's primary subject.
 
 ### Ingest
-The process of parsing a runtime's session log files and writing rows into Mission Control's tables. Per-adapter (`adapter.ingest()`); runs every 120s via the lifespan loop; can be triggered immediately via `POST /api/sync` or per-runtime via `POST /api/sync?runtime=codex&force=true`. → `14-ingest.md`.
+The process of parsing a runtime's session log files and writing rows into Mission Control's tables. Per-adapter (`adapter.ingest()`); runs every 10s via the lifespan loop (override with the `MC_SYNC_INTERVAL` env); can be triggered immediately via `POST /api/sync` or per-runtime via `POST /api/sync?runtime=codex&force=true`. → `14-ingest.md`.
 
 ### Ingesting (state)
 The transient flag set on a runtime while its `adapter.ingest()` is mid-call. Surfaced as `ingesting: true` on `/api/runtimes`. UI surfaces render a pulsating chart-1 overlay (Discovery card border, switcher dot, sub-line label) until it clears. → `13-runtime-lifecycle.md#ingesting-state`.

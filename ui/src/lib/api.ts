@@ -2110,7 +2110,8 @@ export const api = {
    *                       button on the Discovery screen.
    *
    * Without either flag, runs the same incremental all-runtimes ingest
-   * the lifespan loop fires every 120 s. */
+   * the lifespan loop fires every 10 s (configurable via the
+   * `MC_SYNC_INTERVAL` env on the server). */
   syncNow: (opts: { force?: boolean; runtime?: string } = {}) => {
     const qs = new URLSearchParams();
     if (opts.force) qs.set('force', 'true');
@@ -2205,7 +2206,7 @@ export type RuntimeInfo = {
   added_at: string | null;
   deactivated_at: string | null;
   /** True while an `adapter.ingest()` call is in-flight for this runtime
-   *  (background 120s loop, scoped rescan, or post-Activate fire-and-forget).
+   *  (background sync loop, scoped rescan, or post-Activate fire-and-forget).
    *  Every UI surface that renders runtime status checks this and shows a
    *  pulsating "Ingesting" state until it flips back to false. */
   ingesting: boolean;

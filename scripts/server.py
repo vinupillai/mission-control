@@ -8,7 +8,7 @@ Phase 2.0 endpoints (the Today loop):
   GET  /api/sessions?limit=&range=  — recent sessions for the live-now strip
 
 Lifespan: on startup, run sync once eagerly (so first request returns real data),
-then schedule a 120s background sync per the spec.
+then schedule a 10s background sync (override via `MC_SYNC_INTERVAL` env).
 """
 from __future__ import annotations
 
@@ -1110,7 +1110,7 @@ def runtimes() -> dict[str, Any]:
             "added_at": m.added_at,
             "deactivated_at": m.deactivated_at,
             # `ingesting=true` means an adapter.ingest() call is in-flight
-            # for this runtime right now (background 120s loop, scoped
+            # for this runtime right now (background sync loop, scoped
             # rescan, or post-Activate fire-and-forget). UI surfaces use
             # this to render an "Ingesting" pulsating state — distinct
             # from the steady-state "Active" green dot — until the ingest
@@ -1153,7 +1153,8 @@ async def runtime_lifecycle(
 
     On `activate`, an immediate scoped ingest pass is fired in the
     background so the dashboard populates without waiting for the next
-    120s lifespan tick. The endpoint returns synchronously; the ingest
+    lifespan tick (default 10s; configurable via `MC_SYNC_INTERVAL`).
+    The endpoint returns synchronously; the ingest
     completes a few seconds later and is reflected on the next poll."""
     if not RUNTIME_REGISTRY.has(runtime_id):
         raise HTTPException(status_code=404, detail=f"unknown runtime: {runtime_id!r}")
@@ -1209,7 +1210,7 @@ async def runtime_lifecycle(
         conn.close()
 
     # Activate fires a scoped ingest immediately so Today populates without
-    # waiting for the 120s tick. Done as a fire-and-forget thread; the
+    # waiting for the next sync tick. Done as a fire-and-forget thread; the
     # response returns the new status and the client invalidates its cache.
     if action == "activate":
         asyncio.create_task(asyncio.to_thread(_sync_once, [runtime_id], False))
@@ -1391,7 +1392,8 @@ async def sync_now(
     """Trigger an immediate ingest pass.
 
     Without parameters: every registered runtime runs an incremental
-    ingest (same path the lifespan loop fires every 120 s).
+    ingest (same path the lifespan loop fires every 10 s by default;
+    configurable via `MC_SYNC_INTERVAL`).
 
     `force=true` requests a full re-parse — adapters with an incremental
     cursor clear it before walking. Scoped to the runtime(s) being run,

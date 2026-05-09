@@ -10,7 +10,7 @@ Mission Control — a local-only dashboard that observes AI coding runtimes (Cla
 
 Two-process system, single laptop, single SQLite file:
 
-- **`scripts/server.py`** — FastAPI app on `127.0.0.1:8765`. Serves `/api/*`, the OTLP ingest endpoints (`POST /v1/logs`, `POST /v1/metrics`), and the pre-built `ui/dist/` as static files. Runs three lifespan loops: JSONL sync (120s), notifier (30s), and the in-flight session watcher.
+- **`scripts/server.py`** — FastAPI app on `127.0.0.1:8765`. Serves `/api/*`, the OTLP ingest endpoints (`POST /v1/logs`, `POST /v1/metrics`), and the pre-built `ui/dist/` as static files. Runs three lifespan loops: JSONL sync (10s default, `MC_SYNC_INTERVAL` env override), notifier (30s), and the in-flight session watcher.
 - **`scripts/.../mission-control/heartbeat.py` + `dispatcher.py`** — Separate launchd-driven process. 120s heartbeat claims pending `ops_tasks` rows atomically and spawns `claude -p` children in either `classic` (one-shot) or `stream` (interactive) mode. Stream mode parses `DECISION:` / `INBOX:` markers from assistant output to drive HITL.
 - **Runtime adapters** — `scripts/runtimes/` package. Each runtime (Claude Code, Codex) is a single file that subclasses `RuntimeAdapter`. Self-registers in `registry.py` at import. The manifest (`manifest.py`) is the only seam between an adapter and the rest of the system.
 - **Data sources** — (1) `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) and `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (Codex), parsed by their respective adapters; (2) OTLP/HTTP JSON pushed by Claude Code itself when telemetry envs are set.

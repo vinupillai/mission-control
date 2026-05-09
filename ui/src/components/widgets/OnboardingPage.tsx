@@ -475,7 +475,7 @@ function RuntimeCard({
         )}
         {status === 'active' && !runtime.ingesting && (
           <p className="text-[11px] text-muted-foreground">
-            Mission Control is ingesting this runtime every 120 s. Use Rescan
+            Mission Control is ingesting this runtime every 10 s. Use Rescan
             to force a full re-parse.
           </p>
         )}
@@ -748,7 +748,7 @@ function IngestSection({
         subtitle={
           rescanning
             ? 'Re-parsing every session file end-to-end. This takes a few seconds for typical workspaces.'
-            : 'Sessions written by the most recent ingest pass. The lifespan loop runs an incremental pass every 120 seconds; clicking Rescan forces a full re-parse.'
+            : 'Sessions written by the most recent ingest pass. The lifespan loop runs an incremental pass every 10 seconds; clicking Rescan forces a full re-parse.'
         }
       />
       <Card>

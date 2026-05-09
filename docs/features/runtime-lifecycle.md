@@ -115,7 +115,7 @@ Surfaced as `ingesting: bool` on each `/api/runtimes` item. UI surfaces:
 |---|---|---|
 | Discovery card border | `chart-2` | `chart-1` with `animate-pulse` on dot |
 | Discovery card badge | `TRACKING` (chart-2) | `INGESTING` (chart-1) + spinning Loader2 |
-| Discovery helper paragraph | "Mission Control is ingesting this runtime every 120 s." | "Ingest in progress · session files are being parsed and written. The runtime will return to *tracking* as soon as the pass finishes." |
+| Discovery helper paragraph | "Mission Control is ingesting this runtime every 10 s." | "Ingest in progress · session files are being parsed and written. The runtime will return to *tracking* as soon as the pass finishes." |
 | Workspace switcher dot | green / amber | chart-1 with `animate-pulse` |
 | Workspace switcher label | runtime name + version | runtime name + spinning Loader2 |
 | Workspace switcher sub-line | `v2.1.111` | `ingesting…` (chart-1 colour) |

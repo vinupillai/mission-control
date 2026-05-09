@@ -99,7 +99,7 @@ Open `http://127.0.0.1:5173/`. Vite proxies `/api/*` to the backend on `127.0.0.
 | Today shows zeros | No active runtimes | `/onboarding` → Add a runtime (or `mc doctor` to confirm) |
 | Codex shows `discovered` even though installed | Codex CLI never run | Run `codex` once to populate `~/.codex/sessions/` |
 | 422 from `/api/summary` | Missing `?runtime=` | Every data endpoint requires it. The CLI sends it automatically. |
-| Fresh DB but Today still empty | Background sync not yet completed | `mc sync` to trigger immediately, or wait ≤120s |
+| Fresh DB but Today still empty | Background sync not yet completed | `mc sync` to trigger immediately, or wait one sync tick (10 s default) |
 | `mc: command not found` | `~/.local/bin` not on PATH | Re-run `./install.sh` (it warns); or add `export PATH="$HOME/.local/bin:$PATH"` to your shell rc |
 | `mc serve` builds the UI on every start | `ui/dist` is missing | First run only. After the build commits, subsequent boots skip the build. |
 
