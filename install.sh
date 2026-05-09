@@ -93,25 +93,20 @@ mkdir -p "$DATA_DIR"
 ok "data dir   $DATA_DIR"
 
 # ── .env scaffold ───────────────────────────────────────────────────────
+# .env is fully optional — Mission Control boots fine without one (every
+# env var has a baked-in default; load_dotenv silently skips when the
+# file is absent). install.sh seeds one from .env.example so the user
+# has a starting point to drop their Anthropic key into when needed.
 step "Environment file"
 if [[ -f .env ]]; then
   ok ".env present (left untouched)"
   chmod 600 .env || warn "couldn't chmod 600 .env"
-else
-  cat > .env <<'EOF'
-# Mission Control environment.
-# Every variable is OPTIONAL — defaults work for a fresh install.
-# Uncomment + set the ones you need.
-
-# MC_DATA_DIR=~/.mission-control          # where the SQLite db lives
-# MC_PORT=8765                            # backend port
-# MC_RATES_REFRESH_S=86400                # rate-card refresh cadence
-
-# Engineer 360 — Anthropic SDK (only if you use the hub):
-# ANTHROPIC_API_KEY=sk-ant-...
-EOF
+elif [[ -f .env.example ]]; then
+  cp .env.example .env
   chmod 600 .env
-  ok ".env scaffolded (chmod 600)"
+  ok ".env scaffolded from .env.example (chmod 600)"
+else
+  hint ".env.example missing — skipping scaffold (Mission Control still works without .env)"
 fi
 
 # ── python deps ─────────────────────────────────────────────────────────
