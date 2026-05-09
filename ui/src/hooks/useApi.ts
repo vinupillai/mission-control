@@ -43,6 +43,20 @@ export function useHealth(enabled = true) {
   });
 }
 
+/* `useSystem` is also runtime-agnostic — username + hostname don't pivot on
+ * the active runtime. Refresh once per session is enough; the data only
+ * changes if the user logs in as someone else, in which case the page is
+ * reloading anyway. */
+export function useSystem() {
+  return useQuery({
+    queryKey: ['system'],
+    queryFn: api.system,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+}
+
 export function useSummary(range: Range, enabled = true) {
   return useRuntimeQuery({
     queryKey: ['summary', range],

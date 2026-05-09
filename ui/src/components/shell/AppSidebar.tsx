@@ -16,8 +16,21 @@ import {
   UserCircle,
 } from 'lucide-react';
 import { useGlobalCockpitAlert } from '@/hooks/useGlobalCockpitAlert';
-import { useCacheInsightsInFlight, useEngineer360Status, useRuntimes } from '@/hooks/useApi';
+import {
+  useCacheInsightsInFlight,
+  useEngineer360Status,
+  useHealth,
+  useLiveSessions,
+  useRuntimes,
+  useSummary,
+} from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 // Bell-sticky behaviour: when an alert is firing on a non-Live screen, the
 // bell must persist until the user actually opens Live. Once they're on
@@ -40,7 +53,6 @@ import {
   SidebarRail,
   SidebarSeparator,
 } from '@/components/ui/sidebar';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ModeToggle } from './ModeToggle';
 import { RuntimeSwitcher } from './RuntimeSwitcher';
 
@@ -70,11 +82,12 @@ const hubItems = [
   { path: '/engineer-360', label: 'Engineer 360',blurb: 'Behavioural signatures' },
 ];
 
+// Settings + Account live in the footer pulse-block dropdown — they're
+// personal/prefs, not work surfaces. Keeping them in both places creates
+// two paths to the same screen, which makes users wonder if they differ.
 const systemItems = [
   { path: '/onboarding', label: 'Discovery' },
   { path: '/actions',    label: 'Actions' },
-  { path: '/settings',   label: 'Settings' },
-  { path: '/account',    label: 'Account' },
 ];
 
 export function AppSidebar() {
@@ -294,23 +307,135 @@ export function AppSidebar() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <div className="flex items-center gap-2 px-2 py-1.5">
-              <Avatar>
-                <AvatarFallback>VP</AvatarFallback>
-              </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-medium">vinu</span>
-                <span className="truncate text-xs text-muted-foreground">Local laptop</span>
-              </div>
-              <div className="group-data-[collapsible=icon]:hidden">
-                <ModeToggle />
-              </div>
-            </div>
+            <IdentityBlock />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
 
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+/**
+ * Footer pulse block — replaces the old hardcoded "vinu / Local laptop"
+ * avatar with a live status feed.
+ *
+ * Layout (expanded):
+ *   [● dot]  N live · synced 30s          [moon]
+ *            $ 1,851 today · cache 97%
+ *
+ * The dot is the system-health rollup (green / yellow / red) — same checks
+ * as `mc doctor` but compressed: red if the server is unreachable; yellow
+ * if no runtimes are detected or the last sync is > 5 min stale; green
+ * otherwise. Tooltip carries the human-readable reason.
+ *
+ * Top line answers "is anything happening, and is the data I'm looking at
+ * fresh." Bottom line answers "how big is today, and is my context
+ * discipline holding." Both are signals the harness-engineering user
+ * cares about; the cost+cache pair is the dashboard's signature numbers.
+ *
+ * Click anywhere on the trigger → dropdown with Account + Settings (the
+ * routes that used to live behind a static avatar). Theme toggle stays
+ * outside the trigger so toggling it doesn't open the menu.
+ *
+ * Collapsed sidebar: only the status dot is visible. Tooltip carries the
+ * full pulse so a quick hover answers "anything wrong?" without expanding.
+ */
+function IdentityBlock() {
+  const { data: health } = useHealth();
+  const { data: runtimes } = useRuntimes();
+  const { data: summary } = useSummary('today');
+  const { data: live } = useLiveSessions();
+
+  // Sync freshness, in seconds.
+  const lastSyncAt = health?.last_sync?.at ?? null;
+  const syncAgeS = lastSyncAt
+    ? Math.max(0, (Date.now() - new Date(lastSyncAt).getTime()) / 1000)
+    : null;
+  const syncStr =
+    syncAgeS === null
+      ? '—'
+      : syncAgeS < 60
+        ? `${Math.round(syncAgeS)}s`
+        : syncAgeS < 3600
+          ? `${Math.round(syncAgeS / 60)}m`
+          : `${(syncAgeS / 3600).toFixed(1)}h`;
+
+  const liveCount = live?.items?.length ?? 0;
+  const presentRuntimes = (runtimes?.items ?? []).filter((r) => r.present).length;
+
+  const ok = health?.ok ?? false;
+  const fresh = syncAgeS !== null && syncAgeS < 300;
+
+  let dotClass = 'bg-chart-2';
+  let dotTitle = 'Healthy';
+  if (!ok) {
+    dotClass = 'bg-destructive';
+    dotTitle = 'Server unreachable';
+  } else if (presentRuntimes === 0) {
+    dotClass = 'bg-chart-4';
+    dotTitle = 'No runtimes detected';
+  } else if (!fresh) {
+    dotClass = 'bg-chart-4';
+    dotTitle = `Sync stale (${syncStr} ago)`;
+  } else {
+    dotTitle = `Healthy · ${presentRuntimes} runtime${presentRuntimes === 1 ? '' : 's'} · synced ${syncStr} ago`;
+  }
+
+  const liveStr = liveCount > 0 ? `${liveCount} live` : 'idle';
+  const topLine = `${liveStr} · synced ${syncStr}`;
+
+  // Sidebar is ~256px wide with ~140px text budget after the dot, gap, and
+  // theme toggle, so the project-wide currency / percent formatters
+  // (`$ 1,855.13` / `97.6%`) overflow. Drop both decimals here — the
+  // sidebar pulse is a glance widget; the precise numbers live on /today
+  // and /context where the row is wide enough to carry them.
+  const cost = summary?.cost_usd;
+  const hitRate = summary?.cache_hit_rate;
+  const costStr = cost !== undefined ? `$ ${Math.round(cost).toLocaleString()}` : null;
+  const cacheStr = hitRate !== undefined ? `${Math.round(hitRate * 100)}%` : null;
+  const bottomLine = costStr && cacheStr ? `${costStr} · cache ${cacheStr}` : null;
+
+  return (
+    <div className="flex items-center gap-2 px-2 py-1.5">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={dotTitle}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <span
+              aria-hidden
+              className={cn('inline-block h-2.5 w-2.5 shrink-0 rounded-full', dotClass)}
+            />
+            <div className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
+              <span className="num truncate text-xs font-medium">{topLine}</span>
+              {bottomLine && (
+                <span className="num truncate text-[11px] text-muted-foreground">{bottomLine}</span>
+              )}
+            </div>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="w-48">
+          <DropdownMenuItem asChild>
+            <Link to="/account" className="flex items-center gap-2">
+              <UserCircle className="h-4 w-4" />
+              Account
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/settings" className="flex items-center gap-2">
+              <Cog className="h-4 w-4" />
+              Settings
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <div className="group-data-[collapsible=icon]:hidden">
+        <ModeToggle />
+      </div>
+    </div>
   );
 }

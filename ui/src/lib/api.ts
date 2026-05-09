@@ -1189,6 +1189,7 @@ const RUNTIME_AGNOSTIC_PREFIXES: readonly string[] = [
   '/api/runtimes',         // the registry itself
   '/api/runtime/manifest', // single-runtime manifest fetch (carries `id=`, not `runtime=`)
   '/api/health',           // server liveness
+  '/api/system',           // local machine identity (username @ host, initials)
   '/api/sync',             // ingest trigger
   '/v1/logs',              // OTLP — runtime is in the payload, not the URL
   '/v1/metrics',
@@ -1742,8 +1743,16 @@ export type EngineerGenerateResponse = {
   estimate: EngineerEstimateResponse['cost'];
 };
 
+export type SystemIdentity = {
+  username: string;
+  hostname: string;
+  display: string;
+  initials: string;
+};
+
 export const api = {
   health:    () => get<Health>('/api/health'),
+  system:    () => get<SystemIdentity>('/api/system'),
   summary:   (range: Range) => get<Summary>(`/api/summary?range=${range}`),
   usage:     (range: Range) => get<UsageResponse>(`/api/usage/tokens?range=${range}`),
   heatmap:   (days: number = 30) => get<HeatmapResponse>(`/api/usage/heatmap?days=${days}`),

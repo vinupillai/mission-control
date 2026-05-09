@@ -336,6 +336,43 @@ def _local_today_iso() -> str:
 # Endpoints
 # ---------------------------------------------------------------------------
 
+@app.get("/api/system")
+def system_identity() -> dict[str, Any]:
+    """Local machine identity for the sidebar avatar block.
+
+    Cheap, runtime-agnostic, no DB read. Resolved once per request from
+    `pwd` + `socket` — both are stdlib and microsecond-fast on macOS.
+    Initials come from the username so a local clone for "alice" doesn't
+    inherit hardcoded "VP" from the previous owner.
+
+    Returns plain text only — no email, no UID, no group list. The
+    dashboard is local-only so leaking the username here is no different
+    from `whoami` in the same shell, but we still keep the surface tight.
+    """
+    import os as _os                                        # noqa: PLC0415
+    import pwd as _pwd                                      # noqa: PLC0415
+    import socket as _socket                                # noqa: PLC0415
+    try:
+        username = _pwd.getpwuid(_os.getuid()).pw_name
+    except KeyError:
+        username = _os.environ.get("USER") or "user"
+    hostname = _socket.gethostname().split(".")[0] or "localhost"
+    # Initials: first 2 letters of the username, uppercased. "vinu" → "VI".
+    # If the username has a dot or hyphen, take the first letter of each
+    # segment (e.g. "vinu.pillai" → "VP", "ada-lovelace" → "AL").
+    parts = [p for p in username.replace(".", "-").split("-") if p]
+    if len(parts) >= 2:
+        initials = (parts[0][0] + parts[1][0]).upper()
+    else:
+        initials = username[:2].upper() or "MC"
+    return {
+        "username": username,
+        "hostname": hostname,
+        "display": f"{username} @ {hostname}",
+        "initials": initials,
+    }
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     conn = connect()
