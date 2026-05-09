@@ -416,6 +416,15 @@ export type SessionComposition = {
 
 export type LiveCostPoint = { ts: string; cost_usd: number };
 
+export type SessionSeriesPoint = {
+  ts: string;
+  total_tokens: number;
+  cost_usd: number;
+  tool_count: number;
+  error_count: number;
+  cache_hit_rate: number;
+};
+
 export type LiveSession = {
   session_id: string;
   project: string | null;
@@ -1873,6 +1882,8 @@ export const api = {
     get<{ items: LiveCostPoint[]; today_total: number; today: string }>(
       '/api/today/cost-timeline',
     ),
+  sessionSeries: (id: string) =>
+    get<{ items: SessionSeriesPoint[] }>(`/api/sessions/${encodeURIComponent(id)}/series`),
   modelFit: (range: Range = '7d', calibration: 'percentile' | 'static' = 'percentile') =>
     get<ModelFitResponse>(`/api/model-fit?range=${range}&calibration=${calibration}`),
   ratesHistory: (limit: number = 200, provider?: string, model?: string) => {

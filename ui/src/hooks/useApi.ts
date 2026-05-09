@@ -192,6 +192,22 @@ export function useSession(id: string | null) {
   });
 }
 
+/* Per-turn cumulative series for KPI tile sparklines on `/session/$id`.
+ * Drives within-session evolution (tokens / cost / tool calls / errors /
+ * cache hit) instead of the daily-aggregate input that collapses to a
+ * single dot for same-day sessions. Live cadence matches `useSession`. */
+export function useSessionSeries(id: string | null) {
+  const live = useIsLive(id);
+  return useRuntimeQuery({
+    queryKey: ['session-series', id],
+    queryFn: () => api.sessionSeries(id!),
+    enabled: !!id,
+    refetchInterval: live ? 5_000 : false,
+    staleTime: live ? 2_000 : 30_000,
+    placeholderData: (prev) => prev,
+  });
+}
+
 export function useSessionErrors(id: string | null) {
   const live = useIsLive(id);
   return useRuntimeQuery({

@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, W
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { pushReturnContext } from '@/lib/return-context';
-import { useSession, useSessionComposition, useSessionErrors } from '@/hooks/useApi';
+import { useSession, useSessionComposition, useSessionErrors, useSessionSeries } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +27,11 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate();
   const router = useRouter();
   const { data, isLoading, isError } = useSession(sessionId);
+  // Per-turn cumulative series for the KPI sparklines. Polls live (5s)
+  // when the session is active, no-poll otherwise. Falls back to the
+  // daily aggregate below when the series is empty (legacy sessions
+  // before this column shipped, or sessions whose JSONL we can't read).
+  const { data: seriesData } = useSessionSeries(sessionId);
   // Errors are fetched eagerly when the session has any. The recent-errors
   // card sits right under the KPI strip (lead-with-errors pattern, mirroring
   // ToolDetailPage), so the user lands on actionable rows instead of having
@@ -77,15 +82,36 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
     byDay.set(d.date, cur);
   }
   const dayKeys = Array.from(byDay.keys()).sort();
-  const tokensTrend = dayKeys.map((k) => byDay.get(k)!.tokens);
-  const costTrend = dayKeys.map((k) => byDay.get(k)!.cost);
-  const cacheTrend = dayKeys.map((k) => {
-    const v = byDay.get(k)!;
-    return v.billable === 0 ? 0 : (v.cacheRead / v.billable) * 100;
-  });
-  const callsTrend = data.daily.map((d) => d.calls);
-  const trendLabel = `${dayKeys.length}-day session trend`;
-  const callsTrendLabel = `${data.daily.length}-day session trend`;
+  // Per-turn cumulative series for the KPI sparklines. Each point
+  // corresponds to one assistant turn. For an in-progress session the
+  // arrays grow turn-by-turn and the sparkline visibly evolves on every
+  // 5 s poll. When the series is unavailable (server pre-this-feature
+  // or unreadable JSONL), we fall back to the legacy daily-aggregate
+  // input below — which renders as a single dot for same-day sessions
+  // but at least doesn't crash.
+  const seriesPoints = seriesData?.items ?? [];
+  const haveSeries = seriesPoints.length > 1;
+  const tokensTrend = haveSeries
+    ? seriesPoints.map((p) => p.total_tokens)
+    : dayKeys.map((k) => byDay.get(k)!.tokens);
+  const costTrend = haveSeries
+    ? seriesPoints.map((p) => p.cost_usd)
+    : dayKeys.map((k) => byDay.get(k)!.cost);
+  const cacheTrend = haveSeries
+    ? seriesPoints.map((p) => p.cache_hit_rate * 100)
+    : dayKeys.map((k) => {
+        const v = byDay.get(k)!;
+        return v.billable === 0 ? 0 : (v.cacheRead / v.billable) * 100;
+      });
+  const callsTrend = haveSeries
+    ? seriesPoints.map((p) => p.tool_count)
+    : data.daily.map((d) => d.calls);
+  const trendLabel = haveSeries
+    ? `${seriesPoints.length}-turn session trend`
+    : `${dayKeys.length}-day session trend`;
+  const callsTrendLabel = haveSeries
+    ? `${seriesPoints.length}-turn session trend`
+    : `${data.daily.length}-day session trend`;
 
   return (
     <div className="space-y-6">

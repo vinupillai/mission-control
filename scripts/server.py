@@ -2191,6 +2191,163 @@ def _live_session_cost_series(
 _LIVE_COST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
 
+def _session_series(
+    file_path: Optional[str],
+    provider: str,
+    rates_cache: Any,
+    max_points: int = 80,
+) -> list[dict[str, Any]]:
+    """Per-turn cumulative series across all KPI dimensions for the
+    session-detail KPI tile sparklines. Each point corresponds to one
+    assistant turn and carries the running total of tokens / cost /
+    tool calls / errors and the cumulative cache hit rate.
+
+    Replaces the daily-aggregate input that the KPI sparklines used to
+    render — for a same-day session, the daily series has exactly one
+    row, so the sparkline could only ever be a single dot. With this
+    series, the line evolves turn-by-turn and refreshes live for
+    in-progress sessions.
+
+    Mtime-cached in `_SESSION_SERIES_CACHE` so the per-poll cost is
+    bounded even for long replay buffers."""
+    if not file_path:
+        return []
+    p = Path(file_path)
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        return []
+    cached = _SESSION_SERIES_CACHE.get(file_path)
+    if cached and cached[0] == mtime:
+        return cached[1]
+
+    points: list[dict[str, Any]] = []
+    cum_total = 0
+    cum_input = 0
+    cum_cache_read = 0
+    cum_cache_create = 0
+    cum_cost = 0.0
+    cum_tools = 0
+    cum_errors = 0
+
+    try:
+        with p.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                t = rec.get("type")
+                ts = rec.get("timestamp")
+                if not ts:
+                    continue
+
+                # User-side: count tool_result errors so the Tool-calls
+                # KPI sparkline reflects friction over time.
+                if t == "user":
+                    msg = rec.get("message") or {}
+                    if isinstance(msg, dict):
+                        content = msg.get("content")
+                        if isinstance(content, list):
+                            for block in content:
+                                if isinstance(block, dict) and block.get("type") == "tool_result":
+                                    if block.get("is_error"):
+                                        cum_errors += 1
+                    continue
+
+                if t != "assistant":
+                    continue
+
+                msg = rec.get("message") or {}
+                if not isinstance(msg, dict):
+                    continue
+                model = msg.get("model")
+                if not model or model == "<synthetic>":
+                    continue
+
+                usage = msg.get("usage") or {}
+                if isinstance(usage, dict):
+                    i = int(usage.get("input_tokens") or 0)
+                    o = int(usage.get("output_tokens") or 0)
+                    r_ = int(usage.get("cache_read_input_tokens") or 0)
+                    c_ = int(usage.get("cache_creation_input_tokens") or 0)
+                    cum_total += i + o + r_ + c_
+                    cum_input += i
+                    cum_cache_read += r_
+                    cum_cache_create += c_
+                    day = _local_date(ts)
+                    cum_cost += rates_cache.cost(provider, model, day, i, o, r_, c_)
+
+                # Count tool_use blocks emitted by this turn.
+                for block in msg.get("content") or []:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        cum_tools += 1
+
+                billable = cum_input + cum_cache_read + cum_cache_create
+                cache_hit = (cum_cache_read / billable) if billable > 0 else 0.0
+                points.append({
+                    "ts": ts,
+                    "total_tokens": cum_total,
+                    "cost_usd": round(cum_cost, 6),
+                    "tool_count": cum_tools,
+                    "error_count": cum_errors,
+                    "cache_hit_rate": round(cache_hit, 4),
+                })
+    except OSError:
+        return []
+
+    if len(points) > max_points:
+        step = max(1, len(points) // max_points)
+        sampled = points[::step]
+        if sampled and sampled[-1] is not points[-1]:
+            sampled.append(points[-1])
+        points = sampled
+
+    if len(_SESSION_SERIES_CACHE) > 50:
+        _SESSION_SERIES_CACHE.pop(next(iter(_SESSION_SERIES_CACHE)), None)
+    _SESSION_SERIES_CACHE[file_path] = (mtime, points)
+    return points
+
+
+_SESSION_SERIES_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+@app.get("/api/sessions/{session_id}/series")
+def session_series(
+    session_id: str,
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Per-turn cumulative series for one session — drives the KPI tile
+    sparklines on `/session/$id` so they evolve within-session rather
+    than collapsing to a single point of daily-aggregate data."""
+    conn = connect()
+    init_schema(conn)
+    row = conn.execute(
+        f"""SELECT file_path FROM sessions
+            WHERE session_id = ?{_runtime_clause('s')}""".replace(" s.", " sessions."),
+        (session_id, runtime),
+    ).fetchone() if False else conn.execute(
+        "SELECT file_path FROM sessions WHERE session_id = ? AND runtime = ?",
+        (session_id, runtime),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return {"items": []}
+    file_path = row["file_path"]
+    from runtimes.rates import RateHistoryCache as _RateCache  # noqa: PLC0415
+    rates_cache = _RateCache(conn)
+    adapter = RUNTIME_REGISTRY.get(runtime) if RUNTIME_REGISTRY.has(runtime) else None
+    provider = (getattr(adapter, "rates_provider", "") or "anthropic")
+    conn.close()
+    series = _session_series(file_path, provider, rates_cache)
+    return {"items": series}
+
+
 def _local_date(ts_iso: str) -> str:
     """Mirror of sync_sessions._local_date — kept duplicated here so
     the live endpoint doesn't pull in the heavier sync module."""
