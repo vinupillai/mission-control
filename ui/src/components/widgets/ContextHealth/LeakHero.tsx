@@ -42,8 +42,8 @@ export function LeakHero({ data }: { data: ContextHealth }) {
         ? 'border-chart-2/40 from-chart-2/[0.06]'
         : 'border-chart-5/40 from-chart-5/[0.06]',
     )}>
-      <CardContent className="grid gap-6 p-6 lg:grid-cols-[auto_1fr]">
-        <div className="flex flex-col gap-3 lg:min-w-[260px]">
+      <CardContent className="grid gap-6 p-6 lg:grid-cols-[280px_1fr]">
+        <div className="flex flex-col gap-3">
           {optimized ? (
             <>
               <HeroFigure

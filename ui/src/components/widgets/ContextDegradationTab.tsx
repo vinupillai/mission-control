@@ -106,8 +106,8 @@ function Hero({ data }: { data: ContextDegradation }) {
       tone === 'peak' && 'border-chart-5/40 from-chart-5/[0.06]',
       tone === 'positive' && 'border-chart-2/40 from-chart-2/[0.06]',
     )}>
-      <CardContent className="grid gap-6 p-6 lg:grid-cols-[auto_1fr]">
-        <div className="flex flex-col gap-2 lg:min-w-[260px]">
+      <CardContent className="grid gap-6 p-6 lg:grid-cols-[280px_1fr]">
+        <div className="flex flex-col gap-2">
           <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
             {tone === 'destructive' || tone === 'peak'
               ? <TrendingDown className="h-3 w-3" />
