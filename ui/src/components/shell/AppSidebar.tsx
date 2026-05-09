@@ -53,6 +53,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarSeparator,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { ModeToggle } from './ModeToggle';
 import { RuntimeSwitcher } from './RuntimeSwitcher';
@@ -97,6 +98,12 @@ const systemItems = [
 
 export function AppSidebar() {
   const { pathname } = useLocation();
+  // Brand-mark scaling: the collapsed sidebar narrows to --sidebar-width-icon
+  // (3rem / 48px) and the inner menu button shrinks to size-8. A 40px mark
+  // overflows that slot and clips on the right edge — render at 28px
+  // when collapsed so it sits comfortably inside the rounded button.
+  const { state: sidebarState } = useSidebar();
+  const sidebarCollapsed = sidebarState === 'collapsed';
   // Cockpit alert visibility — drives the bell + count badge on the Live
   // nav item so the user notices alerts even when on another page.
   const { alerts } = useGlobalCockpitAlert();
@@ -172,9 +179,12 @@ export function AppSidebar() {
               <Link to="/today">
                 <div
                   aria-hidden
-                  className="relative flex aspect-square size-10 items-center justify-center"
+                  className={cn(
+                    'relative flex aspect-square items-center justify-center',
+                    sidebarCollapsed ? 'size-7' : 'size-10',
+                  )}
                 >
-                  <MissionControlMark size={40} background />
+                  <MissionControlMark size={sidebarCollapsed ? 28 : 40} background />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-semibold">Mission Control</span>
