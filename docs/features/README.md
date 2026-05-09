@@ -28,6 +28,8 @@ These aren't tied to one hub — they touch the whole dashboard.
 | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | [Runtime lifecycle](runtime-lifecycle.md)            | Discover → Add → Activate → Pause → Remove → Rescan, plus the ingesting overlay                               |
 | [Closing-loop actions](closing-loop-actions.md)      | Apply / Audit / Uninstall — write skills, hooks, agents, memory, CLAUDE.md from the dashboard                 |
+| [Model fit](model-fit.md)                            | Per-session model-tier recommendation + retro-savings rollup; calibration toggle, range selector              |
+| [Rates](rates.md)                                    | Rate-card sources (LiteLLM + vendor + manual override), per-runtime scope, change log, what-if simulator      |
 | [Patterns intelligence](patterns-intelligence.md)    | Forensic detector pipeline that powers the Library Patterns tab                                               |
 
 ## System surfaces

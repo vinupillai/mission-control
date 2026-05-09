@@ -87,7 +87,12 @@ These are the standards every change in this repo must obey. Write code that ear
 19. **Polling cadence per surface.** Hot surfaces tighter (5–15s), cold surfaces relaxed (30–60s). Never poll faster than the data changes.
 20. **Mono + tabular numerics on every number.** `.num` class or `data-numeric` attribute; never plain text for figures.
 20a. **Number formatting (project-wide).** Use `lib/format.ts` always — never inline `toFixed` / template strings:
-   - Currency: symbol + space + 2 decimals  →  `$ 305.09`
+   - Currency (auto-tier above $10K so big numbers don't wrap in narrow boxes):
+       `< $10K`  →  `$ 6,591.54`  (locale grouping, 2 decimals)
+       `< $1M`   →  `$ 171.38 K`
+       `< $1B`   →  `$ 2.09 M`
+       `≥ $1B`   →  `$ 2.09 B`
+     Use `formatCostExact` only for receipt / audit surfaces that must show the full figure.
    - Duration & relative time: 2 decimals + space + unit  →  `12.00 min`, `5.00 s ago`
    - Token multiplier: 2 decimals + space + suffix  →  `3.79 B`, `115.22 M`
    - Percent: 1 decimal + `%`  →  `97.4%`

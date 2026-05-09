@@ -18,13 +18,20 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
                                        ▼
    ┌──────────────────────────────────────────────────────┐
    │  scripts/server.py — FastAPI on 127.0.0.1:8765       │
+   │  (loaded by launchd: com.missioncontrol.server)      │
    │                                                      │
    │   /api/* (~80 endpoints)                             │
+   │   /api/events/stream  (SSE)                          │
    │   ui/dist (static files)                             │
    │                                                      │
-   │   2 lifespan loops:                                  │
-   │     • JSONL sync         every 10 s                  │
+   │   3 lifespan loops:                                  │
+   │     • JSONL sync         every 10 s (MC_SYNC_INTERVAL)│
    │     • Live session watcher     every 5 s             │
+   │     • Rates refresh        every 24 h                │
+   │                                                      │
+   │   After every sync pass:                             │
+   │     EventBroker.publish(runtime, event)              │
+   │     → SSE-subscribed browsers patch React Query cache│
    │                                                      │
    │   adapter calls into runtimes.{REGISTRY}             │
    └──────────────────────┬───────────────────────────────┘
@@ -36,14 +43,17 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    │                                                      │
    │   sessions  tool_calls  session_token_deltas         │
    │   token_usage  sync_state  actions_log               │
-   │   runtime_lifecycle                                  │
+   │   runtime_lifecycle  rate_history                    │
    └──────────────────────────────────────────────────────┘
 
                                        ▲
-                                       │  (server proxies API and serves dist)
+                                       │  REST + SSE
                                        │
    ┌──────────────────────────────────────────────────────┐
    │  ui/ (React + Vite + TanStack Router + React Query)  │
+   │                                                      │
+   │   <EventStreamGateway/> — one EventSource per tab    │
+   │     onmessage → setQueryData([keyparts, runtime], …) │
    │                                                      │
    │   workspace switcher (per-runtime cache lanes)       │
    │   five hubs + tabs                                   │
@@ -140,16 +150,19 @@ UI components read every label / path / gating off the manifest. **No component 
 
 ## Lifespan loops
 
-Two loops run concurrently in the FastAPI app's lifespan context (declared in `server.py:lifespan`):
+Three loops run concurrently in the FastAPI app's lifespan context (declared in `server.py:lifespan`):
 
 | Loop | Cadence | Purpose |
 |---|---|---|
-| JSONL sync | 10 s (override `MC_SYNC_INTERVAL`) | Ingest pass over every active runtime |
+| JSONL sync | 10 s (override `MC_SYNC_INTERVAL`) | Ingest pass over every active runtime; publishes SSE events to subscribed browsers afterwards |
 | Live session watcher | 5 s | Tail-scan in-flight session JSONLs to populate `peek_session_state` for the Now Pulse |
+| Rates refresh | 24 h | Pull LiteLLM upstream into `~/.mission-control/rates-cache.json`; skips when fresh |
 
 Each loop uses `asyncio.to_thread` so a blocking call doesn't stall the event loop.
 
-Plus a startup eager-pass: `_sync_once(only=None, force=False)` runs once at startup so the first request returns real data without waiting for the first 120-s tick.
+Plus a startup eager-pass: `_sync_once(only=None, force=False)` runs once at startup so the first request returns real data without waiting for the first sync tick.
+
+After every JSONL sync pass, `_publish_post_sync_payloads(runtime)` computes a small set of per-surface payloads and emits them via the in-memory `EventBroker` to every subscribed browser. See [event-stream.md](event-stream.md) for the full pipeline.
 
 ## Capability gating
 

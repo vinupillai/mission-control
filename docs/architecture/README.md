@@ -6,9 +6,10 @@ How Mission Control is built. Read top-to-bottom for the full system picture; ju
 
 | Doc                                          | What's in it                                                                                                  |
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| [Overview](overview.md)                      | Two-process model, lifespan loops, file layout, polling cadences                                              |
+| [Overview](overview.md)                      | Single-process model, lifespan loops, file layout, polling cadences                                           |
 | [Database](database.md)                      | Every SQLite table, column, index, migration                                                                  |
 | [Ingest pipeline](ingest-pipeline.md)        | JSONL parsers (Claude / Codex), `sync_state` cursor                                                           |
+| [Event stream](event-stream.md)              | SSE pipeline — broker, endpoint, browser cache patcher; what each surface listens for                          |
 | [OTel ingest](otel-ingest.md)                | `/v1/logs`, `/v1/metrics` — reserved design contract; not currently wired                                     |
 
 ## Multi-runtime

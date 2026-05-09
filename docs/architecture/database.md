@@ -156,6 +156,26 @@ The user-controlled lifecycle state machine layered on top of disk detection.
 
 → `13-runtime-lifecycle.md` for the full state machine.
 
+### `rate_history`
+Append-only per-date model rate cards. Source of truth for every cost computation; `RateHistoryCache.cost(provider, model, on_date, …)` queries this table at lookup time so a session from April prices at April's rate.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | INTEGER PK | |
+| `provider` | TEXT NOT NULL | `anthropic`, `openai`, … |
+| `model` | TEXT NOT NULL | Canonical model id |
+| `effective_from` | TEXT NOT NULL (ISO date) | First date this rate applies |
+| `source` | TEXT NOT NULL | `litellm`, `manual`, `seed` |
+| `input_per_m` | REAL | USD per million input tokens |
+| `output_per_m` | REAL | USD per million output tokens |
+| `cache_read_per_m` | REAL | Anthropic split |
+| `cache_write_per_m` | REAL | Anthropic split |
+| `context_window` | INTEGER | Max context tokens |
+
+Manual override flow: writer inserts a new row with `source='manual'`. Lookup picks the row whose `effective_from <= on_date` ordered by `effective_from DESC`, so manuals supersede LiteLLM for any date >= their `effective_from`. Refresh from upstream never overwrites a manual row.
+
+→ [features/rates.md](../features/rates.md) for the override UX and what-if simulator.
+
 ## Migrations
 
 `_migrate_add_column(conn, table, col, col_type)` is the only migration primitive. Idempotent: skips silently if the column already exists.

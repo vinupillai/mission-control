@@ -15,9 +15,12 @@ SurfaceHeader   ← hub label + blurb
 DailyBriefingCard   ← prescription
 AttentionBanner   ← anomaly callouts (only when applicable)
 TodaysIntent   ← projects you've touched today
-KPI tile strip (4 tiles)
-4-card grid: gauge / hour-of-day / where-tokens-went / patterns
-LiveSessionCard (only when a session is in flight)
+KPI tile strip (4 tiles, hero strip with live cost line on the right 30%)
+CumulativeMonthCard
+LiveSessionCard + CacheNudgeCard   ← in-flight session pulse + cache nudge
+ModelFitCard   ← per-session model recommendation + retro savings → see features/model-fit.md
+WhereTokensWent + PatternsCard
+TimelineStrip
 RecentSessionsStrip
 ```
 
@@ -50,7 +53,7 @@ Reads `/api/attention`. Shows up when there's a sharp anomaly — "session X has
 
 Lightweight strip showing the projects with sessions today. Each project pill carries session count + total tokens. Click → `/projects/{slug}`.
 
-### KPI tile strip — 4 tiles via `<KpiTile>`
+### KPI tile strip — 4 tiles via `<KpiTile>` + live cost line
 
 Each tile is a `<KpiTile>` (which composes `<StatBox>` + `<Sparkline>`).
 
@@ -62,6 +65,18 @@ Each tile is a `<KpiTile>` (which composes `<StatBox>` + `<Sparkline>`).
 | **Cache hit** | `formatPercent(cache_hit_rate)` | "fresh-input share `%`" | last-14-day cache-hit-rate |
 
 Click any tile → `/cost-detail` (the tokenizer-aware drill).
+
+The right 30% of the strip carries a **live cost line** —
+`<LiveCostLine>` reading `/api/today/cost-timeline`. Cumulative spend
+across the local day, downsampled to ≤120 points, with a "now" head
+dot on the rightmost segment when a session is currently active. The
+line ticks forward on every SSE `today-cost-timeline` push.
+
+The Cost tile expands on click into a **what-if simulator**: re-prices
+today on a different model using `RateHistoryCache.cost(...)`.
+"If I'd used Sonnet today instead, today would have cost $X." Same
+caveats as Model fit (token mix held constant; cache held constant).
+→ [rates.md](rates.md) for the rate-card layer it pulls from.
 
 How to read: **delta colours are tone signals**. Green = trending in the right direction; chart-1 (orange) = drifting up where up is bad (cost), down where down is bad (cache hit).
 
@@ -82,10 +97,22 @@ Only renders when `/api/sessions/live` reports an in-flight session. Carries:
 - Project + cwd + branch + model
 - Live tool count (refreshed every 5 s)
 - Context-fill bar (current input tokens / max context)
-- Cost so far
+- Cost so far + per-session **live cost line** (right 30%) — same
+  `<LiveCostLine>` primitive as the hero strip but scoped to a single
+  session's cumulative spend
 - "Open in Live →" CTA
 
 How to read: **the fill bar is the cardiac signal**. When it's filling fast or sitting near 100%, that's the moment to compact / clear / hand off.
+
+### `<ModelFitCard>`
+
+Per-session model-tier recommendation + retro-savings rollup. Heuristic
+classifier on observable signals (output tokens, distinct tools, errors,
+thinking, cache hit, tool mix). Range selector (7d / 30d / All) +
+calibration toggle (percentile / static). Disclaimer-footer makes the
+upper-bound nature of the savings figure visible.
+
+→ [model-fit.md](model-fit.md) for the classifier, calibration modes, and re-pricing methodology.
 
 ### Recent sessions strip
 
@@ -99,16 +126,27 @@ Last 5 sessions across the active runtime. Each row: project, model, started, to
 | Active runtime but `health.sessions_indexed === 0` | Brief: "First-run mode. Start a session and refresh." |
 | Active runtime, has sessions, but today has zero | Briefing emits a single "today is quiet" signal |
 
-## Polling
+## Update cadence
 
-| Hook | Cadence | Purpose |
+Most cards on Today are SSE-driven — the server pushes a fresh payload
+after every JSONL sync pass (every 10 s by default), and React Query's
+`setQueryData` lands it in the right cache slot so only the affected
+component re-renders. See [architecture/event-stream.md](../architecture/event-stream.md).
+
+Each hook also keeps a 60 s `refetchInterval` as a disconnect fallback —
+if the SSE stream drops (server restart, network blip), the hook
+silently re-fetches once a minute until the `EventSource` reconnects.
+
+| Hook | SSE event | Fallback poll |
 |---|---|---|
-| `useSummary('today')` | 10 s | KPI tiles |
-| `useUsage('30d')` | 30 s | Sparkline trends |
-| `useBaseline()` | 60 s | Weekday baseline ratio |
-| `useSessions('7d', 5)` | 15 s | Recent sessions strip |
-| `useAttention()` | 15 s | Banner |
-| `useCacheInsights('30d')` | 60 s | Cache streak |
+| `useSummary('today')` | `summary` (range=today) | 60 s |
+| `useUsage('30d')` | `usage-tokens` (range=30d) | 60 s |
+| `useLiveSessions()` | `live-sessions` | 60 s |
+| `useTodayCostTimeline()` | `today-cost-timeline` | 60 s |
+| `useAttention()` | `attention` | 60 s |
+| `useCacheInsights('30d')` | `cache-insights` (range=30d) | 60 s |
+| `useBaseline()` | (not pushed; slow-moving) | 60 s |
+| `useNowPulse({sessionId, model})` | (per-session/per-model not pushed) | 5 s |
 | `useLiveSessions()` | 5 s | Live card |
 
 All pause on tab blur (TanStack Query default). `useRuntimes` polls at 5 s separately to drive the workspace switcher dot.

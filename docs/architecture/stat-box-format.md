@@ -53,7 +53,13 @@ Page-level row spacing is `space-y-8` (32 px); rows of cards (each containing a 
 Every numeric display goes through one of these helpers — never inline `toFixed` or template literals.
 
 ```typescript
-formatCost(305.09)         // "$ 305.09"        — symbol + space + 2 decimals
+formatCost(305.09)          // "$ 305.09"       — locale-grouped, 2 decimals
+formatCost(6_591.54)        // "$ 6,591.54"     — same, locale comma kicks in at 4 digits
+formatCost(171_380.09)      // "$ 171.38 K"     — auto-tier above $10K
+formatCost(2_085_124.37)    // "$ 2.09 M"       — auto-tier above $1M
+formatCost(1_500_000_000)   // "$ 1.50 B"       — auto-tier above $1B
+formatCostExact(171_380.09) // "$ 171,380.09"   — full figure, audit / receipt only
+
 formatTokens(3_790_000_000) // "3.79 B"          — auto B / M / k
 formatPercent(0.974)        // "97.4%"           — 1 decimal
 formatPercentRaw(1.32)      // "132%"            — for ratios over 1
@@ -66,7 +72,18 @@ formatRelativeTime('2026-05-04T03:00:00Z')
                             // "3.00 d ago"
 ```
 
-Cost specifically: **symbol + space + 2 decimals**, even for round numbers. `$ 100.00`, not `$100`. The space is intentional and matches `lib/format.ts` precisely.
+Cost auto-tiers above **$10K** so 6+ digit values never wrap inside narrow stat boxes:
+
+| Range | Format | Example |
+|---|---|---|
+| `< $10K`  | `$ ` + locale-grouped + 2 decimals | `$ 6,591.54` |
+| `< $1M`   | `$ ` + (usd / 1K).toFixed(2) + ` K` | `$ 171.38 K` |
+| `< $1B`   | `$ ` + (usd / 1M).toFixed(2) + ` M` | `$ 2.09 M`   |
+| `≥ $1B`   | `$ ` + (usd / 1B).toFixed(2) + ` B` | `$ 1.50 B`   |
+
+Negatives: leading `−` (minus sign, not hyphen). NaN / Infinity → `$ —`.
+
+Use **`formatCostExact`** only when the user is reconciling line items and needs the full figure — receipts, audit logs, ledger drills. Every KPI / hero / stat-box uses `formatCost`.
 
 Duration / relative time: 2 decimals + space + unit. `12.00 min`, `5.00 s ago`. Never abbreviates seconds to "5s".
 
@@ -77,7 +94,7 @@ Token multiplier: 2 decimals + space + suffix. `3.79 B`, `115.22 M`. The B / M /
 Three things converge:
 
 1. **Tabular numerics** make tables and tile rows readable at a glance.
-2. **Consistent formatting** means a `$ 305.09` here looks identical to a `$ 305.09` there — the eye doesn't have to context-switch.
+2. **Consistent formatting** means a `$ 305.09` here looks identical to a `$ 305.09` there — the eye doesn't have to context-switch. Auto-tiering keeps that consistency under width pressure: a stat box that holds `$ 305.09` today still holds `$ 2.09 M` tomorrow without wrapping.
 3. **Centralised formatters** mean a one-line change to a format propagates everywhere.
 
 Inline `toFixed` violates all three. The format helpers are mandatory.

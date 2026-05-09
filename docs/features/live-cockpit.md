@@ -30,9 +30,22 @@ The central viz. Two paradigms layered:
 
 How to read: the **line crossing below P10** = you're in the bottom decile of your own 30-day baseline. Time to compact / clear / hand off. The **line above P90** = top decile — keep going.
 
-## Polling
+## Update cadence
 
-5 s for `/api/sessions/live` and `/api/now-pulse`; 8 s for `/api/live-session/{id}/rolling`. Personal envelope at 60 s.
+Most cards on the Live hub are SSE-driven via `<EventStreamGateway/>` —
+the server pushes a fresh payload after every JSONL sync pass and React
+Query patches the right cache slot, so only the affected tile re-renders.
+See [architecture/event-stream.md](../architecture/event-stream.md) for the pipeline.
+
+| Hook | SSE event | Fallback poll |
+|---|---|---|
+| `useLiveSessions()` | `live-sessions` | 60 s |
+| `useSession(id)` | `session` (per live id) | 60 s |
+| `useSessionSeries(id)` | `session-series` (per live id) | 60 s |
+| `useSessionErrors(id)` | `session-errors` (per live id) | 60 s |
+| `useNowPulse({sessionId, model})` | (per-session/per-model not pushed) | 5 s |
+| `useLiveSessionRolling(id)` | (not pushed) | 8 s |
+| `usePersonalEnvelope(range, model)` | (slow-moving) | 60 s |
 
 ## Capability gating
 

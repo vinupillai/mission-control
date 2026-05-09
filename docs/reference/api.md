@@ -164,6 +164,25 @@ All endpoints take `runtime`. → `engineer-360.md`.
 |---|---|
 | `GET /api/attention` | Attention banner — anomaly callouts |
 
+## Live updates (SSE)
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `GET /api/events/stream?runtime=<id>` | Server-Sent Events stream of typed payloads. After every JSONL sync pass, the server publishes ~22 distinct event types per runtime (`live-sessions`, `summary` × range, `session-replay` per live id, etc.). The browser patches React Query's cache via `setQueryData`. → [architecture/event-stream.md](../architecture/event-stream.md) | runtime via query (mandatory) |
+
+## Rates
+
+| Endpoint | Purpose | Runtime |
+|---|---|---|
+| `GET  /api/rates` | Cache age, source, upstream URL, last refresh | agnostic |
+| `GET  /api/rates/models?provider=…` | Models for a provider | agnostic |
+| `GET  /api/rates/history?provider=…&model=…` | Change log for one (provider, model) | agnostic |
+| `POST /api/rates/refresh` | Trigger refresh (`?force=true` to bypass freshness) | agnostic |
+| `POST /api/rates/manual` | Pin a manual override row (highest priority) | agnostic |
+| `POST /api/rates/manual/clear` | Remove a manual override (revert to LiteLLM) | agnostic |
+
+→ [features/rates.md](../features/rates.md) for sources, override flow, and the what-if simulator that consumes these rates.
+
 ## OTLP ingest
 
 The OTLP fast path (`POST /v1/logs`, `POST /v1/metrics`) is referenced in the architecture overview and the SystemPage data-sources card, but no handlers are presently registered in `scripts/server.py` and there is no `setup_otel.py`. Treat OTLP as a documented design surface that is not currently wired — Live and Today derive from the JSONL sync loop. → `51-otel-ingest.md` for the original contract.
