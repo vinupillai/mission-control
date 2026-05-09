@@ -189,27 +189,26 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
           </div>
         </div>
 
-        {/* Live cost — column at ~50% width, inline value above the line.
-            The Catmull-Rom curve animates between polls so the user sees
-            the burn-rate evolving rather than snapping. */}
-        <div className="hidden w-[48%] shrink-0 flex-col items-end gap-0.5 sm:flex">
-          <span className="num text-xs font-semibold tracking-tight text-chart-1">
-            {formatCost(cost)}
-          </span>
+        {/* Live cost — column at ~50% width with peak / current / start /
+            elapsed labels around the curve. The Catmull-Rom line animates
+            between polls so the user sees the burn-rate evolving rather
+            than snapping. */}
+        <div className="hidden w-[48%] shrink-0 flex-col items-stretch gap-0.5 sm:flex">
           <Tooltip>
             <TooltipTrigger asChild>
               <div className="cursor-help">
                 <LiveCostLine
                   points={costSeries}
-                  width={180}
-                  height={32}
+                  height={36}
                   gradientId={gradientId}
+                  axes
+                  responsive
                 />
               </div>
             </TooltipTrigger>
             <TooltipContent side="top" align="end" className="text-xs">
               <div className="num">
-                Cumulative cost · {costSeries.length} turns
+                Cumulative cost · {costSeries.length} turn{costSeries.length === 1 ? '' : 's'}
                 <br />
                 Current: {formatCost(cost)}
               </div>

@@ -222,20 +222,17 @@ export function DailyBriefingCard() {
             </p>
           </div>
 
-          <div className="hidden w-[30%] shrink-0 flex-col items-end justify-end gap-1 sm:flex">
+          <div className="hidden w-[30%] shrink-0 flex-col items-stretch justify-end gap-1 sm:flex">
             <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
-              today's burn
+              today's burn · {(costTimeline.data?.items?.length ?? 0)} turn{costTimeline.data?.items?.length === 1 ? '' : 's'}
             </span>
             <LiveCostLine
               points={costTimeline.data?.items ?? []}
-              width={260}
-              height={44}
+              height={48}
               gradientId="hero-today-cost-grad"
-              className="w-full"
+              axes
+              responsive
             />
-            <span className="num text-[10px] text-muted-foreground">
-              {(costTimeline.data?.items?.length ?? 0)} turn{costTimeline.data?.items?.length === 1 ? '' : 's'} today
-            </span>
           </div>
 
           <ArrowUpRight className="h-4 w-4 shrink-0 self-end text-muted-foreground/60 transition-colors group-hover:text-foreground" />

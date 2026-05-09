@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { area as d3Area, curveCatmullRom, line as d3Line } from 'd3-shape';
 import { scaleLinear } from 'd3-scale';
 import { motion } from 'framer-motion';
@@ -14,6 +14,19 @@ type Props = {
   /** Stable id for the per-instance SVG gradient — required when multiple
    *  copies render in the same DOM, which is the live-session list case. */
   gradientId: string;
+  /** Show value labels around the line:
+   *    top-left  = peak value
+   *    top-right = current (latest) value
+   *    bot-left  = start time (HH:MM)
+   *    bot-right = elapsed (e.g. "9h ago")
+   *  Off by default so the bare sparkline still works as a small inline glyph. */
+  axes?: boolean;
+  /** Stretch to fill the container's width (measured via ResizeObserver).
+   *  When set, the `width` prop becomes the *fallback* used before the
+   *  first measure. Use this when the sparkline lives in a flex column
+   *  that should own the available space, e.g. the hero strip's right
+   *  30%. */
+  responsive?: boolean;
 };
 
 /**
@@ -32,28 +45,59 @@ type Props = {
  * Animation: when `points` updates (poll cadence), Framer Motion tweens
  * the SVG path between the old and new shape. No abrupt jumps.
  */
-export function LiveCostLine({ points, width = 160, height = 44, className, gradientId }: Props) {
-  const { linePath, areaPath, lastX, lastY, latest } = useMemo(() => {
+export function LiveCostLine({
+  points,
+  width = 160,
+  height = 44,
+  className,
+  gradientId,
+  axes = false,
+  responsive = false,
+}: Props) {
+  // Container measurement for responsive mode. The hook is always called
+  // (rules-of-hooks); the measured value is only consulted when
+  // `responsive=true`. ResizeObserver fires when the parent flex column
+  // shifts (e.g. sidebar collapse, viewport resize), keeping the curve
+  // stretched edge-to-edge without ever reflowing the SVG markup.
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [measuredW, setMeasuredW] = useState<number>(0);
+  useEffect(() => {
+    if (!responsive) return;
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        const w = Math.floor(e.contentRect.width);
+        if (w > 0) setMeasuredW(w);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [responsive]);
+  const w = responsive && measuredW > 0 ? measuredW : width;
+
+  const { linePath, areaPath, lastX, lastY, latest, peak, peakX, peakY, startTs, endTs } = useMemo(() => {
     if (!points || points.length === 0) {
-      return { linePath: '', areaPath: '', lastX: 0, lastY: height, latest: 0 };
+      return {
+        linePath: '', areaPath: '', lastX: 0, lastY: height, latest: 0,
+        peak: 0, peakX: 0, peakY: 0, startTs: '', endTs: '',
+      };
     }
     if (points.length === 1) {
-      // One-point edge case: anchor a tiny dot at the centre rather than
-      // crashing the line generator (which needs ≥ 2 samples).
-      const x = width / 2;
+      const x = w / 2;
       const y = height / 2;
       return {
         linePath: `M${x},${y} L${x + 0.01},${y}`,
-        areaPath: `M0,${height} L${width},${height} Z`,
-        lastX: x,
-        lastY: y,
-        latest: points[0].cost_usd,
+        areaPath: `M0,${height} L${w},${height} Z`,
+        lastX: x, lastY: y, latest: points[0].cost_usd,
+        peak: points[0].cost_usd, peakX: x, peakY: y,
+        startTs: points[0].ts, endTs: points[0].ts,
       };
     }
     const maxCost = Math.max(...points.map((p) => p.cost_usd));
     const minCost = Math.min(...points.map((p) => p.cost_usd));
     const span = maxCost - minCost || maxCost || 1;
-    const x = scaleLinear().domain([0, points.length - 1]).range([0, width]);
+    const x = scaleLinear().domain([0, points.length - 1]).range([0, w]);
     const y = scaleLinear()
       .domain([Math.max(0, minCost - span * 0.05), maxCost + span * 0.05])
       .range([height, 0]);
@@ -62,7 +106,6 @@ export function LiveCostLine({ points, width = 160, height = 44, className, grad
       .x((_, i) => x(i))
       .y((d) => y(d.cost_usd))
       .curve(curveCatmullRom.alpha(0.5));
-
     const area = d3Area<LiveCostPoint>()
       .x((_, i) => x(i))
       .y0(height)
@@ -70,34 +113,52 @@ export function LiveCostLine({ points, width = 160, height = 44, className, grad
       .curve(curveCatmullRom.alpha(0.5));
 
     const last = points[points.length - 1];
+    let peakIdx = 0;
+    for (let i = 1; i < points.length; i++) {
+      if (points[i].cost_usd > points[peakIdx].cost_usd) peakIdx = i;
+    }
     return {
       linePath: line(points) ?? '',
       areaPath: area(points) ?? '',
       lastX: x(points.length - 1),
       lastY: y(last.cost_usd),
       latest: last.cost_usd,
+      peak: points[peakIdx].cost_usd,
+      peakX: x(peakIdx),
+      peakY: y(points[peakIdx].cost_usd),
+      startTs: points[0].ts,
+      endTs: last.ts,
     };
-  }, [points, width, height]);
+  }, [points, w, height]);
 
   if (!points || points.length === 0) {
     return (
       <div
-        className={cn('text-[10px] italic text-muted-foreground', className)}
-        style={{ width, height }}
+        ref={wrapRef}
+        className={cn('text-[10px] italic text-muted-foreground', responsive && 'w-full', className)}
+        style={responsive ? { height } : { width, height }}
       >
         warming up…
       </div>
     );
   }
 
-  return (
+  const peakIsCurrent = Math.abs(peak - latest) < 0.005;
+  const elapsed = startTs && endTs ? humanizeElapsed(startTs, endTs) : '';
+  const startClock = startTs ? clockHHMM(startTs) : '';
+
+  // The SVG itself stays exactly as before — animated curve + pulsing
+  // "now" dot. Axes (when enabled) sit OUTSIDE the SVG as small HTML
+  // labels above and below, so they don't obscure the line and the
+  // SVG's viewBox math is unchanged.
+  const svg = (
     <svg
-      viewBox={`0 0 ${width} ${height}`}
-      width={width}
+      viewBox={`0 0 ${w} ${height}`}
+      width={responsive ? '100%' : w}
       height={height}
-      className={cn('overflow-visible', className)}
+      className="overflow-visible"
       role="img"
-      aria-label={`live cost sparkline · current $${latest.toFixed(4)}`}
+      aria-label={`live cost sparkline · current $${latest.toFixed(4)}, peak $${peak.toFixed(4)}`}
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -105,6 +166,23 @@ export function LiveCostLine({ points, width = 160, height = 44, className, grad
           <stop offset="100%" stopColor="hsl(var(--chart-1))" stopOpacity="0" />
         </linearGradient>
       </defs>
+
+      {/* Optional peak reference line — dashed, dimmed, anchors the
+          eye to where the highest value sits. Only render when the
+          peak isn't the same as the current (otherwise the dashed
+          line sits right under the now-dot, which is noise). */}
+      {axes && !peakIsCurrent && (
+        <line
+          x1={0}
+          x2={w}
+          y1={peakY}
+          y2={peakY}
+          stroke="hsl(var(--chart-1))"
+          strokeWidth={0.6}
+          strokeDasharray="2 3"
+          opacity={0.35}
+        />
+      )}
 
       <motion.path
         d={areaPath}
@@ -134,6 +212,85 @@ export function LiveCostLine({ points, width = 160, height = 44, className, grad
         animate={{ r: [2.2, 7, 2.2], opacity: [0.65, 0, 0.65] }}
         transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
       />
+
+      {/* Peak marker — small ring, only when distinct from current */}
+      {axes && !peakIsCurrent && (
+        <circle
+          cx={peakX}
+          cy={peakY}
+          r={2}
+          fill="none"
+          stroke="hsl(var(--chart-1))"
+          strokeWidth={1.2}
+          opacity={0.7}
+        />
+      )}
     </svg>
   );
+
+  if (!axes) {
+    return (
+      <div
+        ref={wrapRef}
+        className={cn(responsive ? 'w-full' : 'inline-block', className)}
+      >
+        {svg}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={wrapRef}
+      className={cn('flex flex-col', responsive && 'w-full', className)}
+      style={responsive ? undefined : { width: w }}
+    >
+      <div className="num flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground">
+        <span className="truncate">
+          {!peakIsCurrent && <>peak <span className="text-foreground/80">{fmtMoney(peak)}</span></>}
+        </span>
+        <span className="truncate">
+          <span className="text-foreground/80">{fmtMoney(latest)}</span>
+          <span className="ml-1 text-muted-foreground">now</span>
+        </span>
+      </div>
+      {svg}
+      <div className="num flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground">
+        <span className="truncate">{startClock}</span>
+        <span className="truncate">{elapsed}</span>
+      </div>
+    </div>
+  );
+}
+
+function fmtMoney(n: number): string {
+  // Keep cents only when the value is small enough that the decimals
+  // matter to the eye — otherwise round to the nearest dollar so the
+  // micro-label fits in the strip.
+  if (n < 10) return `$ ${n.toFixed(2)}`;
+  if (n < 1000) return `$ ${n.toFixed(0)}`;
+  return `$ ${Math.round(n).toLocaleString()}`;
+}
+
+function clockHHMM(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch {
+    return '';
+  }
+}
+
+function humanizeElapsed(startIso: string, endIso: string): string {
+  try {
+    const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
+    if (ms < 0) return '';
+    const s = ms / 1000;
+    if (s < 60)   return `${Math.round(s)} s`;
+    if (s < 3600) return `${Math.round(s / 60)} min`;
+    if (s < 86400) return `${(s / 3600).toFixed(1)} h`;
+    return `${(s / 86400).toFixed(1)} d`;
+  } catch {
+    return '';
+  }
 }
