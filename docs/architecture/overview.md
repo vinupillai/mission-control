@@ -36,20 +36,7 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    │                                                      │
    │   sessions  tool_calls  session_token_deltas         │
    │   token_usage  sync_state  actions_log               │
-   │   runtime_lifecycle  ops_tasks  ops_decisions        │
-   └──────────────────────────────────────────────────────┘
-                          ▲
-                          │ launchd-driven, separate process
-                          │
-   ┌──────────────────────────────────────────────────────┐
-   │  scripts/.../mission-control/heartbeat.py            │
-   │  + dispatcher.py                                     │
-   │                                                      │
-   │  Every 120 s: claim pending ops_tasks rows           │
-   │  Spawn `claude -p` children:                         │
-   │    classic mode  — one-shot, captures stdout         │
-   │    stream mode   — interactive HITL                  │
-   │  Writes DECISION: / INBOX: markers to ops_decisions  │
+   │   runtime_lifecycle                                  │
    └──────────────────────────────────────────────────────┘
 
                                        ▲
@@ -65,14 +52,13 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    └──────────────────────────────────────────────────────┘
 ```
 
-## Two processes — why
+## Single process
 
-| Process | Role | Lifecycle |
-|---|---|---|
-| `server.py` (FastAPI) | Read-only with respect to runtime substrates. Owns the dashboard's HTTP surface. Runs the JSONL sync loop, the notifier outbound loop, the live-session watcher. | User-controlled — `python3 scripts/server.py` or run as a service. |
-| `heartbeat.py` (launchd) | The task dispatcher. Claims pending `ops_tasks` rows atomically, spawns `claude -p` children. Mutates the runtime substrate when applies happen. | Auto-started by launchd (`com.missioncontrol.dispatcher`). |
-
-Two processes because the dispatcher needs to be alive even when the dashboard isn't open — pending tasks must run on schedule. The split also isolates blast radius: a hung dispatcher child can't take down the read API.
+`server.py` is the entire backend. Read-only with respect to runtime
+substrates — owns the dashboard's HTTP surface and runs the JSONL
+sync loop, the notifier outbound loop, and the live-session watcher.
+Loaded by launchd as `com.missioncontrol.server` (`RunAtLoad=true`,
+`KeepAlive=true`) so it auto-starts at login and respawns on crash.
 
 ## Data flow
 
@@ -111,10 +97,9 @@ The runtime-agnostic endpoints (health, runtimes registry, runtime manifest, syn
 
 | File | Format | Purpose |
 |---|---|---|
-| `~/.mission-control/mission-control.db` | SQLite (WAL mode) | Everything: sessions, tool calls, deltas, lifecycle, audit log, dispatcher tasks |
+| `~/.mission-control/mission-control.db` | SQLite (WAL mode) | Sessions, tool calls, deltas, lifecycle, audit log |
 | `~/.mission-control/rates-cache.json` | JSON | Per-vendor model rate cards; refreshed every 24 h |
-| `~/.mission-control/.tmp/queue/` | Files | Live-message FIFO for HITL responses (one file per session id) |
-| `/tmp/mission-control-server.log` | Plain text | When started via the bundled launch script |
+| `/tmp/mission-control-server.{log,err}` | Plain text | launchd-captured stdout / stderr from the server |
 
 WAL mode lets readers proceed without blocking writers — important because the FastAPI handlers may be reading mid-ingest.
 

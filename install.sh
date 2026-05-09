@@ -10,9 +10,8 @@
 # data, .env, or existing symlinks pointing elsewhere.
 #
 # What `./install.sh` leaves running, with no further user action:
-#   • A launchd-managed FastAPI server  (com.missioncontrol.server,    port 8765)
-#   • A launchd-managed task dispatcher (com.missioncontrol.dispatcher, every 120s)
-# Both auto-start at user login and restart if killed. Use `mc service` to manage.
+#   • A launchd-managed FastAPI server (com.missioncontrol.server, port 8765)
+# Auto-starts at user login and restarts if killed. Use `mc service` to manage.
 #
 # Flags:
 #   --no-launchd   Skip the launchd plist generation (no auto-start).
@@ -280,36 +279,12 @@ EOF
     hint "logs: /tmp/mission-control-server.{log,err}"
   fi
 
-  # Dispatcher plist (existing). Kept conditional on heartbeat.py
-  # presence so partial clones still work.
-  step "launchd · dispatcher"
-  if [[ ! -f scripts/mission-control/heartbeat.py ]]; then
-    hint "heartbeat.py not present in this clone — skipping dispatcher plist"
-    hint "(the dashboard works without it; you only lose scheduled tasks)"
-  else
-    cat > "$PLIST_DIR/com.missioncontrol.dispatcher.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.missioncontrol.dispatcher</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>$PY_BIN</string>
-    <string>$REPO_ROOT/scripts/mission-control/heartbeat.py</string>
-  </array>
-  <key>WorkingDirectory</key><string>$REPO_ROOT</string>
-  <key>StartInterval</key><integer>120</integer>
-  <key>StandardOutPath</key><string>/tmp/mission-control-dispatcher.log</string>
-  <key>StandardErrorPath</key><string>/tmp/mission-control-dispatcher.err</string>
-  <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-EOF
+  # Clean up any pre-existing dispatcher plist from older installs --
+  # the task-dispatcher feature has been removed.
+  if [[ -f "$PLIST_DIR/com.missioncontrol.dispatcher.plist" ]]; then
     launchctl unload "$PLIST_DIR/com.missioncontrol.dispatcher.plist" 2>/dev/null || true
-    launchctl load   "$PLIST_DIR/com.missioncontrol.dispatcher.plist"
-    ok "dispatcher loaded  $PLIST_DIR/com.missioncontrol.dispatcher.plist"
-    hint "logs: /tmp/mission-control-dispatcher.{log,err}"
+    rm -f "$PLIST_DIR/com.missioncontrol.dispatcher.plist"
+    hint "removed legacy com.missioncontrol.dispatcher.plist (feature retired)"
   fi
 fi
 

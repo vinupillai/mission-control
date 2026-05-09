@@ -1,7 +1,7 @@
 ---
 purpose: security posture — bind, write allowlist, path traversal, PID-marker stop
 canonical_for: security review
-loads_with: 41-dispatcher.md (PID markers) · 40-closing-loop.md (substrate writes)
+loads_with: 40-closing-loop.md (substrate writes)
 ---
 
 # Permissions & security
@@ -31,28 +31,10 @@ If you SSH-tunnel the port to another machine, you've just exposed an unauthenti
 
 A direct `POST /api/actions/create-skill` with `target_path = '/etc/passwd'` returns 400.
 
-## Path traversal — live messages
-
-`POST /api/live-messages/{session_id}` writes to `.tmp/mission-control-queue/{sid}.jsonl`. The `session_id` must validate as a UUID before the file open — anything else returns 400. Without this, a crafted `session_id = '../../../etc/passwd'` could write outside the queue dir.
-
-## PID-marker emergency stop
-
-macOS 12+ blocks `ps eww` env-var disclosure at user privilege. So Mission Control can't introspect a process's env to find its `ATOMICOPS_DISPATCHED=1` marker.
-
-Mechanism: dispatcher writes `.tmp/mission-control-queue/pids/{pid}` on spawn, deletes on exit. The stop endpoint:
-
-1. Lists `.tmp/mission-control-queue/pids/*`.
-2. For each pid, verifies via `ps -p {pid} -o command=` that argv contains `claude` and `-p` (defends against PID recycling — if the OS reused the pid for a different process, the argv check fails and the kill is skipped).
-3. Sends `SIGTERM`.
-
-Result: only dispatched children are reachable. Interactive `claude` sessions in other terminals are invisible to the stop endpoint and survive.
-
 ## Concurrent-write protection
 
 | Surface | Mechanism |
 |---|---|
-| Dispatcher claim race | `UPDATE ops_tasks SET status='running' WHERE id=? AND status='pending'` with rowcount check |
-| Schedule materialization race | `BEGIN IMMEDIATE` transaction so concurrent heartbeats can't double-materialize |
 | Lifecycle transitions | `BEGIN IMMEDIATE` so two browser tabs hitting `/lifecycle` can't race |
 | settings.json merge | Read → modify → atomic temp+rename; backup file `.bak.<ts>` before write |
 
@@ -70,13 +52,12 @@ These are accepted risks for a local-only tool.
 ## Reset to clean state
 
 ```bash
-# Stop everything
-launchctl bootout gui/$UID com.missioncontrol.dispatcher
-lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
+# Stop the server
+mc service stop
 
 # Wipe data
 rm -rf ~/.mission-control/
-rm -rf ~/Library/LaunchAgents/com.missioncontrol.*
+rm -f ~/Library/LaunchAgents/com.missioncontrol.server.plist
 
 # Substrate is preserved — Claude Code / Codex are untouched
 ```

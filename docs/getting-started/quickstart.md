@@ -10,7 +10,7 @@ Five-minute path from clone to populated dashboard.
 
 ## Prerequisites
 
-- macOS (Linux works for the FastAPI backend; the launchd dispatcher needs porting).
+- macOS (Linux works for the FastAPI backend; the launchd auto-start plist needs porting to systemd or equivalent).
 - **Python ≥ 3.10**. Verify: `python3 --version`. macOS-shipped 3.9 won't work — use brew or pyenv.
 - **Node ≥ 22**. Pinned for macOS 11 compatibility — see [setup.md](setup.md) for the reasoning.
 - At least one runtime CLI installed: Claude Code (`npm i -g @anthropic-ai/claude-code`) or Codex (`npm i -g @openai/codex`).
@@ -31,7 +31,7 @@ cd mission-control
 4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected).
 5. Builds the frontend (`cd ui && npm install && npm run build`).
 6. Symlinks `bin/mc` into `~/.local/bin/mc` so the CLI is on your PATH.
-7. Optionally registers a launchd plist for the dispatcher (skipped when `scripts/mission-control/heartbeat.py` is absent or `--no-launchd` is passed).
+7. Registers `com.missioncontrol.server.plist` (`RunAtLoad=true`, `KeepAlive=true`) and loads it via `launchctl` so the FastAPI server is already running. Skipped with `--no-launchd`.
 
 Useful flags: `--no-launchd`, `--bin-dir DIR`, `--skip-ui`, `--skip-deps`.
 

@@ -158,15 +158,6 @@ All endpoints take `runtime`. → `engineer-360.md`.
 | `POST /api/engineer-360/reports/{id}/cancel` | Stop an in-progress retry — flips status to `failed/cancelled` so the pipeline bails at the next stage checkpoint |
 | `DELETE /api/engineer-360/reports/{id}` | Remove a report row |
 
-## HITL decisions & tasks
-
-| Endpoint | Purpose | Runtime |
-|---|---|---|
-| `GET /api/decisions/pending` | Open HITL questions | agnostic |
-| `GET /api/decisions/{id}` | Single decision drill | agnostic |
-| `GET /api/tasks?limit=` | List dispatcher tasks | (runtime via query) |
-| `POST /api/tasks` | Compose a new task | (runtime via body / query) |
-
 ## Top-of-page
 
 | Endpoint | Purpose |

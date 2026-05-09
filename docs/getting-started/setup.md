@@ -10,7 +10,7 @@ Comprehensive walk-through. The 5-minute path is at `01-quickstart.md`; this is 
 
 ## System requirements
 
-- **macOS 11 (Big Sur) or later** — the dispatcher uses launchd; the parity harness uses installed Chrome (`channel: 'chrome'` in `playwright.config.ts`) because the bundled chromium-headless-shell needs macOS 12+.
+- **macOS 11 (Big Sur) or later** — the auto-start plist uses launchd; the parity harness uses installed Chrome (`channel: 'chrome'` in `playwright.config.ts`) because the bundled chromium-headless-shell needs macOS 12+.
 - **Python ≥ 3.10** — the codebase uses `dict[str, Any]` PEP 585 generics and `X | Y` PEP 604 union syntax. macOS-shipped 3.9 will fail at import time.
 - **Node ≥ 22** — required by Vite 4.5 and the Node `--experimental-strip-types` flag.
 
@@ -39,9 +39,8 @@ That's the whole setup. `install.sh` registers a launchd plist (`com.missioncont
 4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected; auto-falls-back to `--break-system-packages --user` on PEP-668 systems like brew Python ≥ 3.12).
 5. Builds the frontend (`cd ui && npm install && npm run build`).
 6. Symlinks `bin/mc` into `~/.local/bin/mc` so the CLI is on your PATH.
-7. Registers two launchd plists (skipped with `--no-launchd`):
+7. Registers a launchd plist (skipped with `--no-launchd`):
    - **`com.missioncontrol.server`** — the FastAPI app on `127.0.0.1:8765`. `RunAtLoad=true`, `KeepAlive=true`. Manage with `mc service {status|start|stop|restart|logs}`.
-   - **`com.missioncontrol.dispatcher`** — the task heartbeat (every 120 s). Skipped if `scripts/mission-control/heartbeat.py` isn't in this clone.
 
 Re-running `./install.sh` is safe: it never destroys `.env`, the database, or a symlink that points elsewhere — it just upgrades deps and rebuilds the UI.
 
@@ -49,7 +48,7 @@ Re-running `./install.sh` is safe: it never destroys `.env`, the database, or a 
 
 | Flag           | Effect                                                           |
 | :------------- | :--------------------------------------------------------------- |
-| `--no-launchd` | Skip the dispatcher plist (dashboard works without scheduled tasks). |
+| `--no-launchd` | Skip the launchd plist (dashboard won't auto-start at login; run `mc serve` in a terminal instead). |
 | `--bin-dir DIR` | Install the `mc` symlink somewhere other than `~/.local/bin`.   |
 | `--skip-ui`    | Don't build the frontend (api-only setup).                       |
 | `--skip-deps`  | Don't run pip / npm install (dirs + symlink + .env only).        |
@@ -57,7 +56,7 @@ Re-running `./install.sh` is safe: it never destroys `.env`, the database, or a 
 
 ## Python interpreter pinning (launchd plist)
 
-The plist points at the `python3` resolved by `command -v` at install time. **Don't hardcode `/usr/bin/python3`** — that's macOS-shipped 3.9 and breaks on PEP 585 / 604 syntax used in the codebase. If you upgrade Python, re-run `./install.sh` to rewrite the plist with the new path.
+The `com.missioncontrol.server` plist points at the `python3` resolved by `command -v` at install time. **Don't hardcode `/usr/bin/python3`** — that's macOS-shipped 3.9 and breaks on PEP 585 / 604 syntax used in the codebase. If you upgrade Python, re-run `./install.sh` to rewrite the plist with the new path.
 
 ## Frontend install
 
@@ -161,7 +160,7 @@ mission-control/                    # the repo
 └── AGENTS.md                       # Codex's CLAUDE.md equivalent
 
 ~/Library/LaunchAgents/             # launchd plists
-└── com.missioncontrol.dispatcher.plist
+└── com.missioncontrol.server.plist
 ```
 
 ## Environment variables

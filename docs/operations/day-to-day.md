@@ -10,46 +10,33 @@ Day-to-day commands for running Mission Control.
 
 ## Server
 
+`./install.sh` registers `com.missioncontrol.server` (RunAtLoad + KeepAlive)
+so the FastAPI app is always running. Manage it with `mc service`:
+
 ```bash
-# Start (preferred — auto-builds UI if needed)
-mc serve
+# Status (loaded? PID? /api/health responding?)
+mc service status
 
-# Start in the background, redirect logs
-nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
+# Cycle the running process (after `git pull`)
+mc service restart
 
-# Health check (or use mc doctor — same info, more checks)
-mc status
+# Tail logs
+mc service logs -f
 
-# Stop
-lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
+# Unload (no auto-start at next login)
+mc service stop
 
-# Restart
-lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
-sleep 1
-nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
-
-# Logs
-tail -f /tmp/mission-control-server.log
-
-# Equivalent without the CLI (e.g. for systemd / launchd)
-python3 scripts/server.py     # honours MC_PORT, no auto-build
+# Re-load
+mc service start
 ```
 
-## Dispatcher
+If you skipped launchd at install (`./install.sh --no-launchd`) or you're
+on a non-macOS box, run it manually:
 
 ```bash
-# Status
-launchctl list | grep com.missioncontrol
-
-# Stop
-launchctl bootout gui/$UID com.missioncontrol.dispatcher
-
-# Re-bootstrap (after edits to the plist or python version)
-launchctl bootout gui/$UID com.missioncontrol.dispatcher
-launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.missioncontrol.dispatcher.plist
-
-# Logs
-log show --predicate 'process == "python3" AND subsystem == "com.missioncontrol.dispatcher"' --info --last 1h
+mc serve                         # foreground; Ctrl-C to stop
+mc serve --reload                # auto-restart on Python changes (backend dev)
+nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
 ```
 
 ## Database
@@ -62,9 +49,9 @@ sqlite3 ~/.mission-control/mission-control.db ".backup ~/Backups/mc-$(date +%F).
 cp ~/Backups/mc-2026-05-04.db ~/.mission-control/mission-control.db
 
 # Wipe (clean reinstall — keeps substrates, just resets MC's view)
-launchctl bootout gui/$UID com.missioncontrol.dispatcher
+mc service stop
 rm ~/.mission-control/mission-control.db
-# Restart server.py — init_schema() rebuilds; next ingest pass repopulates
+mc service start                 # init_schema() rebuilds; next ingest pass repopulates
 ```
 
 ## Per-runtime data wipe
@@ -108,22 +95,6 @@ mc -r claude_code sync --force --scope-runtime
 
 Force-rescan clears that runtime's `sync_state` rows, then re-parses every session log file end-to-end. Takes 3–8 s for typical workspaces (50 sessions, ~300 MB JSONL).
 
-## Emergency stop
-
-When dispatcher children are misbehaving (a stream-mode child stuck in a HITL loop, a classic-mode child consuming too many tokens), `/e-stop` in the UI is the fastest path.
-
-CLI:
-
-```bash
-# List active dispatched children
-ls ~/.mission-control/.tmp/queue/pids/
-
-# Stop all
-for pid in ~/.mission-control/.tmp/queue/pids/*; do
-  kill "$(basename $pid)" 2>/dev/null
-  rm "$pid"
-done
-```
 
 Interactive `claude` sessions in **other terminals** survive — the PID-marker mechanism means only dispatched children are reachable. → `62-permissions-and-security.md`.
 

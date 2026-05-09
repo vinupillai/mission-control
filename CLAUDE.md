@@ -8,10 +8,9 @@ Mission Control — a local-only dashboard that observes AI coding runtimes (Cla
 
 ## Architecture (high level)
 
-Two-process system, single laptop, single SQLite file:
+Single laptop, single SQLite file, single process:
 
-- **`scripts/server.py`** — FastAPI app on `127.0.0.1:8765`. Serves `/api/*`, the OTLP ingest endpoints (`POST /v1/logs`, `POST /v1/metrics`), and the pre-built `ui/dist/` as static files. Runs three lifespan loops: JSONL sync (10s default, `MC_SYNC_INTERVAL` env override), notifier (30s), and the in-flight session watcher.
-- **`scripts/.../mission-control/heartbeat.py` + `dispatcher.py`** — Separate launchd-driven process. 120s heartbeat claims pending `ops_tasks` rows atomically and spawns `claude -p` children in either `classic` (one-shot) or `stream` (interactive) mode. Stream mode parses `DECISION:` / `INBOX:` markers from assistant output to drive HITL.
+- **`scripts/server.py`** — FastAPI app on `127.0.0.1:8765`. Serves `/api/*`, the OTLP ingest endpoints (`POST /v1/logs`, `POST /v1/metrics`), and the pre-built `ui/dist/` as static files. Runs three lifespan loops: JSONL sync (10s default, `MC_SYNC_INTERVAL` env override), notifier (30s), and the in-flight session watcher. Loaded by launchd (`com.missioncontrol.server`) at login; `KeepAlive=true` auto-restarts on crash.
 - **Runtime adapters** — `scripts/runtimes/` package. Each runtime (Claude Code, Codex) is a single file that subclasses `RuntimeAdapter`. Self-registers in `registry.py` at import. The manifest (`manifest.py`) is the only seam between an adapter and the rest of the system.
 - **Data sources** — (1) `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) and `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (Codex), parsed by their respective adapters; (2) OTLP/HTTP JSON pushed by Claude Code itself when telemetry envs are set.
 - **Frontend** — Vite + React 18 + TS + Tailwind + TanStack Router (file-based) + React Query (per-runtime cache lanes via `useRuntimeQuery`) + Framer Motion + lucide-react. Five hubs: `/today`, `/live`, `/context`, `/harness`, `/library`. Plus system surfaces and drill pages.
@@ -31,18 +30,9 @@ Traps that will burn a session if forgotten:
 - **Tool-call duration cap = 10 min.** Anything longer is an orphan from a crashed session.
 - **MCP tool identity.** OTEL sends `tool_name='mcp_tool'` with a `tool_parameters` JSON attribute carrying `mcp_server_name` + `mcp_tool_name` (only when `OTEL_LOG_TOOL_DETAILS=1`). When OTEL is off, fall back to parsing `mcp__<server>__<tool>` from the JSONL side.
 - **Productivity counters are deltas, not monotonic.** `claude_code.{commit,pull_request,lines_of_code}.count` — `SUM(value)` is correct.
-- **Emergency stop uses PID marker files, not env scanning.** macOS 12+ blocks `ps eww` env disclosure at user privilege, so `ATOMICOPS_DISPATCHED=1` is invisible. Dispatcher writes `.tmp/mission-control-queue/pids/{pid}` on spawn, deletes on exit. Stop endpoint also verifies via `ps -p {pid} -o command=` that argv contains `claude` and `-p` (defends against PID recycling). Interactive `claude` sessions in other terminals must survive.
-- **Atomic task claim.** `UPDATE ops_tasks SET status='running' WHERE id=? AND status='pending'` with rowcount check — prevents daemon + manual `--once` racing.
-- **Schedule materialization races.** Wrap in `BEGIN IMMEDIATE` to prevent double-materialization across concurrent heartbeats.
-- **`ops_decisions` UNIQUE.** Partial `UNIQUE(session_id, prompt) WHERE session_id IS NOT NULL` to dedupe duplicate marker lines. Use `INSERT OR IGNORE` and return `{id, created: bool}`.
-- **DECISION/INBOX parser must be fence-aware.** Skip triple-backtick fenced blocks line-by-line.
-- **Rerun gating.** Only allow on `status='failed'` (400 otherwise) — gate on `t.status === 'failed'`, not `done`.
-- **Launchd interpreter.** Do NOT hardcode `/usr/bin/python3` — that's 3.9 on macOS and breaks anything using 3.10+ syntax. Point to homebrew or venv Python via `{{PYTHON}}` substitution.
+- **Launchd interpreter.** Do NOT hardcode `/usr/bin/python3` — that's 3.9 on macOS and breaks anything using 3.10+ syntax. Point to homebrew or venv Python via the `command -v python3` resolved at install time.
 - **`setup_otel.py` is additive.** Back up `settings.json` first (`shutil.copy2` to `.bak.<ts>`), then merge — never overwrite user values.
 - **Project name display.** Strip home dir with `cwd.replace(/^\/Users\/[^/]+/, '~')`. Do NOT hardcode a username.
-- **Cron weekday convention.** Python `dt.weekday()` (Mon=0..Sun=6). The composer must match the heartbeat parser.
-- **Path traversal on live message endpoint.** Validate `session_id` is a UUID before writing to `.tmp/mission-control-queue/{sid}.jsonl`.
-- **Default execution mode for UI-created tasks: `stream` (Interactive).** Labels: "Reply mid-run from the dashboard" / "Fire and forget — no back-and-forth".
 
 ## Quality bar
 
@@ -135,7 +125,7 @@ Mission Control is a multi-runtime dashboard. Every screen renders correctly und
 - **`vocab`** — every brand/vendor/file/command label that varies per runtime (`agent_pronoun`, `vendor_name`, `memory_file`, `dispatcher_cli`, `reset_command`, `cache_vendor_label`, `rates_attribution`, …). Components read these strings; they never hardcode `"Claude"` / `"Anthropic"` / `"OpenAI"` / `"Codex"` / `"CLAUDE.md"` / `"AGENTS.md"`.
 - **`substrate`** — `home`, `session_log_glob`, `settings_path`, `allowed_write_roots`. Where the runtime keeps its files.
 - **`action_paths`** — per `action_kind` (skill / hook / agent / command / memory), the resolved write-path template. `null` means the action doesn't apply to this runtime; UI hides the corresponding install affordance.
-- **`capabilities`** — granular concept flags (`subagents_anthropic_style`, `goals_codex_style`, `prompt_cache_anthropic`, `extended_thinking`, `task_dispatcher`, …). Tabs and components gate on these.
+- **`capabilities`** — granular concept flags (`subagents_anthropic_style`, `goals_codex_style`, `prompt_cache_anthropic`, `extended_thinking`, …). Tabs and components gate on these.
 - **`models`**, **`primitives`** — runtime's model list (live from rates cache) and filtered/path-resolved YAML primitives.
 
 ### The non-negotiable invariants

@@ -182,7 +182,7 @@ DELETE FROM tool_calls WHERE session_id IN (SELECT session_id FROM sessions WHER
 DELETE FROM sessions WHERE started_at < datetime('now', '-90 day');
 ```
 
-Run inside `BEGIN IMMEDIATE` if the dispatcher might be active.
+Run inside `BEGIN IMMEDIATE` if the sync loop might be writing concurrently.
 
 ## Backup
 
@@ -195,7 +195,7 @@ The `.backup` command is online-safe; users can keep using the dashboard during 
 ## Wipe (clean reinstall)
 
 ```bash
-launchctl bootout gui/$UID com.missioncontrol.dispatcher
+mc service stop
 rm ~/.mission-control/mission-control.db
-# Restart server.py — init_schema() rebuilds; next ingest pass repopulates from JSONL
+mc service start          # init_schema() rebuilds; next ingest pass repopulates from JSONL
 ```

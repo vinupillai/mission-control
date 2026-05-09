@@ -11,7 +11,7 @@ A local-only dashboard that observes AI coding runtimes — **Claude Code**, **C
 | Section                                                | What it covers                                                                                                |
 | :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | [Documentation home →](docs/)                          | The story; links to every section                                                                             |
-| [Getting started →](docs/getting-started/)             | Install, first run, OTLP wiring, dispatcher setup                                                             |
+| [Getting started →](docs/getting-started/)             | Install, first run, OTLP wiring                                                                               |
 | [Features →](docs/features/)                           | Every hub, every screen, every widget — what it shows and how to read it                                      |
 | [Architecture →](docs/architecture/)                   | System shape, runtime adapter, database, ingest pipeline, visualisation grammar                               |
 | [Reference →](docs/reference/)                         | API endpoint catalogue, glossary                                                                              |
@@ -24,19 +24,21 @@ Every screen, every feature, every endpoint is reachable in **at most 2 clicks**
 
 ## CLI cheat sheet
 
-`./install.sh` symlinks `mc` into `~/.local/bin/`. Common commands:
+`./install.sh` symlinks `mc` into `~/.local/bin/` and registers a launchd
+plist so the server is already running. Common commands:
 
 ```bash
-mc serve                # boot the server + dashboard at http://127.0.0.1:8765/
+mc service status       # is the launchd-managed server up + responding?
+mc service logs -f      # tail /tmp/mission-control-server.{log,err}
+mc service restart      # cycle the running server (after `git pull`)
 mc doctor               # 7 health checks; exits non-zero on red
 mc status               # server + sync + runtimes overview
 mc summary --range 7d   # KPIs for the active runtime
-mc tasks list           # dispatcher queue
 mc -r codex sessions    # observe a different runtime
 mc --json doctor | jq   # everything supports --json for scripting
 ```
 
-Full reference (17 commands, every flag, every env var): [docs/operations/cli.md](docs/operations/cli.md).
+Full reference: [docs/operations/cli.md](docs/operations/cli.md).
 
 ---
 
@@ -45,7 +47,7 @@ Full reference (17 commands, every flag, every env var): [docs/operations/cli.md
 ```
                     ┌─── Today      daily landing — "what changed, what to act on"
                     │
-                    ├─── Live       right-now — Now / Signals / Decisions tabs
+                    ├─── Live       right-now — in-flight session pulse + attention
                     │
    workspace ──────┼─── Context    Pillar 1 — context-window health, decay, cache
    switcher        │
@@ -54,9 +56,8 @@ Full reference (17 commands, every flag, every env var): [docs/operations/cli.md
                     └─── Library    sealed knowledge + patterns + history
 
    Plus: Engineer 360° (opt-in monthly diary-style reports), closing-loop actions
-   (write skills/hooks/agents/memory/CLAUDE.md from the dashboard), a launchd-driven
-   task dispatcher with HITL stream mode, and the Discovery surface for
-   adding/removing runtimes.
+   (write skills/hooks/agents/memory/CLAUDE.md from the dashboard), and the
+   Discovery surface for adding/removing runtimes.
 ```
 
 Workspace switcher pivots every screen onto the active runtime. Codex's tool-cost numbers don't pool with Claude's. Each runtime is a single adapter file under `scripts/runtimes/`.

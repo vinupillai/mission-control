@@ -94,7 +94,7 @@ Per `action_kind`, a resolved write path or `null`. `null` = the action doesn't 
 `frozenset[str]` from `EXTENDED_CAPABILITIES` in `manifest.py`. Tabs and components gate on these. Common ones:
 
 - **Universal:** `sessions`, `permissions`, `mcp`
-- **Anthropic-specific:** `subagents`, `subagents_anthropic_style`, `prompt_cache_anthropic`, `extended_thinking`, `task_dispatcher`, `telemetry_otlp`, `skills_anthropic_style`
+- **Anthropic-specific:** `subagents`, `subagents_anthropic_style`, `prompt_cache_anthropic`, `extended_thinking`, `telemetry_otlp`, `skills_anthropic_style`
 - **Codex-specific:** `goals`, `goals_codex_style`, `plugins`, `skills_codex_style`
 
 Tabs declare `requires: ['<flag>']` in `lib/routes.ts`. Components check `manifest.capabilities.has(<flag>)`.

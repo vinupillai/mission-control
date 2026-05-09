@@ -47,9 +47,6 @@ The process of parsing a runtime's session log files and writing rows into Missi
 ### Ingesting (state)
 The transient flag set on a runtime while its `adapter.ingest()` is mid-call. Surfaced as `ingesting: true` on `/api/runtimes`. UI surfaces render a pulsating chart-1 overlay (Discovery card border, switcher dot, sub-line label) until it clears. → `13-runtime-lifecycle.md#ingesting-state`.
 
-### HITL
-Human-in-the-loop. A dispatcher-spawned `claude -p` child that runs in `stream` mode emits `DECISION:` markers when it needs user input. The dashboard's `/live?tab=decisions` shows pending decisions; the user replies inline; the response is written to the child's stdin and the session resumes.
-
 ### Harness
 The system around the model: tools, permissions, sub-agents, persistence, hooks, plugins, the agent loop. Pillar 2 of the dashboard. The `/harness` hub. → `23-screens-harness.md`.
 
@@ -105,9 +102,6 @@ The active runtime in the sidebar workspace switcher. Pivots every screen below 
 
 ### Stat box
 The "kicker · big number · sub" pill component (`<StatBox>`). KPI tiles, drill summaries, footer rollups all use this. Never re-implemented inline. → `31-stat-box-format.md`.
-
-### Stream mode
-A dispatcher mode where the spawned `claude -p` child stays interactive. Reads user replies from stdin (driven by `/live?tab=decisions`) and parses `DECISION:` / `INBOX:` markers from assistant output. Contrast: `classic` mode runs the prompt once and exits.
 
 ### Substrate
 A runtime's on-disk home directory: `~/.claude/`, `~/.codex/`, etc. Carries session logs, settings.json, skills, agents, commands, memory. Closing-loop actions write here. The manifest's `substrate.allowed_write_roots` enumerates where Mission Control is allowed to write.

@@ -44,7 +44,7 @@ Global flags work on every command:
 | `-r ID`        | Override `MC_RUNTIME` (e.g. `mc -r codex status`).                          |
 | `--json`       | Emit machine-readable JSON to stdout instead of human-readable tables.     |
 | `--no-color`   | Disable ANSI colour even when stdout is a TTY (also: `NO_COLOR=1`).         |
-| `-h` / `--help` | Print the inline help. Works at every level: `mc --help`, `mc tasks --help`. |
+| `-h` / `--help` | Print the inline help. Works at every level: `mc --help`, `mc service --help`. |
 
 ## Commands at a glance
 
@@ -71,15 +71,8 @@ Global flags work on every command:
 | `mc sessions`                 | Recent sessions (filterable by `--project`, `--model`, `--range`).           |
 | `mc session <id>`             | Single-session detail (project / model / branch / token breakdown / tools). |
 | `mc replay <id>`              | Event stream + peak/last context fill + last N events.                      |
-| **Decisions (HITL queue)**    |                                                                             |
-| `mc decisions`                | List pending DECISION/INBOX markers.                                         |
-| `mc decision <id>`            | Decision detail with originating session.                                   |
 | **Substrate writes**          |                                                                             |
 | `mc actions`                  | Recent skill / hook / agent / command / memory / CLAUDE.md actions.          |
-| **Dispatcher task queue**     |                                                                             |
-| `mc tasks list`               | Recent `ops_tasks` rows.                                                    |
-| `mc tasks show <id>`          | Single task detail (falls back to direct DB read if outside the API window). |
-| `mc tasks new`                | Enqueue a task (`--prompt`, `--mode {stream\|classic}`, `--cwd`, `--model`). |
 | **Rates**                     |                                                                             |
 | `mc rates`                    | Cache age, source, upstream URL.                                            |
 | `mc rates --refresh`          | Trigger a refresh (`--force` bypasses freshness check).                     |
@@ -268,17 +261,6 @@ fill (token count + age). Then a table of the last N events.
 mc replay <session_id> [--tail N]   # default tail: 15
 ```
 
-### `mc decisions`
-
-Pending HITL decisions — DECISION/INBOX markers parsed by the dispatcher
-from assistant output during stream-mode tasks. Empty-state friendly
-("(no pending decisions)").
-
-### `mc decision <id>`
-
-Single decision detail. Includes the originating session's project +
-model when available.
-
 ### `mc actions`
 
 Substrate-write log — every skill / hook / agent / command / memory /
@@ -292,34 +274,6 @@ mc actions [--limit N] [--kind skill|hook|agent|command|memory|claude_md]
 
 Columns: id, kind, status (preview / installed / uninstalled / error),
 created age, target path (with `~` for home).
-
-### `mc tasks list`
-
-Recent `ops_tasks` queue rows for the active runtime. Filter by status.
-
-```
-mc tasks list [--limit N] [--status pending|running|done|completed|failed|cancelled]
-              (default: limit=50)
-```
-
-### `mc tasks show <id>`
-
-Single task detail. Falls back to direct DB read if the id is older
-than the API's 200-row recency window.
-
-### `mc tasks new`
-
-Enqueue a task for the dispatcher to claim on its next 120s heartbeat.
-
-```
-mc tasks new --prompt "<text>" [--mode stream|classic] [--cwd PATH] [--model ID]
-             (default: --mode stream)
-```
-
-`stream` (default) is interactive — supports `DECISION:` / `INBOX:` markers
-for HITL. `classic` is one-shot — runs `claude -p` to completion. The
-dispatcher claims pending rows atomically; a heartbeat / manual task race
-can't double-spawn.
 
 ### `mc rates`
 
@@ -349,10 +303,6 @@ mc sessions --range today --limit 5
 mc session 8c1d23ac-9c01-4c0e-b3e4-e2b517ad0846
 mc replay 8c1d23ac-9c01-4c0e-b3e4-e2b517ad0846 --tail 30
 
-# Trigger work on the dispatcher
-mc tasks new --prompt "Update the changelog for the v0.4 release"
-mc tasks list --status pending
-
 # Multi-runtime
 mc -r codex status
 mc -r codex sessions --range 7d
@@ -371,16 +321,15 @@ mc doctor || echo "mission-control unhealthy" | mail -s "MC alert" me@example.co
 | Code | Meaning                                                                  |
 | :--: | :----------------------------------------------------------------------- |
 |  0   | Success.                                                                 |
-|  1   | `mc doctor` found at least one failed check; or `mc tasks show` / `mc decision` / `mc session` couldn't find the id. |
+|  1   | `mc doctor` found at least one failed check; `mc service status` reports red; or `mc session` couldn't find the id. |
 |  2   | API error — server unreachable, 4xx / 5xx response, or malformed reply. The CLI prints a hint to start the server when the error is "connection refused". |
 | 130  | Interrupted (Ctrl-C).                                                    |
 
 ## How the runtime flag works
 
-Every command except `mc serve`, `mc doctor`, `mc runtimes`, `mc decisions`,
-`mc decision <id>`, and `mc rates` (and `mc sync` without `--scope-runtime`)
-takes the active runtime as a query parameter. Three ways to set it, in
-priority order:
+Every command except `mc serve`, `mc service ...`, `mc doctor`, `mc runtimes`,
+and `mc rates` (and `mc sync` without `--scope-runtime`) takes the active
+runtime as a query parameter. Three ways to set it, in priority order:
 
 1. `-r ID` flag on the command line.
 2. `MC_RUNTIME=ID` env var (e.g. in your `.zshrc`).

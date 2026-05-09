@@ -1,7 +1,7 @@
 ---
 purpose: drill-in pages — Session, Replay, Tool, Cost, Project, Decision, Compose, Scan, Seal, E-stop
 canonical_for: detail surfaces
-loads_with: 30-visualizations.md · 12-runtime-adapter.md (parse_replay) · 41-dispatcher.md (Compose)
+loads_with: 30-visualizations.md · 12-runtime-adapter.md (parse_replay)
 ---
 
 # Drill-in pages
@@ -108,31 +108,6 @@ This is the drill the Today briefing routes to.
 - **Daily trend** — line chart of tokens + cost.
 - **Recent sessions** — list (last 30).
 - **Tool mix** — top 10 tools used in this project.
-
-## `/decision/{id}` — HITL decision detail
-
-`DecisionDetailPage`. Reads `/api/decisions/{id}`.
-
-A pending decision from a stream-mode dispatcher child. Shows:
-- The question prompt with the assistant's "why now" context.
-- Live waiting timer.
-- Reply box.
-
-When the user replies, posts to the decision's resolve endpoint, which writes to the dispatcher child's stdin. The child resumes; the row flips to `answered`.
-
-→ `41-dispatcher.md` for the dispatcher side.
-
-## `/compose` — Task composer
-
-`ComposePage`. Capability gate: `requires: ['task_dispatcher']`.
-
-Compose a new dispatcher task:
-- Prompt
-- Mode: `classic` (one-shot) or `stream` (interactive)
-- Schedule: now / cron / specific time
-- Reasoning effort, model, project context
-
-Submits to `POST /api/tasks`. The launchd dispatcher claims it on the next 120-s heartbeat.
 
 ## `/scan` — Intelligence scan
 
