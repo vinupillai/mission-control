@@ -107,9 +107,8 @@ else
 # MC_PORT=8765                            # backend port
 # MC_RATES_REFRESH_S=86400                # rate-card refresh cadence
 
-# Engineer 360 — provider SDKs (one or both, only if you use the hub):
-# ANTHROPIC_API_KEY=sk-...
-# OPENAI_API_KEY=sk-...
+# Engineer 360 — Anthropic SDK (only if you use the hub):
+# ANTHROPIC_API_KEY=sk-ant-...
 EOF
   chmod 600 .env
   ok ".env scaffolded (chmod 600)"
