@@ -7,14 +7,12 @@ argparse + urllib + json + sqlite3.
 
 Commands:
     mc status                   server + DB + sync + runtimes overview
+    mc service status           is the launchd-managed server up + responding?
     mc doctor                   diagnostic checks (exit 1 on red)
     mc runtimes                 list registered runtimes
     mc sync [--force] [-r]      trigger an ingest pass
     mc summary [--range R]      KPIs for the active runtime
     mc sessions [--limit N]     recent sessions
-    mc tasks list [--status S]  recent ops_tasks rows
-    mc tasks show <id>          single task detail
-    mc tasks new --prompt P     enqueue a task for the dispatcher
     mc rates [--refresh]        rate-card status / refresh
 
 Global flags:
@@ -272,7 +270,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     dir_writable = DATA_DIR.exists() and os.access(DATA_DIR, os.W_OK)
     checks.append(("data dir writable", dir_writable, str(DATA_DIR)))
 
-    # 3. ops_tasks table reachable (lazy-created so absence is OK)
+    # 3. sessions table readable
     if db_exists:
         try:
             conn = sqlite3.connect(DB_PATH, timeout=5.0)
@@ -549,46 +547,6 @@ def cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_decisions_list(args: argparse.Namespace) -> int:
-    payload = _get(args.server, "/api/decisions/pending")
-
-    def render(p: dict) -> None:
-        items = p.get("items") or []
-        if not items:
-            print(dim("(no pending decisions)"))
-            return
-        rows = [[
-            r.get("id"),
-            _humanize_age(r.get("created_at")),
-            (r.get("session_id") or "—")[:8],
-            _truncate(r.get("prompt") or "", 72),
-        ] for r in items]
-        print(_table(["id", "created", "session", "prompt"], rows))
-
-    _emit(args, payload, render)
-    return 0
-
-
-def cmd_decisions_show(args: argparse.Namespace) -> int:
-    payload = _get(args.server, f"/api/decisions/{args.decision_id}")
-
-    def render(p: dict) -> None:
-        d = p.get("decision") or {}
-        s = p.get("session") or {}
-        print(bold(f"Decision #{d.get('id')}") + dim(f"  ({d.get('status')})"))
-        print(f"  created    {d.get('created_at')}  {dim(_humanize_age(d.get('created_at')))}")
-        print(f"  session    {d.get('session_id') or '—'}")
-        if s:
-            print(f"  project    {s.get('project') or '—'}")
-            print(f"  model      {s.get('model') or '—'}")
-        print(f"  prompt:")
-        for line in (d.get("prompt") or "").splitlines() or [""]:
-            print(f"    {line}")
-
-    _emit(args, payload, render)
-    return 0
-
-
 def cmd_cache(args: argparse.Namespace) -> int:
     payload = _get(args.server, "/api/cache/insights",
                    range=args.range, runtime=args.runtime)
@@ -759,99 +717,6 @@ def cmd_actions_log(args: argparse.Namespace) -> int:
                 _truncate(target, 56),
             ])
         print(_table(["id", "kind", "status", "created", "target"], rows))
-
-    _emit(args, payload, render)
-    return 0
-
-
-def cmd_tasks_list(args: argparse.Namespace) -> int:
-    payload = _get(args.server, "/api/tasks",
-                   limit=args.limit, runtime=args.runtime)
-    items = payload.get("items") or []
-    if args.status:
-        items = [r for r in items if r.get("status") == args.status]
-
-    def render(_: dict) -> None:
-        if not items:
-            print(dim("(no tasks)"))
-            return
-        rows = []
-        for r in items:
-            rows.append([
-                r.get("id"),
-                _status_dot(r.get("status") or "") + " " + (r.get("status") or "—"),
-                r.get("mode") or "—",
-                _humanize_age(r.get("created_at")),
-                _truncate(r.get("model") or "—", 18),
-                _truncate(r.get("prompt") or "", 56),
-            ])
-        print(_table(["id", "status", "mode", "created", "model", "prompt"], rows))
-
-    _emit(args, {"items": items}, render)
-    return 0
-
-
-def cmd_tasks_show(args: argparse.Namespace) -> int:
-    payload = _get(args.server, "/api/tasks", limit=200, runtime=args.runtime)
-    rows = payload.get("items") or []
-    match = next((r for r in rows if r.get("id") == args.task_id), None)
-    if not match:
-        # Fallback: query DB directly (in case task is older than the API's window).
-        if DB_PATH.exists():
-            try:
-                conn = sqlite3.connect(DB_PATH, timeout=5.0)
-                conn.row_factory = sqlite3.Row
-                r = conn.execute(
-                    """SELECT id, prompt, mode, status, cwd, model,
-                              created_at, claimed_at, completed_at, session_id, error, runtime
-                       FROM ops_tasks WHERE id = ?""",
-                    (args.task_id,),
-                ).fetchone()
-                conn.close()
-                match = dict(r) if r else None
-            except sqlite3.OperationalError:
-                match = None
-    if not match:
-        print(red(f"task {args.task_id} not found"))
-        return 1
-
-    def render(t: dict) -> None:
-        print(bold(f"Task #{t.get('id')}") + dim(f"  ({t.get('runtime')}, {t.get('mode')})"))
-        print(f"  status     {_status_dot(t.get('status') or '')} {t.get('status')}")
-        print(f"  created    {t.get('created_at')}  {dim(_humanize_age(t.get('created_at')))}")
-        if t.get("claimed_at"):
-            print(f"  claimed    {t.get('claimed_at')}  {dim(_humanize_age(t.get('claimed_at')))}")
-        if t.get("completed_at"):
-            print(f"  completed  {t.get('completed_at')}  {dim(_humanize_age(t.get('completed_at')))}")
-        if t.get("session_id"):
-            print(f"  session    {t.get('session_id')}")
-        if t.get("model"):
-            print(f"  model      {t.get('model')}")
-        if t.get("cwd"):
-            print(f"  cwd        {t.get('cwd')}")
-        print(f"  prompt:")
-        for line in (t.get("prompt") or "").splitlines() or [""]:
-            print(f"    {line}")
-        if t.get("error"):
-            print(red("  error:"))
-            for line in str(t.get("error")).splitlines():
-                print(f"    {line}")
-
-    _emit(args, match, render)
-    return 0
-
-
-def cmd_tasks_new(args: argparse.Namespace) -> int:
-    body = {"prompt": args.prompt, "mode": args.mode}
-    if args.cwd:
-        body["cwd"] = args.cwd
-    if args.model:
-        body["model"] = args.model
-    payload = _post(args.server, "/api/tasks", body=body, runtime=args.runtime)
-
-    def render(p: dict) -> None:
-        print(f"{green('✓')} task #{p.get('id')} queued"
-              f"  {dim('(' + (p.get('status') or '') + ', ' + args.mode + ', ' + args.runtime + ')')}")
 
     _emit(args, payload, render)
     return 0
@@ -1213,13 +1078,6 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--tail", type=int, default=15, help="Show last N events")
     s.set_defaults(func=cmd_replay)
 
-    s = subs.add_parser("decisions", help="Pending HITL decisions (list)")
-    s.set_defaults(func=cmd_decisions_list)
-
-    s = subs.add_parser("decision", help="Decision detail (singular)")
-    s.add_argument("decision_id", type=int)
-    s.set_defaults(func=cmd_decisions_show)
-
     s = subs.add_parser("cache", help="Cache hit-rate insights for the active runtime")
     s.add_argument("--range", choices=["today", "7d", "30d", "all"], default="7d")
     s.set_defaults(func=cmd_cache)
@@ -1279,26 +1137,6 @@ def _build_parser() -> argparse.ArgumentParser:
     sunset.add_argument("--provider", required=True, choices=["anthropic", "openai"])
     sunset.add_argument("--model", required=True)
     sunset.set_defaults(func=cmd_rates_unset)
-
-    tasks = subs.add_parser("tasks", help="Manage the dispatcher's task queue")
-    tasks_sub = tasks.add_subparsers(dest="task_cmd", required=True, metavar="<subcommand>")
-
-    t = tasks_sub.add_parser("list", help="Recent tasks")
-    t.add_argument("--limit", type=int, default=50)
-    t.add_argument("--status", choices=["pending", "running", "done", "completed", "failed", "cancelled"])
-    t.set_defaults(func=cmd_tasks_list)
-
-    t = tasks_sub.add_parser("show", help="Task detail")
-    t.add_argument("task_id", type=int)
-    t.set_defaults(func=cmd_tasks_show)
-
-    t = tasks_sub.add_parser("new", help="Enqueue a task")
-    t.add_argument("--prompt", required=True, help="Prompt text")
-    t.add_argument("--mode", choices=["stream", "classic"], default="stream",
-                   help="stream (interactive, default) or classic (one-shot)")
-    t.add_argument("--cwd", help="Working directory override")
-    t.add_argument("--model", help="Model id override")
-    t.set_defaults(func=cmd_tasks_new)
 
     return p
 

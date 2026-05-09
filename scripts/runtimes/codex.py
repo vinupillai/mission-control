@@ -218,7 +218,7 @@ class CodexAdapter(RuntimeAdapter):
             # (Codex models them as goals, not parent-child UUID lineage),
             # prompt_cache_anthropic (OpenAI's prompt cache has different
             # semantics — no separate cache_create cost), extended_thinking
-            # (Anthropic-only role), task_dispatcher (no MC dispatcher yet).
+            # (Anthropic-only role).
             "skills_codex_style",          # ~/.codex/skills/<name>.md
             "goals_codex_style",           # 0.128+ durable workflow goals
         }) & CAPABILITIES

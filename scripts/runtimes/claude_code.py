@@ -226,7 +226,6 @@ class ClaudeCodeAdapter(RuntimeAdapter):
             "subagents_anthropic_style",  # parent-child UUID lineage
             "prompt_cache_anthropic",     # explicit cache_create / cache_read
             "extended_thinking",          # Anthropic thinking blocks
-            "task_dispatcher",            # Mission Control can `claude -p`
         }) & CAPABILITIES
 
     def manifest(self) -> RuntimeManifest:

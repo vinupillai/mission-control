@@ -344,7 +344,7 @@ def _publish_post_sync_payloads(runtime_id: str) -> None:
       Live-card surfaces:
         live-sessions, summary(today/7d/30d/all),
         today-cost-timeline, now-pulse, attention,
-        decisions-pending, sessions(today/30d).
+        sessions(today/30d).
 
       Aggregate surfaces (Context hub + Today hub):
         cache-insights(today/7d/30d/all),
@@ -389,7 +389,6 @@ def _publish_post_sync_payloads(runtime_id: str) -> None:
     _try("today-cost-timeline", lambda: today_cost_timeline(runtime=runtime_id))
     _try("now-pulse",           lambda: now_pulse(window_seconds=60, baseline_days=30, session_id=None, model=None, runtime=runtime_id))
     _try("attention",           lambda: attention(runtime=runtime_id))
-    _try("decisions-pending",   lambda: decisions_pending())
 
     # ── Range-parameterised surfaces — push every range the UI consumes
     # so the client's setQueryData hits whichever queryKey is mounted.
@@ -3348,151 +3347,6 @@ def attention(runtime: str = Query(...)) -> dict[str, Any]:
                 "message": f"Sync stale — last refresh {int(age)}s ago",
             })
     return {"items": items}
-
-
-def _ensure_ops_tasks(conn) -> None:
-    """Lazy creation of the dispatcher's task queue. The dispatcher claims
-    rows atomically; the dashboard only writes new pending rows.
-
-    Runtime column added so a Codex task and a Claude Code task share
-    the same queue table but the workspace switcher can scope which
-    queue is currently visible. Existing rows backfill to claude_code
-    via the column default."""
-    from db import _migrate_add_column  # noqa: PLC0415
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS ops_tasks (
-            id           INTEGER PRIMARY KEY AUTOINCREMENT,
-            prompt       TEXT NOT NULL,
-            mode         TEXT NOT NULL DEFAULT 'stream',
-            status       TEXT NOT NULL DEFAULT 'pending',
-            cwd          TEXT,
-            model        TEXT,
-            created_at   TEXT NOT NULL,
-            claimed_at   TEXT,
-            completed_at TEXT,
-            session_id   TEXT,
-            error        TEXT
-        )
-    """)
-    _migrate_add_column(conn, "ops_tasks", "runtime", "TEXT NOT NULL DEFAULT 'claude_code'")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_ops_tasks_status ON ops_tasks(status, created_at)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_ops_tasks_runtime ON ops_tasks(runtime)")
-
-
-@app.get("/api/tasks")
-def list_tasks(
-    limit: int = Query(50, ge=1, le=200),
-    runtime: str = Query(...),
-) -> dict[str, Any]:
-    """Recent ops_tasks rows. Runtime-scoped — a Codex task queue and a
-    Claude Code task queue share the table but the dashboard only shows
-    the active runtime's tasks."""
-    conn = connect()
-    init_schema(conn)
-    _ensure_ops_tasks(conn)
-    rows = conn.execute(
-        """SELECT id, prompt, mode, status, cwd, model,
-                  created_at, claimed_at, completed_at, session_id, error, runtime
-           FROM ops_tasks WHERE runtime = ?
-           ORDER BY created_at DESC LIMIT ?""",
-        (runtime, limit),
-    ).fetchall()
-    conn.close()
-    return {"items": [dict(r) for r in rows]}
-
-
-@app.post("/api/tasks")
-def create_task(
-    body: dict[str, Any],
-    runtime: str = Query(...),
-) -> dict[str, Any]:
-    """Enqueue a task for the dispatcher to claim. `prompt` is required;
-    `mode` defaults to 'stream' (interactive — supports HITL via DECISION:),
-    'classic' is one-shot. `cwd` and `model` are optional overrides.
-
-    Runtime is stamped at create time so the dispatcher can claim only
-    tasks targeted at the runtime it can drive (a Codex task can't be
-    fulfilled by `claude -p`)."""
-    prompt = (body.get("prompt") or "").strip()
-    if not prompt:
-        raise HTTPException(status_code=400, detail="prompt required")
-    mode = body.get("mode") or "stream"
-    if mode not in ("stream", "classic"):
-        raise HTTPException(status_code=400, detail="mode must be 'stream' or 'classic'")
-    cwd = body.get("cwd")
-    model = body.get("model")
-    conn = connect()
-    init_schema(conn)
-    _ensure_ops_tasks(conn)
-    cur = conn.execute(
-        """INSERT INTO ops_tasks (prompt, mode, status, cwd, model, created_at, runtime)
-           VALUES (?, ?, 'pending', ?, ?, ?, ?)""",
-        (prompt, mode, cwd, model, datetime.now(timezone.utc).isoformat(), runtime),
-    )
-    new_id = cur.lastrowid
-    conn.close()
-    return {"id": new_id, "status": "pending", "runtime": runtime}
-
-
-@app.get("/api/decisions/pending")
-def decisions_pending() -> dict[str, Any]:
-    """Pending HITL questions surfaced by the dispatcher's DECISION marker
-    parser. The `ops_decisions` table is created lazily by the dispatcher;
-    until it lands the response is an empty list — the UI shows a calm
-    "no pending decisions" state."""
-    conn = connect()
-    init_schema(conn)
-    exists = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='ops_decisions'"
-    ).fetchone()
-    if not exists:
-        conn.close()
-        return {"items": []}
-    rows = conn.execute(
-        """SELECT id, session_id, prompt, created_at, status
-           FROM ops_decisions
-           WHERE status = 'pending'
-           ORDER BY created_at DESC
-           LIMIT 50"""
-    ).fetchall()
-    conn.close()
-    return {"items": [dict(r) for r in rows]}
-
-
-@app.get("/api/decisions/{decision_id}")
-def decision_detail(decision_id: int) -> dict[str, Any]:
-    """Single HITL decision — prompt + session context. The dispatcher writes
-    `ops_decisions` rows when it sees a `DECISION:` marker; this returns one
-    by id along with the originating session's project + recent activity so
-    the responder has context."""
-    conn = connect()
-    init_schema(conn)
-    exists = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='ops_decisions'"
-    ).fetchone()
-    if not exists:
-        conn.close()
-        raise HTTPException(status_code=404, detail="no decisions yet")
-    row = conn.execute(
-        """SELECT id, session_id, prompt, created_at, status
-           FROM ops_decisions WHERE id = ?""",
-        (decision_id,),
-    ).fetchone()
-    if not row:
-        conn.close()
-        raise HTTPException(status_code=404, detail="decision not found")
-
-    sess = conn.execute(
-        """SELECT session_id, project, model, started_at, ended_at,
-                  total_tokens, cost_usd, tool_count, error_count
-           FROM sessions WHERE session_id = ?""",
-        (row["session_id"],),
-    ).fetchone()
-    conn.close()
-    return {
-        "decision": dict(row),
-        "session": dict(sess) if sess else None,
-    }
 
 
 @app.get("/api/sessions/by-project")

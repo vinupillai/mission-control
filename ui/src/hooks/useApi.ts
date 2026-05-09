@@ -264,24 +264,6 @@ export function useContextDecay(range: Range = '30d', bucketSize: number = 50) {
   });
 }
 
-export function useDecisionDetail(id: number | null) {
-  return useRuntimeQuery({
-    queryKey: ['decision-detail', id],
-    queryFn: () => api.decisionDetail(id!),
-    enabled: id != null,
-    staleTime: 15_000,
-  });
-}
-
-export function useTasks() {
-  return useRuntimeQuery({
-    queryKey: ['tasks'],
-    queryFn: () => api.listTasks(50),
-    refetchInterval: 15_000,
-    staleTime: 7_500,
-  });
-}
-
 export function useSessions(range: Range, limit: number = 20, enabled = true) {
   return useRuntimeQuery({
     queryKey: ['sessions', { range, limit, sort: 'recent' as const }],
@@ -551,17 +533,6 @@ export const useAttention = () => {
   return useRuntimeQuery({
     queryKey: ['attention'],
     queryFn: api.attention,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-    placeholderData: (prev) => prev,
-  });
-};
-
-export const usePendingDecisions = () => {
-  // SSE-pushed via `decisions-pending` event; 60 s fallback.
-  return useRuntimeQuery({
-    queryKey: ['pending-decisions'],
-    queryFn: api.pendingDecisions,
     refetchInterval: 60_000,
     staleTime: 30_000,
     placeholderData: (prev) => prev,

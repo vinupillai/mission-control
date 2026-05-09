@@ -49,12 +49,9 @@ export const detailRoutes: RouteEntry[] = [
   { path: '/replay/$id',        label: 'Replay',          hub: 'detail', blurb: 'Time-travel scrubber + per-turn composition', paramSample: { id: 'preview' } },
   { path: '/tool-detail/$tool', label: 'Tool detail',     hub: 'detail', blurb: 'p50 / p95 / p99 distributions + retry semantics', paramSample: { tool: 'preview' } },
   { path: '/cost-detail',       label: 'Cost detail',     hub: 'detail', blurb: 'Tokenizer-aware view, stop-token efficiency' },
-  { path: '/decision/$id',      label: 'Decision',        hub: 'detail', blurb: 'HITL response — live waiting timer + why-now', paramSample: { id: 'preview' } },
   { path: '/author',            label: 'Authoring',       hub: 'detail', blurb: 'Technique authoring with SQL editor' },
-  { path: '/compose',           label: 'Compose',         hub: 'detail', blurb: 'Task queue composer' },
   { path: '/scan',              label: 'Scan',            hub: 'detail', blurb: 'Intelligence scan — 4-category gem queue' },
   { path: '/seal/$id',          label: 'Seal',            hub: 'detail', blurb: 'Promotion ceremony', paramSample: { id: 'preview' } },
-  { path: '/e-stop',            label: 'Emergency stop',  hub: 'detail', blurb: 'Wax-coloured danger-zone confirmation' },
   { path: '/onboarding',        label: 'Onboarding',      hub: 'detail', blurb: 'First-run welcome flow' },
 ];
 

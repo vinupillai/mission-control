@@ -171,6 +171,4 @@ EXTENDED_CAPABILITIES: frozenset[str] = frozenset({
     "goals_codex_style",           # Codex 0.128+ durable workflow goals
     "prompt_cache_anthropic",      # explicit cache_create / cache_read tokens
     "extended_thinking",           # Anthropic thinking blocks emitted as a role
-    "task_dispatcher",             # Mission Control can spawn this runtime
-                                   # via `claude -p` / `codex -p` heartbeat
 })

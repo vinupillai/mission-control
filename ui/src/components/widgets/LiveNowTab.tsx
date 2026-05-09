@@ -9,14 +9,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useAttention, useByTool, useCacheInsights, useLiveSessions, usePendingDecisions, useSummary } from '@/hooks/useApi';
+import { useAttention, useByTool, useCacheInsights, useLiveSessions, useSummary } from '@/hooks/useApi';
 import { LiveCockpitChart } from '@/components/widgets/LiveCockpitChart';
 import { cn } from '@/lib/utils';
 import {
   formatCount, formatCountUnit, formatDuration, formatPercent, formatPercentRaw,
   formatRelativeTime, formatTokens, shortCwd,
 } from '@/lib/format';
-import type { AttentionItem, LiveSession, PendingDecision } from '@/lib/api';
+import type { AttentionItem, LiveSession } from '@/lib/api';
 
 /** /live?tab=now — what needs your attention right now.
  *  Hero = AttentionPanel (sessions/system items wanting action).
@@ -76,7 +76,6 @@ function AttentionPanel() {
   const navigate = useNavigate();
   const drillNav = useDrillNav();
   const { data: liveData, isLoading: loadingLive } = useLiveSessions();
-  const { data: pendingData } = usePendingDecisions();
   const { data: attentionData } = useAttention();
   // Top error-bearing tool — used to make a generic `errors` system item
   // resolve to a specific tool drill instead of dumping the user on signals.
@@ -92,39 +91,18 @@ function AttentionPanel() {
 
   const sessions = liveData?.items ?? [];
   const liveCount = sessions.length;
-  const pending = pendingData?.items ?? [];
   const sysItems = (attentionData?.items ?? []).filter((a) => a.severity !== 'info');
 
   const rows = useMemo<AttentionRow[]>(() => {
     const out: AttentionRow[] = [];
     const now = Date.now();
-    const sessionById = new Map(sessions.map((s) => [s.session_id, s]));
 
     // Per-session reasons. One row per attention-worthy session — pick the
     // worst single reason so a session never appears twice in the panel.
     for (const s of sessions) {
-      const reason = pickSessionReason(s, pending, now);
+      const reason = pickSessionReason(s, now);
       if (!reason) continue;
       out.push(reason);
-    }
-
-    // Pending decisions whose session_id isn't currently live (or is null).
-    // These still need a human reply — surface them even when the agent
-    // process exited.
-    for (const d of pending) {
-      if (d.session_id && sessionById.has(d.session_id)) continue;
-      const ageMs = now - parseTs(d.created_at);
-      const { pct, tone } = decisionUrgency(ageMs);
-      out.push({
-        id: `decision:${d.id}`,
-        severity: 'critical',
-        reason: `Pending decision · ${formatDuration(ageMs)}`,
-        detail: d.prompt ? truncate(d.prompt, 80) : undefined,
-        sortMs: parseTs(d.created_at),
-        cta: { label: 'Answer', to: `/decision/${d.id}` },
-        meterPct: pct,
-        meterTone: tone,
-      });
     }
 
     // System-level attention items.
@@ -182,7 +160,7 @@ function AttentionPanel() {
       return sev !== 0 ? sev : b.sortMs - a.sortMs;
     });
     return out;
-  }, [sessions, pending, sysItems, topErrTool, cacheData, todayData]);
+  }, [sessions, sysItems, topErrTool, cacheData, todayData]);
 
   const visible = rows.slice(0, 10);
   const overflow = Math.max(0, rows.length - visible.length);
@@ -295,12 +273,11 @@ function AttentionRowItem({ row, onClick }: { row: AttentionRow; onClick: () => 
   );
 }
 
-// 30-minute ceiling for the urgency meter — same threshold the deleted
-// Decisions tab used. Past 30m a row is fully "stale" on the meter; the
-// numeric age in `detail` continues to grow.
+// 30-minute ceiling for the urgency meter. Past 30m a row is fully
+// "stale" on the meter; the numeric age in `detail` continues to grow.
 const URGENCY_CEILING_MS = 30 * 60 * 1000;
 
-function decisionUrgency(ageMs: number): { pct: number; tone: 'fresh' | 'warm' | 'stale' } {
+function ageMeter(ageMs: number): { pct: number; tone: 'fresh' | 'warm' | 'stale' } {
   const pct = Math.min(100, (ageMs / URGENCY_CEILING_MS) * 100);
   const tone = ageMs < 2 * 60_000 ? 'fresh' : ageMs < 10 * 60_000 ? 'warm' : 'stale';
   return { pct, tone };
@@ -308,25 +285,9 @@ function decisionUrgency(ageMs: number): { pct: number; tone: 'fresh' | 'warm' |
 
 function pickSessionReason(
   s: LiveSession,
-  pending: PendingDecision[],
   now: number,
 ): AttentionRow | null {
   // Worst-first cascade. A session emits at most one row.
-  const decision = pending.find((d) => d.session_id === s.session_id);
-  if (decision) {
-    const ageMs = now - parseTs(decision.created_at);
-    const { pct, tone } = decisionUrgency(ageMs);
-    return {
-      id: `sess:${s.session_id}:decision`,
-      severity: 'critical',
-      reason: `${s.project ?? 'session'} · decision waiting · ${formatDuration(ageMs)}`,
-      detail: decision.prompt ? truncate(decision.prompt, 80) : 'Awaiting your reply',
-      sortMs: parseTs(decision.created_at),
-      cta: { label: 'Answer', to: `/decision/${decision.id}` },
-      meterPct: pct,
-      meterTone: tone,
-    };
-  }
   if (s.context_fill_pct != null && s.context_fill_pct >= CTX_FILL_THRESHOLD) {
     return {
       id: `sess:${s.session_id}:ctx`,
@@ -342,7 +303,7 @@ function pickSessionReason(
   if (idleMs > STALL_THRESHOLD_MS && s.tools_recent === 0) {
     // Stall meter — start filling once past the threshold, full at +25 min.
     const stallExtraMs = idleMs - STALL_THRESHOLD_MS;
-    const { pct, tone } = decisionUrgency(stallExtraMs);
+    const { pct, tone } = ageMeter(stallExtraMs);
     return {
       id: `sess:${s.session_id}:stall`,
       severity: 'info',
@@ -377,9 +338,6 @@ function parseTs(iso: string | null | undefined): number {
   if (!iso) return 0;
   const t = new Date(iso).getTime();
   return Number.isFinite(t) ? t : 0;
-}
-function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 function titleCase(s: string): string {
   if (!s) return s;

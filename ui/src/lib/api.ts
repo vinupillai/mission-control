@@ -163,20 +163,6 @@ export type SessionErrorRow = {
   error_text: string | null;
 };
 
-export type OpsTask = {
-  id: number;
-  prompt: string;
-  mode: 'stream' | 'classic';
-  status: 'pending' | 'running' | 'done' | 'failed' | string;
-  cwd: string | null;
-  model: string | null;
-  created_at: string;
-  claimed_at: string | null;
-  completed_at: string | null;
-  session_id: string | null;
-  error: string | null;
-};
-
 export type ContextDecayBucket = {
   idx: number;
   calls_from: number;
@@ -270,17 +256,6 @@ export type LiveRollingResponse = {
   warming_up: boolean;
   calls_until_warm: number;
   scoring_locks_at: number;
-};
-
-export type DecisionDetailResponse = {
-  decision: {
-    id: number;
-    session_id: string;
-    prompt: string;
-    created_at: string;
-    status: 'pending' | 'answered' | string;
-  };
-  session: SessionFull | null;
 };
 
 export type ToolDetailResponse = {
@@ -445,14 +420,6 @@ export type AttentionItem = {
   kind: string;
   severity: 'info' | 'warn' | 'critical';
   message: string;
-};
-
-export type PendingDecision = {
-  id: number;
-  session_id: string | null;
-  prompt: string;
-  created_at: string;
-  status: string;
 };
 
 export type ProjectRow = {
@@ -1937,12 +1904,6 @@ export const api = {
     const tail = qs.toString();
     return get<NowPulseResponse>(`/api/now-pulse${tail ? '?' + tail : ''}`);
   },
-  decisionDetail: (id: number) =>
-    get<DecisionDetailResponse>(`/api/decisions/${id}`),
-  listTasks: (limit: number = 50) =>
-    get<{ items: OpsTask[] }>(`/api/tasks?limit=${limit}`),
-  createTask: (body: { prompt: string; mode?: 'stream' | 'classic'; cwd?: string; model?: string }) =>
-    post<typeof body, { id: number; status: string }>('/api/tasks', body),
   activity: (params: {
     granularity: ActivityGranularity;
     buckets: number;
@@ -1961,7 +1922,6 @@ export const api = {
   },
   liveSessions: () => get<{ items: LiveSession[] }>('/api/sessions/live'),
   attention:    () => get<{ items: AttentionItem[] }>('/api/attention'),
-  pendingDecisions: () => get<{ items: PendingDecision[] }>('/api/decisions/pending'),
   byProject:    (range: Range = 'today', limit = 8) =>
     get<{ items: ProjectRow[] }>(`/api/sessions/by-project?range=${range}&limit=${limit}`),
   byTool:       (range: Range = 'today', limit = 8) =>
@@ -2186,8 +2146,7 @@ export type RuntimeCapability =
   | 'subagents_anthropic_style'
   | 'goals_codex_style'
   | 'prompt_cache_anthropic'
-  | 'extended_thinking'
-  | 'task_dispatcher';
+  | 'extended_thinking';
 
 export type RuntimeLifecycleStatus =
   | 'active'

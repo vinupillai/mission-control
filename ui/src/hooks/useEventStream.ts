@@ -83,9 +83,6 @@ export function useEventStream() {
         case 'attention':
           queryClient.setQueryData(['attention', runtime], ev.data);
           break;
-        case 'decisions-pending':
-          queryClient.setQueryData(['pending-decisions', runtime], ev.data);
-          break;
 
         // ── Range-parameterised aggregates ────────────────────────────
         case 'summary':
