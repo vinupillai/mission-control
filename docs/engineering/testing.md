@@ -98,11 +98,13 @@ When you add a new runtime:
 Run the harness while developing. Three terminals:
 
 ```bash
-# Terminal 1
-python3 scripts/server.py
-# Terminal 2
+# Terminal 1 — backend (mc serve --reload to auto-restart on Python edits)
+mc serve
+
+# Terminal 2 — Vite dev server (HMR for TSX edits)
 cd ui && npm run dev
-# Terminal 3
+
+# Terminal 3 — Playwright runs against the Vite dev server, which proxies to mc serve
 cd ui && npx playwright test --reporter=line --workers=1
 ```
 

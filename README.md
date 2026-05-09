@@ -22,6 +22,24 @@ Every screen, every feature, every endpoint is reachable in **at most 2 clicks**
 
 ---
 
+## CLI cheat sheet
+
+`./install.sh` symlinks `mc` into `~/.local/bin/`. Common commands:
+
+```bash
+mc serve                # boot the server + dashboard at http://127.0.0.1:8765/
+mc doctor               # 7 health checks; exits non-zero on red
+mc status               # server + sync + runtimes overview
+mc summary --range 7d   # KPIs for the active runtime
+mc tasks list           # dispatcher queue
+mc -r codex sessions    # observe a different runtime
+mc --json doctor | jq   # everything supports --json for scripting
+```
+
+Full reference (17 commands, every flag, every env var): [docs/operations/cli.md](docs/operations/cli.md).
+
+---
+
 ## What it does (one screen)
 
 ```
@@ -51,18 +69,15 @@ Workspace switcher pivots every screen onto the active runtime. Codex's tool-cos
 git clone <repo> mission-control
 cd mission-control
 ./install.sh
+mc serve
 
-# Backend
-python3 scripts/server.py
-
-# UI dev server (separate terminal)
-cd ui && npm install && npm run dev
-
-# Open
-open http://127.0.0.1:5173/
+# In another terminal
+open http://127.0.0.1:8765/
 ```
 
-First-run flow: → [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md).
+`./install.sh` is idempotent — Python deps, npm build, `mc` symlink, optional launchd plist. `mc serve` starts uvicorn and serves the dashboard at the same port; auto-builds `ui/dist/` on first run.
+
+First-run flow + dev mode (separate Vite HMR): → [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md).
 
 ---
 
@@ -71,7 +86,7 @@ First-run flow: → [docs/getting-started/quickstart.md](docs/getting-started/qu
 - **Backend:** Python 3.10+, FastAPI, SQLite WAL, raw SQL only.
 - **Frontend:** Vite + React 18 + TS + Tailwind + TanStack Router + React Query + Framer Motion + lucide-react.
 - **Storage:** Single `~/.mission-control/mission-control.db`.
-- **Bind:** `127.0.0.1:8765` (FastAPI), `127.0.0.1:5173` (Vite dev).
+- **Bind:** `127.0.0.1:8765` (FastAPI serves both API + built UI; Vite dev on `:5173` only when hacking the UI).
 
 Detailed prerequisites + version pins: → [docs/getting-started/setup.md](docs/getting-started/setup.md).
 

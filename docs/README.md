@@ -8,7 +8,7 @@ Welcome. This is the documentation home — every screen, every feature, every a
 | [Features →](features/)                | Every hub, every screen, every widget — what it shows and how to read it                      | "What does this screen mean?" / "Where do I find X?"                                        |
 | [Architecture →](architecture/)        | System shape, runtime adapter pattern, database, ingest pipeline, visualisation grammar       | Touching internals; adding a new runtime, table, endpoint, or chart primitive               |
 | [Reference →](reference/)              | API endpoint catalogue + glossary                                                             | Building a new endpoint or looking up a term                                                |
-| [Operations →](operations/)            | Day-to-day commands; security posture                                                         | Backups, restarts, debugging, security review                                               |
+| [Operations →](operations/)            | Day-to-day commands; the [`mc` CLI](operations/cli.md); security posture                       | Backups, restarts, debugging, security review, scripting / cron                             |
 | [Engineering →](engineering/)          | Coding rules + Playwright test harness                                                        | Authoring a PR                                                                              |
 
 ---

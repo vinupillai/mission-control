@@ -1,18 +1,18 @@
 ---
 purpose: install Mission Control and open the dashboard for the first time
 canonical_for: first-run setup
-loads_with: 60-setup.md (deeper install) · 13-runtime-lifecycle.md (the Discovery flow once installed)
+loads_with: setup.md (deeper install) · ../features/runtime-lifecycle.md (the Discovery flow once installed)
 ---
 
 # Quickstart
 
-The five-minute path from clone to dashboard.
+Five-minute path from clone to populated dashboard.
 
 ## Prerequisites
 
 - macOS (Linux works for the FastAPI backend; the launchd dispatcher needs porting).
-- Python ≥ 3.10. Verify: `python3 --version`.
-- Node ≥ 22 (pinned for macOS 11 compatibility — see `60-setup.md` for the reasoning).
+- **Python ≥ 3.10**. Verify: `python3 --version`. macOS-shipped 3.9 won't work — use brew or pyenv.
+- **Node ≥ 22**. Pinned for macOS 11 compatibility — see [setup.md](setup.md) for the reasoning.
 - At least one runtime CLI installed: Claude Code (`npm i -g @anthropic-ai/claude-code`) or Codex (`npm i -g @openai/codex`).
 
 ## Install
@@ -23,39 +23,52 @@ cd mission-control
 ./install.sh
 ```
 
-`install.sh` does all of:
-- Creates `~/.mission-control/` for the SQLite store.
-- Installs Python deps via `pip install -r requirements.txt`.
-- Registers two launchd jobs (`com.missioncontrol.dispatcher`, `com.missioncontrol.notifier`) — opt-out via `--no-launchd`.
+`./install.sh` is idempotent — re-running upgrades deps and rebuilds the UI; never destroys `.env`, the database, or a symlink that points elsewhere. It does, in order:
+
+1. Verifies prerequisites (Python ≥ 3.10, Node ≥ 22 unless `--skip-ui`).
+2. Creates `~/.mission-control/` for the SQLite store (honours `MC_DATA_DIR`).
+3. Scaffolds `.env` (chmod 600) — only when no `.env` exists yet.
+4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected).
+5. Builds the frontend (`cd ui && npm install && npm run build`).
+6. Symlinks `bin/mc` into `~/.local/bin/mc` so the CLI is on your PATH.
+7. Optionally registers a launchd plist for the dispatcher (skipped when `scripts/mission-control/heartbeat.py` is absent or `--no-launchd` is passed).
+
+Useful flags: `--no-launchd`, `--bin-dir DIR`, `--skip-ui`, `--skip-deps`.
+
+If `~/.local/bin` isn't on your `$PATH`, the installer prints the line you need to add to your shell rc.
 
 ## Run
 
 ```bash
-# Backend (terminal 1)
-python3 scripts/server.py
+mc serve
 ```
 
-Wait for the line `Application startup complete.` Then:
+That's it. `mc serve` starts uvicorn against `scripts/server.py` on `127.0.0.1:8765` and serves the dashboard at the same port. Open `http://127.0.0.1:8765/`.
 
-```bash
-# UI dev server (terminal 2)
-cd ui && npm install && npm run dev
-```
-
-Open `http://127.0.0.1:5173/`. The Vite dev server proxies `/api/*` to the backend on `127.0.0.1:8765`.
+`mc serve` rebuilds `ui/dist/` automatically if it's missing, so the very first run after a clone may take ~30s while npm runs. Subsequent runs skip the build (or pass `--no-build` to skip explicitly). For backend hacking with auto-restart: `mc serve --reload`.
 
 ## First-run flow
 
 If no runtimes have ever been ingested, the app redirects to `/onboarding` (the Discovery page). You'll see one card per registered runtime:
 
 - **Detected** — Claude Code at `~/.claude/projects/`, Codex at `~/.codex/sessions/`. Click **Add** → card flips to *paused*. Click **Resume** → ingest fires immediately. The card pulses `chart-1` while ingesting (3–8 s for typical workspaces), then settles to `chart-2` (tracking).
-- **Not installed** — dashed-border card with a `npm i -g …` install hint. Run the command, then click "Refresh detection".
+- **Not installed** — dashed-border card with an `npm i -g …` install hint. Run the command, then click "Refresh detection".
 
 After at least one runtime is active, navigate to `/today`. The KPI strip populates within one ingest cycle.
 
-Full lifecycle semantics + every UX flow: [`13-runtime-lifecycle.md`](13-runtime-lifecycle.md).
+Full lifecycle semantics + every UX flow: [Runtime lifecycle](../features/runtime-lifecycle.md).
 
 ## Verify
+
+The CLI is the fastest verification path:
+
+```bash
+mc doctor       # 7 health checks; exits 1 on red
+mc status       # server up? sync timestamp? runtimes?
+mc summary      # today's KPIs from the dashboard, in your terminal
+```
+
+Or, equivalently, talk to the API directly:
 
 ```bash
 curl -s http://127.0.0.1:8765/api/health | python3 -m json.tool
@@ -64,23 +77,30 @@ curl -s 'http://127.0.0.1:8765/api/runtimes' | python3 -m json.tool
 
 The first should return `{"ok": true, ...}`; the second lists every registered runtime with `lifecycle_status`, `present`, `version`, `capabilities`.
 
-## Production build
+## Development mode (only if you're hacking on the UI)
+
+If you're editing TSX and want hot-module reload:
 
 ```bash
-cd ui && npm run build       # writes ui/dist/
-git add ui/dist && git commit -m "chore: rebuild dist"
+# Terminal 1 — backend
+mc serve
+
+# Terminal 2 — Vite dev server with HMR
+cd ui && npm run dev
 ```
 
-Once committed, you can run `python3 scripts/server.py` directly without the Vite dev server — the backend serves `ui/dist/` as static files at `http://127.0.0.1:8765/`.
+Open `http://127.0.0.1:5173/`. Vite proxies `/api/*` to the backend on `127.0.0.1:8765`. You don't need this for normal use — `mc serve` already serves the production-built dashboard.
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `Address already in use` on 8765 | Old server still running | `lsof -nP -iTCP:8765 -sTCP:LISTEN` then kill the PID |
-| Today shows zeros | No active runtimes | `/onboarding` → Add a runtime |
+| `Address already in use` on 8765 | Old server still running | `lsof -nP -iTCP:8765 -sTCP:LISTEN` then kill the PID; or `mc serve --port 8766` |
+| Today shows zeros | No active runtimes | `/onboarding` → Add a runtime (or `mc doctor` to confirm) |
 | Codex shows `discovered` even though installed | Codex CLI never run | Run `codex` once to populate `~/.codex/sessions/` |
-| 422 from `/api/summary` | Missing `?runtime=` | Every data endpoint requires it (`15-multi-runtime-seam.md`) |
-| Fresh DB but Today still empty | Background sync not yet completed | Wait ≤120s, or click `/onboarding` → Rescan all runtimes |
+| 422 from `/api/summary` | Missing `?runtime=` | Every data endpoint requires it. The CLI sends it automatically. |
+| Fresh DB but Today still empty | Background sync not yet completed | `mc sync` to trigger immediately, or wait ≤120s |
+| `mc: command not found` | `~/.local/bin` not on PATH | Re-run `./install.sh` (it warns); or add `export PATH="$HOME/.local/bin:$PATH"` to your shell rc |
+| `mc serve` builds the UI on every start | `ui/dist` is missing | First run only. After the build commits, subsequent boots skip the build. |
 
-Deeper ops + macOS-specific gotchas: [`60-setup.md`](60-setup.md) and [`61-operations.md`](61-operations.md).
+Deeper ops + macOS-specific gotchas: [setup.md](setup.md) and [../operations/README.md](../operations/README.md).

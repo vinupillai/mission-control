@@ -11,9 +11,14 @@ Day-to-day commands for running Mission Control.
 ## Server
 
 ```bash
-# Start
-python3 scripts/server.py
-# (or, when launchd-managed, the agent auto-starts)
+# Start (preferred — auto-builds UI if needed)
+mc serve
+
+# Start in the background, redirect logs
+nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
+
+# Health check (or use mc doctor — same info, more checks)
+mc status
 
 # Stop
 lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
@@ -21,10 +26,13 @@ lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
 # Restart
 lsof -nP -iTCP:8765 -sTCP:LISTEN | awk 'NR==2 {print $2}' | xargs -r kill
 sleep 1
-nohup python3 scripts/server.py > /tmp/mission-control-server.log 2>&1 &
+nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
 
 # Logs
 tail -f /tmp/mission-control-server.log
+
+# Equivalent without the CLI (e.g. for systemd / launchd)
+python3 scripts/server.py     # honours MC_PORT, no auto-build
 ```
 
 ## Dispatcher
@@ -75,11 +83,11 @@ The session log files on disk are NOT touched — re-adding the runtime later re
 
 ```bash
 # View current state
-curl -s 'http://127.0.0.1:8765/api/rates' | jq .
+mc rates
 
 # Reset cache + force refetch from upstream
 rm ~/.mission-control/rates-cache.json
-curl -s -X POST 'http://127.0.0.1:8765/api/rates/refresh?force=true' | jq .
+mc rates --refresh --force
 ```
 
 Auto-refreshes every 24 h. The cache lives in `~/.mission-control/rates-cache.json` so a server restart doesn't re-fetch.
@@ -92,10 +100,10 @@ CLI:
 
 ```bash
 # Rescan all
-curl -X POST 'http://127.0.0.1:8765/api/sync?force=true'
+mc sync --force
 
 # Rescan one
-curl -X POST 'http://127.0.0.1:8765/api/sync?force=true&runtime=claude_code'
+mc -r claude_code sync --force --scope-runtime
 ```
 
 Force-rescan clears that runtime's `sync_state` rows, then re-parses every session log file end-to-end. Takes 3–8 s for typical workspaces (50 sessions, ~300 MB JSONL).

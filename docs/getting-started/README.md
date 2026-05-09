@@ -5,15 +5,18 @@ The path from clone to a populated dashboard.
 | Doc                              | When to read                                                                                                  |
 | :------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | [Quick start](quickstart.md)     | Five-minute install + first run                                                                               |
-| [Setup](setup.md)                | Comprehensive: prerequisites, launchd dispatcher, Telegram bridge, Engineer 360 SDK, env vars, file layout    |
+| [Setup](setup.md)                | Comprehensive: prerequisites, install.sh flags, launchd dispatcher, Telegram bridge, Engineer 360 SDK, env vars, file layout |
+| [CLI (`mc`) →](../operations/cli.md) | Every command, every flag, env vars, exit codes, examples                                                  |
 
 ## The flow
 
-1. Clone the repo, run `./install.sh`. Python deps install, launchd jobs register, `~/.mission-control/` directory created.
-2. Start the backend (`python3 scripts/server.py`) and the UI dev server (`cd ui && npm run dev`).
-3. Open `http://127.0.0.1:5173/`.
+1. Clone the repo, run `./install.sh`. Python deps install, UI builds, `~/.mission-control/` directory created, `mc` symlinked into `~/.local/bin/`.
+2. Run `mc serve`. The FastAPI server boots on `127.0.0.1:8765` and serves the dashboard at the same port.
+3. Open `http://127.0.0.1:8765/`.
 4. First-run redirect lands you on `/onboarding` (the Discovery surface). Add at least one runtime → Activate → wait 3–8 s for the initial ingest.
 5. Continue to `/today`. The dashboard is populated.
+
+Verify from your terminal at any point: `mc doctor` (seven health checks, exits non-zero on red) or `mc status` (server + sync + runtimes overview).
 
 ## Prerequisites
 
