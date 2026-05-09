@@ -69,11 +69,14 @@ export function useTodayCostTimeline() {
  * (fixed cutoffs anchored to typical Claude Code profiles). Surfaced
  * to the UI as a toggle so the user can compare modes. */
 export function useModelFit(range: Range = '7d', calibration: 'percentile' | 'static' = 'percentile') {
+  // SSE-pushed via `model-fit` event for the default (7d, percentile)
+  // shape; other selections fall back to the safety-net poll.
   return useRuntimeQuery({
     queryKey: ['model-fit', range, calibration],
     queryFn: () => api.modelFit(range, calibration),
     refetchInterval: 60_000,
     staleTime: 30_000,
+    placeholderData: (prev) => prev,
     retry: 1,
   });
 }
@@ -140,12 +143,15 @@ export function useSummary(range: Range, enabled = true) {
 }
 
 export function useUsage(range: Range, enabled = true) {
+  // SSE-pushed via `usage-tokens` events; 60 s polling is the
+  // disconnected fallback.
   return useRuntimeQuery({
     queryKey: ['usage', range],
     queryFn: () => api.usage(range),
-    refetchInterval: 30_000,
-    staleTime: 15_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     enabled,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -156,6 +162,7 @@ export function useHeatmap(days: number = 30, enabled = true) {
     refetchInterval: 60_000,
     staleTime: 30_000,
     enabled,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -199,46 +206,41 @@ export function useHasLiveSessions(): boolean {
 }
 
 export function useSession(id: string | null) {
-  const live = useIsLive(id);
+  // SSE pushes the payload for every live session after each sync.
+  // Closed sessions are frozen — 60 s fallback covers any post-render
+  // backfill ingestion.
   return useRuntimeQuery({
     queryKey: ['session', id],
     queryFn: () => api.session(id!),
     enabled: !!id,
-    // Live: 5 s cadence so the detail page tracks the live stream.
-    // Closed: 30 s fallback for the rare case where ingest catches up
-    // post-render (e.g. session ended seconds before page load).
-    refetchInterval: live ? 5_000 : 30_000,
-    staleTime: live ? 2_000 : 15_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
   });
 }
 
 /* Per-turn cumulative series for KPI tile sparklines on `/session/$id`.
- * Drives within-session evolution (tokens / cost / tool calls / errors /
- * cache hit) instead of the daily-aggregate input that collapses to a
- * single dot for same-day sessions. Live cadence matches `useSession`. */
+ * SSE-pushed via `session-series` event for live ids; 60 s fallback. */
 export function useSessionSeries(id: string | null) {
-  const live = useIsLive(id);
   return useRuntimeQuery({
     queryKey: ['session-series', id],
     queryFn: () => api.sessionSeries(id!),
     enabled: !!id,
-    refetchInterval: live ? 5_000 : false,
-    staleTime: live ? 2_000 : 30_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     placeholderData: (prev) => prev,
   });
 }
 
 export function useSessionErrors(id: string | null) {
-  const live = useIsLive(id);
+  // SSE-pushed via `session-errors` event for live ids; 60 s fallback.
   return useRuntimeQuery({
     queryKey: ['session-errors', id],
     queryFn: () => api.sessionErrors(id!),
     enabled: !!id,
-    // Errors stream in alongside tool calls — re-fetch on the same live
-    // cadence as the parent session so a freshly-thrown error appears
-    // within ~5 s. Closed session: no polling, long staleTime.
-    refetchInterval: live ? 5_000 : false,
-    staleTime: live ? 2_000 : 30_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -252,15 +254,12 @@ export function useToolDetail(name: string | null) {
 }
 
 export function useContextDecay(range: Range = '30d', bucketSize: number = 50) {
-  const live = useHasLiveSessions();
+  // SSE-driven (see `useEventStream`); 60 s is the disconnected fallback.
   return useRuntimeQuery({
     queryKey: ['context-decay', range, bucketSize],
     queryFn: () => api.contextDecay(range, bucketSize),
-    // Live: 30 s — same throttle as Context Degradation since the
-    // bucket math is heavier than the simpler health / cache reads.
-    // Closed: 5-minute cadence (the original default).
-    refetchInterval: live ? 30_000 : 5 * 60_000,
-    staleTime: live ? 15_000 : 2 * 60_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     placeholderData: (prev) => prev,
   });
 }
@@ -541,11 +540,25 @@ export const useLiveSessionsRolling = (sessionIds: string[]) => {
 };
 
 export const useAttention = () => {
-  return useRuntimeQuery({ queryKey: ['attention'], queryFn: api.attention, refetchInterval: 15_000, staleTime: 5_000 });
+  // SSE-pushed via `attention` event; 60 s is the disconnected fallback.
+  return useRuntimeQuery({
+    queryKey: ['attention'],
+    queryFn: api.attention,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
+  });
 };
 
 export const usePendingDecisions = () => {
-  return useRuntimeQuery({ queryKey: ['pending-decisions'], queryFn: api.pendingDecisions, refetchInterval: 15_000, staleTime: 5_000 });
+  // SSE-pushed via `decisions-pending` event; 60 s fallback.
+  return useRuntimeQuery({
+    queryKey: ['pending-decisions'],
+    queryFn: api.pendingDecisions,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
+  });
 };
 
 export const useByProject = (range: Range = 'today', limit = 8) => {
@@ -568,82 +581,65 @@ export const useHourMatrix = (days = 14) => {
   return useRuntimeQuery({ queryKey: ['hour-matrix', days], queryFn: () => api.hourMatrix(days), refetchInterval: 5 * 60_000, staleTime: 60_000 });
 };
 
-/* Context-hub tabs (Health / Degradation / Cache) flip cadence based on
- * whether any session is currently live. While someone's actively
- * burning tokens, these aggregates evolve every few seconds and the
- * user wants the dashboard to reflect that without a refresh. When
- * everything's idle, the underlying numbers don't change quickly —
- * back off to the slower defaults to save work. Same `useLiveSessions`
- * 5 s poll as the per-session detail; subscribing here is free. */
+/* Context-hub tabs (Health / Degradation / Cache). All three are now
+ * pushed via SSE (see `useEventStream`); the cadence below is just a
+ * safety-net poll for when the stream is disconnected. */
 export const useCacheInsights = (range: Range = '30d') => {
-  const live = useHasLiveSessions();
   return useRuntimeQuery({
     queryKey: ['cache-insights', range],
     queryFn: () => api.cacheInsights(range),
-    refetchInterval: live ? 10_000 : 60_000,
-    staleTime: live ? 5_000 : 30_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     placeholderData: (prev) => prev,
   });
 };
 
 export const useContextHealth = (range: Range = '7d') => {
-  const live = useHasLiveSessions();
   return useRuntimeQuery({
     queryKey: ['context-health', range],
     queryFn: () => api.contextHealth(range),
-    refetchInterval: live ? 10_000 : 60_000,
-    staleTime: live ? 5_000 : 30_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     placeholderData: (prev) => prev,
   });
 };
 
 export const useContextDegradation = (range: Range = '30d', project?: string) => {
-  const live = useHasLiveSessions();
   return useRuntimeQuery({
     queryKey: ['context-degradation', range, project ?? null],
     queryFn: () => api.contextDegradation(range, project),
-    // Degradation is heavier (full-window stats); stay at 30 s when
-    // live rather than 10 s so we don't pile up server work. Closed:
-    // 5-minute cadence — these stats don't change once sessions end.
-    refetchInterval: live ? 30_000 : 5 * 60_000,
-    staleTime: live ? 15_000 : 60_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     placeholderData: (prev) => prev,
   });
 };
 
 export function useSessionReplay(id: string | null, maxEvents: number = 3000) {
-  const live = useIsLive(id);
+  // SSE-pushed via `session-replay` event for live ids; 60 s fallback.
+  // Default maxEvents (3000) is the only shape pushed — pickers above
+  // that fall back to the safety-net poll.
   return useRuntimeQuery({
     queryKey: ['session-replay', id, maxEvents],
     queryFn: () => api.sessionReplay(id!, maxEvents),
     enabled: !!id,
-    // Live: 5 s cadence so the event timeline grows under the user's
-    // cursor. Closed: 30 s staleTime, no polling — the JSONL is frozen.
-    refetchInterval: live ? 5_000 : false,
-    staleTime: live ? 2_000 : 30_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
     // Keep the previous response visible while a new max_events fetch is
     // in flight. Without this, flipping the picker from 3k → 10k unmounts
-    // the whole replay surface and the page flashes its skeleton — feels
-    // like a full-screen reload. With placeholderData, the old timeline
-    // stays put, isFetching flips true (drives the inline 'loading…'
-    // marker on the picker), and the swap is silent. Same property
-    // doubles as a "no flash on live re-fetch" guarantee.
+    // the whole replay surface and the page flashes its skeleton.
     placeholderData: (prev) => prev,
   });
 }
 
 export function useSessionComposition(id: string | null) {
-  const live = useIsLive(id);
+  // SSE-pushed via `session-composition` event for live ids; 60 s fallback.
   return useRuntimeQuery({
     queryKey: ['session-composition', id],
     queryFn: () => api.sessionComposition(id!),
     enabled: !!id,
-    // Live: composition (system / tool defs / files / messages roll-up)
-    // shifts as the session ingests new turns — poll at 5 s. Closed:
-    // immutable for a finished session, cache aggressively (5 min stale)
-    // since revisits should not refetch.
-    refetchInterval: live ? 5_000 : false,
-    staleTime: live ? 2_000 : 5 * 60_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -737,11 +733,13 @@ export const useHarnessDetectors = (enabled = true) => {
 };
 
 export const useHarnessCharter = (enabled = true) => {
+  // SSE-pushed via `harness-charter` event; 60 s is the disconnected fallback.
   return useRuntimeQuery({
     queryKey: ['harness-charter'],
     queryFn: api.harnessCharter,
     refetchInterval: 60_000,
     staleTime: 30_000,
+    placeholderData: (prev) => prev,
     enabled,
   });
 };

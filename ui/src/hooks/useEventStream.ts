@@ -58,22 +58,109 @@ export function useEventStream() {
       // Map server event types → React Query keys. The runtime suffix
       // mirrors what `useRuntimeQuery` appends to its queryKey, so
       // setQueryData here rebinds the exact same cache slot the
-      // existing hooks read from.
-      switch (event.type) {
+      // existing hooks read from. New surfaces just add a `case`.
+      const ev = event as {
+        type: string;
+        data?: unknown;
+        range?: string;
+        session_id?: string;
+        limit?: number;
+      };
+      switch (ev.type) {
+        // ── Live-card / hero surfaces ─────────────────────────────────
         case 'live-sessions':
-          queryClient.setQueryData(['live-sessions', runtime], event.data);
-          break;
-        case 'summary':
-          // Only `today` is pushed today; older ranges keep polling.
-          if (event.range === 'today') {
-            queryClient.setQueryData(['summary', 'today', runtime], event.data);
-          }
+          queryClient.setQueryData(['live-sessions', runtime], ev.data);
           break;
         case 'today-cost-timeline':
-          queryClient.setQueryData(['today', 'cost-timeline', runtime], event.data);
+          queryClient.setQueryData(['today', 'cost-timeline', runtime], ev.data);
           break;
-        // Future cases: 'session', 'session-series', 'cache-insights',
-        // 'context-health', 'context-degradation', 'model-fit'…
+        case 'now-pulse':
+          // Server publisher emits the pooled (no session_id, no model)
+          // shape. Per-session/per-model now-pulse calls keep their own
+          // 5 s polling cadence — SSE only covers the pooled view.
+          queryClient.setQueryData(['now-pulse', null, null, runtime], ev.data);
+          break;
+        case 'attention':
+          queryClient.setQueryData(['attention', runtime], ev.data);
+          break;
+        case 'decisions-pending':
+          queryClient.setQueryData(['pending-decisions', runtime], ev.data);
+          break;
+
+        // ── Range-parameterised aggregates ────────────────────────────
+        case 'summary':
+          if (ev.range) queryClient.setQueryData(['summary', ev.range, runtime], ev.data);
+          break;
+        case 'cache-insights':
+          if (ev.range) queryClient.setQueryData(['cache-insights', ev.range, runtime], ev.data);
+          break;
+        case 'context-health':
+          if (ev.range) queryClient.setQueryData(['context-health', ev.range, runtime], ev.data);
+          break;
+        case 'context-degradation':
+          if (ev.range) {
+            queryClient.setQueryData(['context-degradation', ev.range, null, runtime], ev.data);
+          }
+          break;
+        case 'usage-tokens':
+          if (ev.range) queryClient.setQueryData(['usage', ev.range, runtime], ev.data);
+          break;
+
+        // ── Single-config aggregates ──────────────────────────────────
+        case 'context-decay':
+          queryClient.setQueryData(['context-decay', '30d', 50, runtime], ev.data);
+          break;
+        case 'usage-heatmap':
+          queryClient.setQueryData(['heatmap', 30, runtime], ev.data);
+          break;
+        case 'model-fit':
+          queryClient.setQueryData(['model-fit', '7d', 'percentile', runtime], ev.data);
+          break;
+        case 'patterns-intelligence':
+          // Server publisher uses the default range (30d). Other ranges fall
+          // back to the hook's safety-net poll.
+          queryClient.setQueryData(['patterns-intelligence', '30d', runtime], ev.data);
+          break;
+        case 'harness-charter':
+          queryClient.setQueryData(['harness-charter', runtime], ev.data);
+          break;
+
+        // ── Sessions list ─────────────────────────────────────────────
+        case 'sessions':
+          // Hook keyspace: ['sessions', SessionsQuery, runtime]. We push
+          // the two most-mounted shapes — recent-30d and today.
+          if (ev.range === '30d' && ev.limit === 20) {
+            queryClient.setQueryData(
+              ['sessions', { range: '30d', limit: 20, offset: 0, sort: 'recent' }, runtime],
+              ev.data,
+            );
+          } else if (ev.range === 'today' && ev.limit === 20) {
+            queryClient.setQueryData(
+              ['sessions', { range: 'today', limit: 20, offset: 0, sort: 'recent' }, runtime],
+              ev.data,
+            );
+          }
+          break;
+
+        // ── Per-session surfaces ──────────────────────────────────────
+        case 'session':
+          if (ev.session_id) queryClient.setQueryData(['session', ev.session_id, runtime], ev.data);
+          break;
+        case 'session-series':
+          if (ev.session_id) queryClient.setQueryData(['session-series', ev.session_id, runtime], ev.data);
+          break;
+        case 'session-errors':
+          if (ev.session_id) queryClient.setQueryData(['session-errors', ev.session_id, runtime], ev.data);
+          break;
+        case 'session-composition':
+          if (ev.session_id) queryClient.setQueryData(['session-composition', ev.session_id, runtime], ev.data);
+          break;
+        case 'session-replay':
+          if (ev.session_id) {
+            // Hook key includes maxEvents; we push the default (3000).
+            queryClient.setQueryData(['session-replay', ev.session_id, 3000, runtime], ev.data);
+          }
+          break;
       }
     };
 

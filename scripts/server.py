@@ -337,29 +337,109 @@ def _publish_post_sync_payloads(runtime_id: str) -> None:
     """Build and publish the SSE payloads for a runtime after a sync.
     Called once per runtime per sync, only when subscribers exist.
     Each payload mirrors the shape of its corresponding REST endpoint
-    so `setQueryData` can drop it straight into the React Query cache."""
+    so `setQueryData` can drop it straight into the React Query cache.
+
+    Coverage map — every surface a live session can change:
+
+      Live-card surfaces:
+        live-sessions, summary(today/7d/30d/all),
+        today-cost-timeline, now-pulse, attention,
+        decisions-pending, sessions(today/30d).
+
+      Aggregate surfaces (Context hub + Today hub):
+        cache-insights(today/7d/30d/all),
+        context-health(today/7d/30d/all),
+        context-degradation(7d/30d/all),
+        context-decay(default),
+        usage-tokens(today/7d/30d/all),
+        usage-heatmap(default),
+        model-fit(7d), patterns-intelligence(default).
+
+      Per-live-session surfaces (only for ids in the live list):
+        session, session-series, session-errors, session-composition,
+        session-replay.
+
+      Harness:
+        harness-charter (current state — heavy enough that we cap to
+                         when a session is active to avoid every-tick
+                         recomputation).
+
+    Errors are swallowed per-publish so one broken handler doesn't
+    cancel the rest. The client's polling fallback (60 s) recovers any
+    skipped event."""
     from events import BROKER  # noqa: PLC0415
 
-    # Live-sessions payload — same shape as `/api/sessions/live`.
-    try:
-        live = sessions_live(runtime=runtime_id)
-        BROKER.publish(runtime_id, {"type": "live-sessions", "data": live})
-    except Exception:
-        pass
+    def _push(event_type: str, data: Any, **extra: Any) -> None:
+        BROKER.publish(runtime_id, {"type": event_type, "data": data, **extra})
 
-    # Today summary — same shape as `/api/summary?range=today`.
-    try:
-        s = summary(range="today", runtime=runtime_id)
-        BROKER.publish(runtime_id, {"type": "summary", "range": "today", "data": s})
-    except Exception:
-        pass
+    def _try(event_type: str, fn: Any, **extra: Any) -> None:
+        try:
+            data = fn()
+            if data is not None:
+                _push(event_type, data, **extra)
+        except Exception:
+            pass
 
-    # Today's cost timeline — feeds the hero strip's live curve.
+    # ── Live-card / hero surfaces ──────────────────────────────────────
+    _try("live-sessions",       lambda: sessions_live(runtime=runtime_id))
+    _try("today-cost-timeline", lambda: today_cost_timeline(runtime=runtime_id))
+    _try("now-pulse",           lambda: now_pulse(runtime=runtime_id))
+    _try("attention",           lambda: attention(runtime=runtime_id))
+    _try("decisions-pending",   lambda: decisions_pending())
+
+    # ── Range-parameterised surfaces — push every range the UI consumes
+    # so the client's setQueryData hits whichever queryKey is mounted.
+    for rng in ("today", "7d", "30d", "all"):
+        _try("summary", lambda r=rng: summary(range=r, runtime=runtime_id), range=rng)
+        _try("cache-insights", lambda r=rng: cache_insights(range=r, runtime=runtime_id), range=rng)
+        _try("context-health", lambda r=rng: context_health(range=r, runtime=runtime_id), range=rng)
+        _try("usage-tokens", lambda r=rng: usage_tokens(range=r, runtime=runtime_id), range=rng)
+    for rng in ("7d", "30d", "all"):
+        _try("context-degradation",
+             lambda r=rng: context_degradation(range=r, project=None, runtime=runtime_id),
+             range=rng)
+
+    # ── Single-config aggregate surfaces ───────────────────────────────
+    _try("context-decay",          lambda: context_decay(range="30d", bucket_size=50, runtime=runtime_id))
+    _try("usage-heatmap",          lambda: heatmap(days=30, runtime=runtime_id))
+    _try("model-fit",              lambda: model_fit(range="7d", runtime=runtime_id, calibration="percentile"))
+    _try("patterns-intelligence",  lambda: patterns_intelligence(runtime=runtime_id))
+    _try("harness-charter",        lambda: harness_charter(runtime=runtime_id))
+
+    # ── Sessions list — drives /today's recent-sessions card and the
+    # Library history tab. Push the most-mounted shape (last 30d, 20 rows).
+    _try("sessions",
+         lambda: sessions(range="30d", limit=20, offset=0, project=None, model=None, q=None, sort="recent", runtime=runtime_id),
+         range="30d", limit=20)
+    _try("sessions",
+         lambda: sessions(range="today", limit=20, offset=0, project=None, model=None, q=None, sort="recent", runtime=runtime_id),
+         range="today", limit=20)
+
+    # ── Per-live-session surfaces ─────────────────────────────────────
+    # Only sessions that are currently live can have new data; closed
+    # sessions are frozen and don't need pushed updates. Walking the
+    # live list is bounded (typically 1–3 sessions) so this is cheap.
     try:
-        ts = today_cost_timeline(runtime=runtime_id)
-        BROKER.publish(runtime_id, {"type": "today-cost-timeline", "data": ts})
+        live_list = sessions_live(runtime=runtime_id)
+        live_ids = [s.get("session_id") for s in (live_list.get("items") or []) if s.get("session_id")]
     except Exception:
-        pass
+        live_ids = []
+    for sid in live_ids:
+        _try("session",
+             lambda i=sid: session_detail(i, runtime=runtime_id),
+             session_id=sid)
+        _try("session-series",
+             lambda i=sid: session_series(i, runtime=runtime_id),
+             session_id=sid)
+        _try("session-errors",
+             lambda i=sid: session_errors(i, runtime=runtime_id),
+             session_id=sid)
+        _try("session-composition",
+             lambda i=sid: session_composition(i, runtime=runtime_id),
+             session_id=sid)
+        _try("session-replay",
+             lambda i=sid: session_replay(i, runtime=runtime_id),
+             session_id=sid)
 
 
 # ---------------------------------------------------------------------------
