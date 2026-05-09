@@ -1,9 +1,23 @@
 """Per-runtime pricing rate cards.
 
-Source of truth: LiteLLM's `model_prices_and_context_window.json`,
-fetched on a 24-hour cadence into `~/.mission-control/rates.cache.json`.
-No prices are hardcoded anywhere in the repo — if the cache is missing
-and the network is unreachable, costs render 0 with a "rates unavailable"
+Trust hierarchy:
+
+  1. **Authoritative** — vendor pricing pages (Anthropic, OpenAI). HTML
+     only; neither vendor publishes a machine-readable feed. The dashboard
+     shows these URLs prominently so the user can verify any number on
+     screen against the source of truth.
+  2. **Machine-readable mirror** — LiteLLM's `model_prices_and_context_window.json`,
+     a community-maintained transcription of vendor pricing. Auto-fetched on
+     a 24-hour cadence into `~/.mission-control/rates.cache.json`. Risk is
+     transcription delay / typo, not LiteLLM having its own pricing —
+     LiteLLM is a proxy library, not an LLM vendor.
+  3. **Manual override** — when the user spots a transcription discrepancy
+     against the authoritative page, `mc rates set` writes a `source='manual'`
+     row to `rate_history` that takes precedence and isn't overwritten by
+     subsequent cache fetches.
+
+No prices are hardcoded anywhere in the repo — if both the cache is empty
+and no manual rows exist, costs render 0 with a "rates unavailable"
 flag rather than a silent best-effort fallback.
 
 Two layers:
@@ -39,6 +53,21 @@ from .loader import (
     rates_for_provider,
     reset_cache,
 )
+
+# Per-provider authoritative pricing pages — HTML, not machine-readable.
+# These are the canonical sources of truth; LiteLLM's JSON is a transcription
+# of these. The dashboard surfaces both so the user can verify any rate.
+# Override per-provider via `MC_PRICING_URL_<PROVIDER>` env (e.g.
+# `MC_PRICING_URL_ANTHROPIC=https://docs.anthropic.com/...`) — useful when
+# a vendor reorganises their pricing site or a fork wants to point at a
+# pinned snapshot.
+import os as _os
+VENDOR_PRICING_URLS: dict[str, str] = {
+    "anthropic": _os.environ.get("MC_PRICING_URL_ANTHROPIC")
+                 or "https://www.anthropic.com/pricing",
+    "openai":    _os.environ.get("MC_PRICING_URL_OPENAI")
+                 or "https://openai.com/api/pricing",
+}
 from .fetcher import (
     cache_age_seconds,
     fetch_and_cache,
@@ -53,6 +82,8 @@ from .history import (
     init_schema as init_history_schema,
     record_history,
     seed_from_loader as seed_rate_history_from_loader,
+    set_manual_rate,
+    unset_manual_rate,
 )
 
 __all__ = [
@@ -72,6 +103,9 @@ __all__ = [
     "record_history",
     "reset_cache",
     "seed_rate_history_from_loader",
+    "set_manual_rate",
+    "unset_manual_rate",
     "upstream_url",
     "CACHE_PATH",
+    "VENDOR_PRICING_URLS",
 ]

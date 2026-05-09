@@ -433,27 +433,81 @@ def rates_status() -> dict[str, Any]:
 
 
 @app.get("/api/rates/models")
-def rates_models(provider: Optional[str] = Query(None)) -> dict[str, Any]:
+def rates_models(
+    scope: Literal["used", "provider", "all"] = Query("used"),
+    provider: Optional[str] = Query(None),
+    runtime: Optional[str] = Query(None),
+) -> dict[str, Any]:
     """Current per-model rates that cost computation actually uses.
 
     Reads from `rate_history` (the canonical source — same table the
     ingest path resolves rates against), picking the latest
-    `effective_from` row per (provider, model). Filterable by provider
-    so /system/rates can render Anthropic and OpenAI tabs without
-    re-fetching.
+    `effective_from` row per (provider, model).
 
-    Returns rate values in `$/M tokens`, paired with the source URL the
-    rate was fetched from and the date that rate took effect. The UI
-    surfaces these so a user can read "claude-opus-4-7 input is $5/M
-    since 1970-01-01, fetched from litellm/main/model_prices..." and
-    cross-check our numbers against the upstream JSON directly."""
+    `scope` controls which rows are returned:
+      * `used` (default) — only models that appear in `sessions.model`
+        for the current install. Each row carries `session_count` and
+        `last_used_at` so the user sees "what they're actually paying for".
+        When `runtime` is set, narrows further to that runtime's sessions.
+      * `provider` — every model under the active runtime's provider.
+        Useful when the user wants to see what other models cost (e.g.
+        considering switching from Opus to Sonnet).
+      * `all` — every (provider, model) row in `rate_history`.
+
+    `provider` and `runtime` are independent filters layered on top of
+    `scope`. The UI defaults to `scope=used` so the table shows only the
+    handful of models the user has consumed, not the 173-row LiteLLM
+    catalogue."""
     conn = connect()
     init_schema(conn)
-    where = ""
-    params: list[Any] = []
+
+    used_models: set[tuple[str, str]] = set()
+    used_meta: dict[tuple[str, str], dict[str, Any]] = {}
+    if scope == "used":
+        # Find every (provider, model) actually consumed. We don't store the
+        # provider on the session row, so derive it from the runtime via the
+        # adapter's `rates_provider`. Sessions whose runtime isn't registered
+        # (legacy rows) are skipped.
+        runtime_to_provider: dict[str, str] = {}
+        for rid in RUNTIME_REGISTRY.ids():
+            try:
+                rp = RUNTIME_REGISTRY.get(rid).rates_provider
+                if rp:
+                    runtime_to_provider[rid] = rp
+            except AttributeError:
+                pass
+        sess_where = "WHERE model IS NOT NULL AND model != '' AND model != '<synthetic>'"
+        sess_params: list[Any] = []
+        if runtime:
+            sess_where += " AND runtime = ?"
+            sess_params.append(runtime)
+        used_rows = conn.execute(
+            f"""SELECT runtime, model, COUNT(*) AS sessions, MAX(started_at) AS last_used
+                FROM sessions
+                {sess_where}
+                GROUP BY runtime, model""",
+            sess_params,
+        ).fetchall()
+        for r in used_rows:
+            prov = runtime_to_provider.get(r["runtime"])
+            if not prov:
+                continue
+            key = (prov, r["model"])
+            used_models.add(key)
+            # Multiple runtimes may map to the same provider in principle;
+            # accumulate counts across them so "used" is provider-scoped.
+            existing = used_meta.get(key, {"session_count": 0, "last_used_at": None})
+            existing["session_count"] += int(r["sessions"] or 0)
+            if r["last_used"] and (existing["last_used_at"] is None or r["last_used"] > existing["last_used_at"]):
+                existing["last_used_at"] = r["last_used"]
+            used_meta[key] = existing
+
+    where_parts: list[str] = []
+    where_params: list[Any] = []
     if provider:
-        where = "WHERE rh.provider = ?"
-        params.append(provider.lower())
+        where_parts.append("rh.provider = ?")
+        where_params.append(provider.lower())
+
     rows = conn.execute(
         f"""SELECT rh.provider, rh.model, rh.effective_from,
                    rh.input_per_m, rh.output_per_m,
@@ -468,13 +522,19 @@ def rates_models(provider: Optional[str] = Query(None)) -> dict[str, Any]:
               ON rh.provider = latest.provider
               AND rh.model = latest.model
               AND rh.effective_from = latest.max_eff
-            {where}
+            {('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''}
             ORDER BY rh.provider, rh.model""",
-        params,
+        where_params,
     ).fetchall()
     conn.close()
-    items = [
-        {
+
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        key = (r["provider"], r["model"])
+        if scope == "used" and key not in used_models:
+            continue
+        meta = used_meta.get(key, {"session_count": 0, "last_used_at": None})
+        items.append({
             "provider": r["provider"],
             "model": r["model"],
             "effective_from": r["effective_from"],
@@ -485,12 +545,36 @@ def rates_models(provider: Optional[str] = Query(None)) -> dict[str, Any]:
             "context_window": r["context_window"],
             "source": r["source"] or "cache",
             "recorded_at": r["recorded_at"],
-        }
-        for r in rows
-    ]
+            "session_count": meta["session_count"],
+            "last_used_at":  meta["last_used_at"],
+        })
+
+    if scope == "used":
+        items.sort(
+            key=lambda d: (-(d.get("session_count") or 0), d["provider"], d["model"]),
+        )
+    # Surface "used but no rate row" as a separate diagnostic so the UI
+    # can warn when an active model isn't in the rate table at all
+    # (would compute zero cost).
+    missing_rates = []
+    if scope == "used":
+        rate_keys = {(r["provider"], r["model"]) for r in rows}
+        for key, meta in used_meta.items():
+            if key not in rate_keys:
+                missing_rates.append({
+                    "provider": key[0],
+                    "model": key[1],
+                    "session_count": meta["session_count"],
+                    "last_used_at": meta["last_used_at"],
+                })
+    from runtimes.rates import VENDOR_PRICING_URLS  # noqa: PLC0415
     return {
+        "scope": scope,
         "items": items,
+        "missing_rates": missing_rates if scope == "used" else [],
         "upstream": _rates_upstream_url(),
+        "upstream_label": "LiteLLM (community-maintained machine-readable mirror)",
+        "vendor_pricing_urls": VENDOR_PRICING_URLS,
         "cache_state": _rates_cache_source(),
         "cache_age_seconds": _rates_cache_age(),
         "last_refresh": LAST_RATES_SYNC,
@@ -589,6 +673,80 @@ def rates_history(
         "items": items,
         "upstream": _rates_upstream_url(),
     }
+
+
+@app.post("/api/rates/manual")
+def rates_manual_set(body: dict[str, Any]) -> dict[str, Any]:
+    """Set a manual rate override for (provider, model). Subsequent cache
+    fetches won't overwrite it — `record_history` skips rows whose latest
+    history entry is `source='manual'`. Use when LiteLLM's transcription
+    disagrees with the vendor's pricing page and you trust the vendor.
+
+    Body: {provider, model, input_per_m?, output_per_m?, cache_read_per_m?,
+    cache_write_per_m?, context_window?, effective_from?}. Missing rate
+    fields inherit from the most recent existing row, so partial updates
+    work (e.g. `{provider, model, cache_write_per_m: 7.50}` to bump only
+    one bucket)."""
+    provider = (body.get("provider") or "").strip().lower()
+    model = (body.get("model") or "").strip()
+    if not provider or not model:
+        raise HTTPException(status_code=400, detail="provider + model required")
+
+    def _f(k: str) -> Optional[float]:
+        v = body.get(k)
+        if v is None or v == "":
+            return None
+        try:
+            return float(v)
+        except (TypeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=f"{k} must be numeric: {e}")
+
+    def _i(k: str) -> Optional[int]:
+        v = body.get(k)
+        if v is None or v == "":
+            return None
+        try:
+            return int(v)
+        except (TypeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=f"{k} must be integer: {e}")
+
+    from runtimes.rates import set_manual_rate  # noqa: PLC0415
+    conn = connect()
+    init_schema(conn)
+    try:
+        try:
+            row = set_manual_rate(
+                conn, provider, model,
+                input_per_m=_f("input_per_m"),
+                output_per_m=_f("output_per_m"),
+                cache_read_per_m=_f("cache_read_per_m"),
+                cache_write_per_m=_f("cache_write_per_m"),
+                context_window=_i("context_window"),
+                effective_from=body.get("effective_from"),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        conn.close()
+    return {"ok": True, "row": row}
+
+
+@app.delete("/api/rates/manual")
+def rates_manual_unset(
+    provider: str = Query(...),
+    model: str = Query(...),
+) -> dict[str, Any]:
+    """Remove every manual override row for (provider, model). After this,
+    the next cache fetch is allowed to write rows again — control returns
+    to LiteLLM. Returns the count of rows deleted (0 = nothing to remove)."""
+    from runtimes.rates import unset_manual_rate  # noqa: PLC0415
+    conn = connect()
+    init_schema(conn)
+    try:
+        result = unset_manual_rate(conn, provider, model)
+    finally:
+        conn.close()
+    return {"ok": True, **result}
 
 
 @app.post("/api/rates/refresh")

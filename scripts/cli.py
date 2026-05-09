@@ -122,6 +122,10 @@ def _get(server: str, path: str, **params: Any) -> Any:
 def _post(server: str, path: str, body: dict | None = None, **params: Any) -> Any:
     return _request(server, "POST", path, params=params, body=body or {})
 
+
+def _delete(server: str, path: str, **params: Any) -> Any:
+    return _request(server, "DELETE", path, params=params)
+
 # ── formatting ──────────────────────────────────────────────────────────
 
 
@@ -892,7 +896,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_rates(args: argparse.Namespace) -> int:
     if args.refresh:
         payload = _post(args.server, "/api/rates/refresh",
-                        params={"force": "true" if args.force else None})
+                        force=("true" if args.force else None))
     else:
         payload = _get(args.server, "/api/rates")
 
@@ -913,6 +917,55 @@ def cmd_rates(args: argparse.Namespace) -> int:
         print(f"  last       {_humanize_age(last.get('at'))}"
               + (f"  {dim('took ' + str(last.get('duration_ms')) + 'ms')}"
                  if last.get('duration_ms') is not None else ""))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_rates_set(args: argparse.Namespace) -> int:
+    """Manual rate override — POSTs to /api/rates/manual. Subsequent cache
+    fetches won't overwrite it. Use when LiteLLM's transcription disagrees
+    with the vendor's pricing page and you trust the vendor."""
+    body: dict[str, Any] = {"provider": args.provider, "model": args.model}
+    if args.input is not None:        body["input_per_m"] = args.input
+    if args.output is not None:       body["output_per_m"] = args.output
+    if args.cache_read is not None:   body["cache_read_per_m"] = args.cache_read
+    if args.cache_write is not None:  body["cache_write_per_m"] = args.cache_write
+    if args.context_window is not None: body["context_window"] = args.context_window
+    if args.effective_from:           body["effective_from"] = args.effective_from
+    payload = _post(args.server, "/api/rates/manual", body=body)
+
+    def render(p: dict) -> None:
+        row = p.get("row") or {}
+        print(f"{green('✓')} manual rate set: "
+              f"{row.get('provider')}/{row.get('model')}  effective_from={row.get('effective_from')}")
+        rates_line = (
+            f"in=${row.get('input_per_m')}/M  "
+            f"out=${row.get('output_per_m')}/M  "
+            f"cache_r=${row.get('cache_read_per_m')}/M  "
+            f"cache_w=${row.get('cache_write_per_m')}/M"
+        )
+        print(f"  {dim(rates_line)}")
+        print(dim("  cache fetches will skip this (provider, model) until `mc rates unset`"))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_rates_unset(args: argparse.Namespace) -> int:
+    """Remove every manual override row for (provider, model). Cache
+    fetches resume control."""
+    payload = _delete(args.server, "/api/rates/manual",
+                      provider=args.provider, model=args.model)
+
+    def render(p: dict) -> None:
+        n = p.get("deleted") or 0
+        if n == 0:
+            print(dim(f"  no manual rows for {args.provider}/{args.model}"))
+        else:
+            print(f"{green('✓')} removed {n} manual row{'s' if n != 1 else ''}: "
+                  f"{args.provider}/{args.model}")
+            print(dim("  next cache fetch may write a new row"))
 
     _emit(args, payload, render)
     return 0
@@ -1016,10 +1069,35 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="Filter by action kind")
     s.set_defaults(func=cmd_actions_log)
 
-    s = subs.add_parser("rates", help="Rate-card status / refresh")
+    s = subs.add_parser("rates", help="Rate-card status / refresh / manual override")
     s.add_argument("--refresh", action="store_true", help="Trigger a refresh")
     s.add_argument("--force", action="store_true", help="With --refresh: bypass freshness check")
     s.set_defaults(func=cmd_rates)
+    # Subcommands for manual overrides — kept on the same `rates` parser
+    # so users discover them via `mc rates --help`. Optional subcommands
+    # don't break bare `mc rates` invocation.
+    rates_sub = s.add_subparsers(dest="rates_cmd", metavar="<subcommand>")
+
+    sset = rates_sub.add_parser(
+        "set", help="Manual rate override (sticks until `mc rates unset`)"
+    )
+    sset.add_argument("--provider", required=True, choices=["anthropic", "openai"])
+    sset.add_argument("--model", required=True)
+    sset.add_argument("--input",       type=float, dest="input",       help="$ per M input tokens")
+    sset.add_argument("--output",      type=float, dest="output",      help="$ per M output tokens")
+    sset.add_argument("--cache-read",  type=float, dest="cache_read",  help="$ per M cache_read tokens")
+    sset.add_argument("--cache-write", type=float, dest="cache_write", help="$ per M cache_write tokens")
+    sset.add_argument("--context-window", type=int, dest="context_window")
+    sset.add_argument("--effective-from", dest="effective_from",
+                      help="YYYY-MM-DD (default: today UTC)")
+    sset.set_defaults(func=cmd_rates_set)
+
+    sunset = rates_sub.add_parser(
+        "unset", help="Remove manual override (cache fetches resume control)"
+    )
+    sunset.add_argument("--provider", required=True, choices=["anthropic", "openai"])
+    sunset.add_argument("--model", required=True)
+    sunset.set_defaults(func=cmd_rates_unset)
 
     tasks = subs.add_parser("tasks", help="Manage the dispatcher's task queue")
     tasks_sub = tasks.add_subparsers(dest="task_cmd", required=True, metavar="<subcommand>")

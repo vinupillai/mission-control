@@ -1762,11 +1762,26 @@ export type RateModel = {
   context_window: number | null;
   source: string;
   recorded_at: string | null;
+  session_count?: number;
+  last_used_at?: string | null;
+};
+
+export type RateScope = 'used' | 'provider' | 'all';
+
+export type MissingRate = {
+  provider: string;
+  model: string;
+  session_count: number;
+  last_used_at: string | null;
 };
 
 export type RatesModelsResponse = {
+  scope: RateScope;
   items: RateModel[];
+  missing_rates: MissingRate[];
   upstream: string;
+  upstream_label: string;
+  vendor_pricing_urls: Record<string, string>;
   cache_state: string;
   cache_age_seconds: number | null;
   last_refresh: {
@@ -1800,8 +1815,14 @@ export const api = {
   health:    () => get<Health>('/api/health'),
   system:    () => get<SystemIdentity>('/api/system'),
   rates:     () => get<{ source: string; cache_age_seconds: number | null; upstream: string; last_refresh: RatesModelsResponse['last_refresh'] }>('/api/rates'),
-  ratesModels: (provider?: string) =>
-    get<RatesModelsResponse>(`/api/rates/models${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`),
+  ratesModels: (opts: { scope?: RateScope; provider?: string; runtime?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.scope)    qs.set('scope', opts.scope);
+    if (opts.provider) qs.set('provider', opts.provider);
+    if (opts.runtime)  qs.set('runtime', opts.runtime);
+    const q = qs.toString();
+    return get<RatesModelsResponse>(`/api/rates/models${q ? `?${q}` : ''}`);
+  },
   ratesHistory: (limit: number = 200, provider?: string, model?: string) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (provider) qs.set('provider', provider);

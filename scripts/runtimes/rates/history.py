@@ -287,11 +287,18 @@ def record_history(conn: sqlite3.Connection, items: list[dict]) -> dict[str, int
     changed. First sight of a model writes with `effective_from='1970-01-01'`
     so any session ingested afterwards (regardless of date) finds a rate.
 
-    Returns a small counts dict for telemetry: {seeded, changed, unchanged}."""
+    **Manual override precedence**: when the latest row for (provider, model)
+    is `source='manual'`, the cache fetcher does NOT overwrite it. The user
+    has explicitly told us they trust their value over LiteLLM's; subsequent
+    cache fetches for that pair are no-ops until the user runs `mc rates
+    unset` (or manually deletes the override row).
+
+    Returns a small counts dict for telemetry: {seeded, changed, unchanged,
+    skipped_manual}."""
     init_schema(conn)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     recorded_at = datetime.now(timezone.utc).isoformat()
-    counts = {"seeded": 0, "changed": 0, "unchanged": 0}
+    counts = {"seeded": 0, "changed": 0, "unchanged": 0, "skipped_manual": 0}
 
     for item in items:
         provider = (item.get("provider") or "").lower()
@@ -299,12 +306,17 @@ def record_history(conn: sqlite3.Connection, items: list[dict]) -> dict[str, int
         if not provider or not model:
             continue
         latest = conn.execute(
-            """SELECT input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, effective_from
+            """SELECT input_per_m, output_per_m, cache_read_per_m, cache_write_per_m,
+                      effective_from, source
                FROM rate_history
                WHERE provider = ? AND model = ?
                ORDER BY effective_from DESC LIMIT 1""",
             (provider, model),
         ).fetchone()
+        if latest is not None and (latest["source"] or "") == "manual":
+            # Manual override is sticky — never overwritten by cache fetches.
+            counts["skipped_manual"] += 1
+            continue
         if latest is None:
             effective_from = EPOCH
             counts["seeded"] += 1
@@ -334,6 +346,99 @@ def record_history(conn: sqlite3.Connection, items: list[dict]) -> dict[str, int
         )
 
     return counts
+
+
+def set_manual_rate(
+    conn: sqlite3.Connection,
+    provider: str,
+    model: str,
+    *,
+    input_per_m: Optional[float] = None,
+    output_per_m: Optional[float] = None,
+    cache_read_per_m: Optional[float] = None,
+    cache_write_per_m: Optional[float] = None,
+    context_window: Optional[int] = None,
+    effective_from: Optional[str] = None,
+) -> dict[str, Any]:
+    """Write a `source='manual'` row to `rate_history`. Subsequent cache
+    fetches for this (provider, model) are skipped (see `record_history`),
+    so the manual value sticks until the user runs `unset_manual_rate`.
+
+    Missing rate fields inherit from the most recent existing row for the
+    same (provider, model) — lets the user say "Anthropic raised cache_write
+    on Opus 4-7 to $7.50/M, leave the others alone" without retyping the
+    full set.
+
+    `effective_from` defaults to today (UTC). Pass an older date to
+    backdate the override (rare; useful when reconciling a session that
+    was billed at a known historical rate that LiteLLM had wrong)."""
+    init_schema(conn)
+    provider = provider.lower()
+    on_date = effective_from or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    # Inherit unspecified fields from the latest row for this (provider, model).
+    latest = conn.execute(
+        """SELECT input_per_m, output_per_m, cache_read_per_m, cache_write_per_m,
+                  context_window
+           FROM rate_history
+           WHERE provider = ? AND model = ?
+           ORDER BY effective_from DESC LIMIT 1""",
+        (provider, model),
+    ).fetchone()
+    final = {
+        "input_per_m":       input_per_m       if input_per_m       is not None else (latest["input_per_m"]       if latest else None),
+        "output_per_m":      output_per_m      if output_per_m      is not None else (latest["output_per_m"]      if latest else None),
+        "cache_read_per_m":  cache_read_per_m  if cache_read_per_m  is not None else (latest["cache_read_per_m"]  if latest else None),
+        "cache_write_per_m": cache_write_per_m if cache_write_per_m is not None else (latest["cache_write_per_m"] if latest else None),
+        "context_window":    context_window    if context_window    is not None else (latest["context_window"]    if latest else None),
+    }
+    if final["input_per_m"] is None and final["output_per_m"] is None:
+        # No prior history and no values supplied — refuse rather than write
+        # an all-null row that would compute zero cost.
+        raise ValueError(
+            f"no prior rate row for {provider}/{model}; supply at least "
+            "--input and --output to define a baseline"
+        )
+    conn.execute(
+        """INSERT OR REPLACE INTO rate_history
+           (provider, model, effective_from,
+            input_per_m, output_per_m,
+            cache_read_per_m, cache_write_per_m,
+            context_window, source, recorded_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            provider, model, on_date,
+            final["input_per_m"], final["output_per_m"],
+            final["cache_read_per_m"], final["cache_write_per_m"],
+            final["context_window"],
+            "manual",
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    return {
+        "provider": provider,
+        "model": model,
+        "effective_from": on_date,
+        **final,
+        "source": "manual",
+    }
+
+
+def unset_manual_rate(
+    conn: sqlite3.Connection,
+    provider: str,
+    model: str,
+) -> dict[str, int]:
+    """Delete every `source='manual'` row for (provider, model). After this
+    runs, the next cache fetch can write rows again — control returns to
+    LiteLLM. Returns the count of rows deleted."""
+    init_schema(conn)
+    cur = conn.execute(
+        """DELETE FROM rate_history
+           WHERE provider = ? AND model = ? AND source = 'manual'""",
+        (provider.lower(), model),
+    )
+    return {"deleted": cur.rowcount}
 
 
 def seed_from_loader(conn: sqlite3.Connection) -> dict[str, int]:

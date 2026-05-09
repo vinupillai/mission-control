@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Database, ExternalLink, History, RefreshCw, Tag } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Database, ExternalLink, History, RefreshCw, ShieldCheck, Tag } from 'lucide-react';
 import { SmartBack } from '@/components/shell/SmartBack';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,13 +9,25 @@ import { Button } from '@/components/ui/button';
 import { useRatesHistory, useRatesModels } from '@/hooks/useApi';
 import { formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { RateModel, RateHistoryRow } from '@/lib/api';
+import type { RateModel, RateHistoryRow, RateScope } from '@/lib/api';
 
 type ProviderFilter = 'all' | 'anthropic' | 'openai';
+
+const SCOPE_LABELS: Record<RateScope, string> = {
+  used:     'Yours',
+  provider: 'Active runtime',
+  all:      'All providers',
+};
+const SCOPE_BLURBS: Record<RateScope, string> = {
+  used:     'Models you have actually consumed at least once.',
+  provider: 'Every model under the active runtime\u2019s provider.',
+  all:      'Every (provider, model) row in the rate cache.',
+};
 
 export function RatesPage() {
   const navigate = useNavigate();
   const router = useRouter();
+  const [scope, setScope] = useState<RateScope>('used');
   const [filter, setFilter] = useState<ProviderFilter>('all');
 
   const goBack = () => {
@@ -23,17 +35,20 @@ export function RatesPage() {
     else navigate({ to: '/today' });
   };
 
-  // Page renders one source-of-truth view; both panels share the same
-  // upstream/cache metadata, so we always pass the unfiltered query and
-  // do client-side narrowing — keeps the cache panel stable when the
-  // user toggles between Anthropic and OpenAI.
-  const { data: ratesData, isLoading: ratesLoading } = useRatesModels(undefined);
+  // The current-rates table reflects `scope` directly so the server does
+  // the heavy filtering (used vs. provider vs. all) and the response is
+  // small. The change-log panel always pulls the full history — it's
+  // already a small table and per-provider filtering is client-side.
+  const { data: ratesData, isLoading: ratesLoading } =
+    useRatesModels({ scope, provider: scope === 'provider' && filter !== 'all' ? filter : undefined });
   const { data: historyData, isLoading: historyLoading } = useRatesHistory(200);
 
   const rows = useMemo(() => {
     const items = ratesData?.items ?? [];
     return filter === 'all' ? items : items.filter((r) => r.provider === filter);
   }, [ratesData, filter]);
+
+  const missingRates = ratesData?.missing_rates ?? [];
 
   const historyRows = useMemo(() => {
     const items = historyData?.items ?? [];
@@ -42,6 +57,8 @@ export function RatesPage() {
 
   const cacheState = ratesData?.cache_state ?? '—';
   const upstream = ratesData?.upstream ?? '—';
+  const upstreamLabel = ratesData?.upstream_label ?? 'machine-readable mirror';
+  const vendorUrls = ratesData?.vendor_pricing_urls ?? {};
   const lastRefresh = ratesData?.last_refresh;
   const cacheAge = ratesData?.cache_age_seconds ?? null;
 
@@ -65,22 +82,71 @@ export function RatesPage() {
         </p>
       </div>
 
-      {/* Sources card — the chain that derives every $ on the dashboard */}
+      {/* Authoritative sources — the vendor pricing pages the dashboard's
+          numbers should match. HTML pages, not machine-readable. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <ShieldCheck className="h-3.5 w-3.5 text-chart-2" />
+            Authoritative sources
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Vendor pricing pages — the canonical source of truth. Neither
+            Anthropic nor OpenAI publishes a machine-readable feed, so these
+            URLs are HTML. Click through to verify any rate on this page.
+            If you spot a discrepancy, see "Manual override" below.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs text-muted-foreground">
+          {Object.entries(vendorUrls).length === 0 ? (
+            <p className="italic">No vendor URLs configured.</p>
+          ) : (
+            Object.entries(vendorUrls).map(([provider, url]) => (
+              <SourceRow key={provider} label={provider}>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 truncate text-foreground/90 hover:text-chart-1 num"
+                >
+                  <span className="truncate">{url}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              </SourceRow>
+            ))
+          )}
+          <SourceRow label="Override env">
+            <code className="num text-foreground/80">
+              MC_PRICING_URL_&lt;PROVIDER&gt;
+            </code>
+          </SourceRow>
+        </CardContent>
+      </Card>
+
+      {/* Machine-readable mirror — what the fetcher actually pulls from. */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Database className="h-3.5 w-3.5 text-chart-2" />
-            Where rates come from
+            Machine-readable mirror
           </CardTitle>
           <CardDescription className="text-xs">
-            <code className="num">upstream URL</code> →{' '}
+            The auto-fetch source. <strong>Not</strong> a different vendor —
+            LiteLLM is a proxy library, not an LLM provider; their JSON is
+            a community-maintained transcription of the vendor pricing pages
+            above. The chain:{' '}
+            <code className="num">mirror URL</code> →{' '}
             <code className="num">~/.mission-control/rates.cache.json</code> →{' '}
-            <code className="num">rate_history</code> table → cost computation. Each step is
-            transparent; no value enters this chain except via the upstream JSON.
+            <code className="num">rate_history</code> → cost computation.
+            Risk is transcription delay or typo — verify against the
+            authoritative source above when in doubt.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-xs text-muted-foreground">
-          <SourceRow label="Active upstream">
+          <SourceRow label="Mirror">
+            <span className="block truncate text-foreground/70 italic">{upstreamLabel}</span>
+          </SourceRow>
+          <SourceRow label="URL">
             <a
               href={upstream}
               target="_blank"
@@ -118,9 +184,22 @@ export function RatesPage() {
         </CardContent>
       </Card>
 
-      {/* Provider filter strip */}
-      <div className="flex items-center gap-2 text-xs">
-        <span className="text-muted-foreground">Provider:</span>
+      {/* Scope mode strip + provider filter */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-muted-foreground">Scope:</span>
+        {(['used', 'provider', 'all'] as RateScope[]).map((s) => (
+          <Button
+            key={s}
+            size="sm"
+            variant={scope === s ? 'default' : 'outline'}
+            className="h-7 px-2 text-xs"
+            onClick={() => setScope(s)}
+            title={SCOPE_BLURBS[s]}
+          >
+            {SCOPE_LABELS[s]}
+          </Button>
+        ))}
+        <span className="ml-3 text-muted-foreground">Provider:</span>
         {(['all', 'anthropic', 'openai'] as ProviderFilter[]).map((p) => (
           <Button
             key={p}
@@ -139,6 +218,52 @@ export function RatesPage() {
         ))}
       </div>
 
+      {/* Missing-rate warning — surfaces when the user has consumed a
+          model that has no row in rate_history (cost would compute as 0). */}
+      {scope === 'used' && missingRates.length > 0 && (
+        <Card className="border-destructive/30 bg-destructive/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm text-destructive">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Models you've used with no rate on file ({missingRates.length})
+            </CardTitle>
+            <CardDescription className="text-xs">
+              These models appear in your sessions but aren't covered by any
+              row in <code className="num">rate_history</code>. Cost for any
+              session on these models computes as <code className="num">$0</code>.
+              Either trigger a rate refresh (<code className="num">mc rates --refresh --force</code>)
+              or set a manual override (<code className="num">mc rates set ...</code>).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs num">
+                <thead>
+                  <tr className="border-b border-border/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                    <th className="py-1.5 pr-3 font-medium">provider</th>
+                    <th className="py-1.5 pr-3 font-medium">model</th>
+                    <th className="py-1.5 pr-3 font-medium text-right">sessions</th>
+                    <th className="py-1.5 pr-0 font-medium">last used</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {missingRates.map((m) => (
+                    <tr key={`${m.provider}/${m.model}`} className="border-b border-border/30">
+                      <td className="py-1.5 pr-3 text-muted-foreground">{m.provider}</td>
+                      <td className="py-1.5 pr-3 font-medium">{m.model}</td>
+                      <td className="py-1.5 pr-3 text-right">{m.session_count}</td>
+                      <td className="py-1.5 pr-0 text-muted-foreground">
+                        {m.last_used_at ? formatRelativeTime(m.last_used_at) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Current rates */}
       <Card>
         <CardHeader className="pb-3">
@@ -147,16 +272,25 @@ export function RatesPage() {
             Current rates ({rows.length})
           </CardTitle>
           <CardDescription className="text-xs">
-            The latest <code className="num">effective_from</code> row per (provider, model) — what
-            cost computation actually uses for sessions ingested today. Older sessions resolve
-            against whichever row was in effect on their start date.
+            {scope === 'used' && (
+              <>Models you've actually consumed, sorted by session count. Each row is the latest{' '}
+              <code className="num">effective_from</code> rate that cost computation uses for new sessions.</>
+            )}
+            {scope === 'provider' && (
+              <>Every model under the active runtime\u2019s provider — useful when you're considering
+              switching models and want to compare rates side by side.</>
+            )}
+            {scope === 'all' && (
+              <>Every (provider, model) row currently in the rate cache. Most users will only consume
+              a handful of these — switch to <strong>Yours</strong> to see just yours.</>
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {ratesLoading ? (
             <Skeleton className="h-64 w-full" />
           ) : (
-            <CurrentRatesTable rows={rows} />
+            <CurrentRatesTable rows={rows} scope={scope} />
           )}
         </CardContent>
       </Card>
@@ -206,18 +340,68 @@ export function RatesPage() {
           </CardDescription>
         </CardHeader>
       </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Tag className="h-3.5 w-3.5 text-chart-2" />
+            Manual override
+          </CardTitle>
+          <CardDescription className="text-xs">
+            When LiteLLM's transcription disagrees with a vendor's
+            authoritative pricing page, you can override individual rate
+            rows. The override sticks — subsequent cache fetches skip that
+            (provider, model) pair until you remove it. The override is
+            logged with a{' '}
+            <Badge variant="outline" className="ml-0.5 text-[10px]">
+              manual
+            </Badge>{' '}
+            source tag in both tables above so the chain stays auditable.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs text-muted-foreground">
+          <p>
+            <code className="num text-foreground/80">
+              mc rates set --provider anthropic --model claude-opus-4-7 --cache-write 7.50
+            </code>
+          </p>
+          <p className="text-[11px]">
+            Missing fields inherit from the most recent existing row, so a partial
+            update (single bucket) works. Use{' '}
+            <code className="num text-foreground/80">--effective-from YYYY-MM-DD</code>{' '}
+            to backdate.
+          </p>
+          <p>
+            <code className="num text-foreground/80">
+              mc rates unset --provider anthropic --model claude-opus-4-7
+            </code>
+          </p>
+          <p className="text-[11px]">
+            Removes every manual row for that key — cache fetches resume control.
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
-function CurrentRatesTable({ rows }: { rows: RateModel[] }) {
+function CurrentRatesTable({ rows, scope }: { rows: RateModel[]; scope: RateScope }) {
   if (rows.length === 0) {
+    if (scope === 'used') {
+      return (
+        <p className="text-xs text-muted-foreground">
+          You haven't consumed any model yet. Switch scope to <strong>Active runtime</strong> or{' '}
+          <strong>All providers</strong> to browse rates.
+        </p>
+      );
+    }
     return (
       <p className="text-xs text-muted-foreground">
         No rates loaded. Network may be unreachable; check the cache state above.
       </p>
     );
   }
+  const showUsage = scope === 'used';
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-xs num">
@@ -225,6 +409,8 @@ function CurrentRatesTable({ rows }: { rows: RateModel[] }) {
           <tr className="border-b border-border/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
             <th className="py-2 pr-3 font-medium">provider</th>
             <th className="py-2 pr-3 font-medium">model</th>
+            {showUsage && <th className="py-2 pr-3 font-medium text-right">sessions</th>}
+            {showUsage && <th className="py-2 pr-3 font-medium">last used</th>}
             <th className="py-2 pr-3 font-medium text-right">input / M</th>
             <th className="py-2 pr-3 font-medium text-right">output / M</th>
             <th className="py-2 pr-3 font-medium text-right">cache_read / M</th>
@@ -239,6 +425,16 @@ function CurrentRatesTable({ rows }: { rows: RateModel[] }) {
             <tr key={`${r.provider}/${r.model}`} className="border-b border-border/30 hover:bg-accent/40">
               <td className="py-1.5 pr-3 text-muted-foreground">{r.provider}</td>
               <td className="py-1.5 pr-3 font-medium">{r.model}</td>
+              {showUsage && (
+                <td className="py-1.5 pr-3 text-right">
+                  {r.session_count ? r.session_count.toLocaleString() : '—'}
+                </td>
+              )}
+              {showUsage && (
+                <td className="py-1.5 pr-3 text-muted-foreground">
+                  {r.last_used_at ? formatRelativeTime(r.last_used_at) : '—'}
+                </td>
+              )}
               <td className="py-1.5 pr-3 text-right">{fmtRate(r.input_per_m)}</td>
               <td className="py-1.5 pr-3 text-right">{fmtRate(r.output_per_m)}</td>
               <td className="py-1.5 pr-3 text-right">{fmtRate(r.cache_read_per_m)}</td>

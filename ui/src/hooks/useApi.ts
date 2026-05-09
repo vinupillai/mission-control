@@ -71,10 +71,10 @@ export function useRates() {
   });
 }
 
-export function useRatesModels(provider?: string) {
+export function useRatesModels(opts: { scope?: 'used' | 'provider' | 'all'; provider?: string; runtime?: string } = {}) {
   return useQuery({
-    queryKey: ['rates', 'models', provider ?? null],
-    queryFn: () => api.ratesModels(provider),
+    queryKey: ['rates', 'models', opts.scope ?? null, opts.provider ?? null, opts.runtime ?? null],
+    queryFn: () => api.ratesModels(opts),
     refetchInterval: 60_000,
     staleTime: 30_000,
     retry: 1,
