@@ -189,105 +189,106 @@ export function DailyBriefingCard() {
           </div>
         </div>
 
-        {/* HERO — today's spend on the left, live cost line on the right.
-            Two equal columns vertically centred so the chart and the
-            number share a baseline. The drill arrow is absolute-positioned
-            in the corner so it doesn't push the chart inward and the
-            chart's right edge aligns with the card's right edge. */}
-        <button
-          type="button"
-          data-anchor-id="today-hero-spend"
-          onClick={() => drillNav('/cost-detail', 'Cost detail')}
-          className="group relative flex w-full items-center justify-between gap-4 rounded-lg p-2 -mx-2 text-left transition-colors hover:bg-muted/30"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-2.5">
-              <span className="num text-4xl font-bold tracking-tight">{formatCost(spend)}</span>
-              {baselinePct != null && (
-                <span
-                  className={cn(
-                    'num inline-flex items-center gap-0.5 text-xs font-medium',
-                    spendOverAvg ? 'text-rose-400'
-                    : spendBelowAvg ? 'text-emerald-400'
-                    : 'text-muted-foreground',
-                  )}
-                >
-                  {baselinePct >= 100
-                    ? <TrendingUp className="h-3 w-3" />
-                    : <TrendingDown className="h-3 w-3" />}
-                  {formatPercentRaw(baselinePct)} of weekday avg
-                </span>
-              )}
-            </div>
-            <p className="num mt-0.5 text-[11px] text-muted-foreground">
-              {weekdayAvg != null && <>weekday avg {formatCost(weekdayAvg)} · </>}
-              {formatCountUnit(toolCalls, 'tool call')} · {formatTokens(t?.total_tokens ?? 0)}
-            </p>
-          </div>
-
-          <div className="hidden flex-1 flex-col items-stretch gap-1 sm:flex">
-            <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
-              today's burn · {(costTimeline.data?.items?.length ?? 0)} turn{costTimeline.data?.items?.length === 1 ? '' : 's'}
-            </span>
-            <LiveCostLine
-              points={costTimeline.data?.items ?? []}
-              height={52}
-              gradientId="hero-today-cost-grad"
-              axes
-              responsive
-              currentValue={spend}
-            />
-          </div>
-
-          <ArrowUpRight
-            aria-hidden
-            className="absolute right-2 top-2 h-3.5 w-3.5 text-muted-foreground/40 transition-colors group-hover:text-foreground"
-          />
-        </button>
-
-        {/* What-if simulator — folded into the hero as a collapsible expansion.
-            Trigger reads as a thin chip under the cost number; clicking it
-            unfurls the model picker + 3 sim boxes + disclaimer in place. The
-            simulator was previously a standalone card mid-page; moving it
-            here keeps the "could I have used a cheaper model?" question one
-            click away from the figure that prompts it. */}
-        <div className="-my-1">
+        {/* COST TILE — hero block + drill button + what-if expansion all
+            inside one bordered container. Single visual unit so the chip
+            and the inline simulator panel clearly belong to the cost
+            number above them, not to the stat tiles below. */}
+        <div className="-mx-2 overflow-hidden rounded-lg border border-border/40 bg-muted/[0.04]">
           <button
             type="button"
-            onClick={() => setWhatIfOpen((v) => !v)}
-            aria-expanded={whatIfOpen}
-            className={cn(
-              'group inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
-              whatIfOpen
-                ? 'bg-chart-2/10 text-chart-2'
-                : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
-            )}
+            data-anchor-id="today-hero-spend"
+            onClick={() => drillNav('/cost-detail', 'Cost detail')}
+            className="group relative flex w-full items-center justify-between gap-4 p-3 text-left transition-colors hover:bg-muted/20"
           >
-            <FlaskConical className="h-3.5 w-3.5" />
-            <span>What if today had run on a different model?</span>
-            <ChevronDown
-              className={cn(
-                'h-3.5 w-3.5 transition-transform',
-                whatIfOpen && 'rotate-180',
-              )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <span className="num text-4xl font-bold tracking-tight">{formatCost(spend)}</span>
+                {baselinePct != null && (
+                  <span
+                    className={cn(
+                      'num inline-flex items-center gap-0.5 text-xs font-medium',
+                      spendOverAvg ? 'text-rose-400'
+                      : spendBelowAvg ? 'text-emerald-400'
+                      : 'text-muted-foreground',
+                    )}
+                  >
+                    {baselinePct >= 100
+                      ? <TrendingUp className="h-3 w-3" />
+                      : <TrendingDown className="h-3 w-3" />}
+                    {formatPercentRaw(baselinePct)} of weekday avg
+                  </span>
+                )}
+              </div>
+              <p className="num mt-0.5 text-[11px] text-muted-foreground">
+                {weekdayAvg != null && <>weekday avg {formatCost(weekdayAvg)} · </>}
+                {formatCountUnit(toolCalls, 'tool call')} · {formatTokens(t?.total_tokens ?? 0)}
+              </p>
+            </div>
+
+            <div className="hidden flex-1 flex-col items-stretch gap-1 sm:flex">
+              <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
+                today's burn · {(costTimeline.data?.items?.length ?? 0)} turn{costTimeline.data?.items?.length === 1 ? '' : 's'}
+              </span>
+              <LiveCostLine
+                points={costTimeline.data?.items ?? []}
+                height={52}
+                gradientId="hero-today-cost-grad"
+                axes
+                responsive
+                currentValue={spend}
+              />
+            </div>
+
+            <ArrowUpRight
+              aria-hidden
+              className="absolute right-2 top-2 h-3.5 w-3.5 text-muted-foreground/40 transition-colors group-hover:text-foreground"
             />
           </button>
-          <AnimatePresence initial={false}>
-            {whatIfOpen && (
-              <motion.div
-                key="whatif"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.25, ease: 'easeOut' }}
-                className="overflow-hidden"
-              >
-                <div className="mt-3 rounded-lg border border-border/50 bg-card/40 p-4">
-                  <WhatIfPanel />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+
+          {/* What-if simulator — inline footer of the cost tile. The chip
+              sits inside the same bordered container as the hero, separated
+              by a thin top divider, so it reads as the cost tile's footer
+              rather than a header for the stat-tile row beneath. */}
+          <div className="border-t border-border/40 bg-muted/[0.02]">
+            <button
+              type="button"
+              onClick={() => setWhatIfOpen((v) => !v)}
+              aria-expanded={whatIfOpen}
+              className={cn(
+                'group flex w-full items-center justify-between gap-2 px-3 py-2 text-[11px] font-medium transition-colors',
+                whatIfOpen
+                  ? 'text-chart-2'
+                  : 'text-muted-foreground hover:bg-muted/20 hover:text-foreground',
+              )}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <FlaskConical className="h-3.5 w-3.5" />
+                What if today had run on a different model?
+              </span>
+              <ChevronDown
+                className={cn(
+                  'h-3.5 w-3.5 shrink-0 transition-transform',
+                  whatIfOpen && 'rotate-180',
+                )}
+              />
+            </button>
+            <AnimatePresence initial={false}>
+              {whatIfOpen && (
+                <motion.div
+                  key="whatif"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: 'easeOut' }}
+                  className="overflow-hidden"
+                >
+                  <div className="border-t border-border/30 px-3 py-3">
+                    <WhatIfPanel />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
         {/* Stat tiles — Cache · Errors · Live */}
