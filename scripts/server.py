@@ -502,6 +502,20 @@ def rates_models(
                 existing["last_used_at"] = r["last_used"]
             used_meta[key] = existing
 
+    # When the caller hits scope=provider with a `runtime` and no explicit
+    # `provider`, derive the provider from the runtime's adapter — that's
+    # the "show me what the active runtime costs me to run" path. Avoids
+    # the user having to know that claude_code maps to anthropic.
+    if scope == "provider" and runtime and not provider:
+        if RUNTIME_REGISTRY.has(runtime):
+            adapter = RUNTIME_REGISTRY.get(runtime)
+            try:
+                resolved = (adapter.rates_provider or "").lower()
+                if resolved:
+                    provider = resolved
+            except AttributeError:
+                pass
+
     where_parts: list[str] = []
     where_params: list[Any] = []
     if provider:

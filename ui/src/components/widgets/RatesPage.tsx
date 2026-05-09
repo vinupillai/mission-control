@@ -7,53 +7,62 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRatesHistory, useRatesModels } from '@/hooks/useApi';
+import { useActiveRuntime } from '@/lib/runtime';
 import { formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { RateModel, RateHistoryRow, RateScope } from '@/lib/api';
 
-type ProviderFilter = 'all' | 'anthropic' | 'openai';
-
 const SCOPE_LABELS: Record<RateScope, string> = {
   used:     'Yours',
-  provider: 'Active runtime',
-  all:      'All providers',
+  provider: 'All on this runtime',
+  all:      'Every provider',
 };
 const SCOPE_BLURBS: Record<RateScope, string> = {
-  used:     'Models you have actually consumed at least once.',
-  provider: 'Every model under the active runtime\u2019s provider.',
-  all:      'Every (provider, model) row in the rate cache.',
+  used:     'Models you have actually consumed in the active runtime.',
+  provider: "Every model under the active runtime's provider — useful when comparing what other models would cost.",
+  all:      'Every (provider, model) row in the rate cache. Escape hatch only — most users want one of the above.',
 };
 
 export function RatesPage() {
   const navigate = useNavigate();
   const router = useRouter();
   const [scope, setScope] = useState<RateScope>('used');
-  const [filter, setFilter] = useState<ProviderFilter>('all');
+  const { id: activeRuntimeId, metadata: activeRuntimeMeta } = useActiveRuntime();
 
   const goBack = () => {
     if (window.history.length > 1) router.history.back();
     else navigate({ to: '/today' });
   };
 
-  // The current-rates table reflects `scope` directly so the server does
-  // the heavy filtering (used vs. provider vs. all) and the response is
-  // small. The change-log panel always pulls the full history — it's
-  // already a small table and per-provider filtering is client-side.
+  // The current-rates table pivots on the active runtime: `used` and
+  // `provider` both pass `runtime=<active>` so the server filters down
+  // to that runtime's provider (claude_code → anthropic only,
+  // codex → openai only). `all` is the explicit escape hatch — the
+  // user opts in to seeing every provider. The change-log panel always
+  // pulls the full history; we narrow client-side to the active
+  // runtime's provider unless the user is on `all`.
+  const runtimeForQuery = scope === 'all' ? undefined : activeRuntimeId;
   const { data: ratesData, isLoading: ratesLoading } =
-    useRatesModels({ scope, provider: scope === 'provider' && filter !== 'all' ? filter : undefined });
+    useRatesModels({ scope, runtime: runtimeForQuery });
   const { data: historyData, isLoading: historyLoading } = useRatesHistory(200);
 
-  const rows = useMemo(() => {
-    const items = ratesData?.items ?? [];
-    return filter === 'all' ? items : items.filter((r) => r.provider === filter);
-  }, [ratesData, filter]);
-
+  const rows = ratesData?.items ?? [];
   const missingRates = ratesData?.missing_rates ?? [];
+
+  // Active runtime → provider mapping used to narrow the change log.
+  // Defaults to whatever the rates table already returned (covers both
+  // claude_code and codex without hardcoding the mapping client-side).
+  const activeProvider = useMemo(() => {
+    if (scope === 'all') return null;
+    const item = rows.find((r) => r.provider);
+    return item?.provider ?? null;
+  }, [rows, scope]);
 
   const historyRows = useMemo(() => {
     const items = historyData?.items ?? [];
-    return filter === 'all' ? items : items.filter((r) => r.provider === filter);
-  }, [historyData, filter]);
+    if (!activeProvider) return items;
+    return items.filter((r) => r.provider === activeProvider);
+  }, [historyData, activeProvider]);
 
   const cacheState = ratesData?.cache_state ?? '—';
   const upstream = ratesData?.upstream ?? '—';
@@ -184,9 +193,13 @@ export function RatesPage() {
         </CardContent>
       </Card>
 
-      {/* Scope mode strip + provider filter */}
+      {/* Scope mode strip — pivots on the active runtime. The runtime
+          itself is selected via the workspace switcher in the sidebar;
+          this surface respects that choice. */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-muted-foreground">Scope:</span>
+        <span className="text-muted-foreground">
+          Scope <span className="text-foreground/70">({activeRuntimeMeta?.label ?? activeRuntimeId})</span>:
+        </span>
         {(['used', 'provider', 'all'] as RateScope[]).map((s) => (
           <Button
             key={s}
@@ -199,23 +212,9 @@ export function RatesPage() {
             {SCOPE_LABELS[s]}
           </Button>
         ))}
-        <span className="ml-3 text-muted-foreground">Provider:</span>
-        {(['all', 'anthropic', 'openai'] as ProviderFilter[]).map((p) => (
-          <Button
-            key={p}
-            size="sm"
-            variant={filter === p ? 'default' : 'outline'}
-            className="h-7 px-2 text-xs"
-            onClick={() => setFilter(p)}
-          >
-            {p}
-            {p !== 'all' && ratesData && (
-              <span className="num ml-1.5 text-[10px] text-muted-foreground">
-                {ratesData.items.filter((r) => r.provider === p).length}
-              </span>
-            )}
-          </Button>
-        ))}
+        <span className="ml-2 hidden text-muted-foreground sm:inline">
+          {SCOPE_BLURBS[scope]}
+        </span>
       </div>
 
       {/* Missing-rate warning — surfaces when the user has consumed a
@@ -273,11 +272,12 @@ export function RatesPage() {
           </CardTitle>
           <CardDescription className="text-xs">
             {scope === 'used' && (
-              <>Models you've actually consumed, sorted by session count. Each row is the latest{' '}
-              <code className="num">effective_from</code> rate that cost computation uses for new sessions.</>
+              <>Models you've actually consumed in the active runtime, sorted by session count.
+              Each row is the latest <code className="num">effective_from</code> rate that cost
+              computation uses for new sessions.</>
             )}
             {scope === 'provider' && (
-              <>Every model under the active runtime\u2019s provider — useful when you're considering
+              <>Every model under the active runtime's provider — useful when you're considering
               switching models and want to compare rates side by side.</>
             )}
             {scope === 'all' && (
