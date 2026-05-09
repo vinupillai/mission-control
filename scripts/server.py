@@ -432,6 +432,165 @@ def rates_status() -> dict[str, Any]:
     }
 
 
+@app.get("/api/rates/models")
+def rates_models(provider: Optional[str] = Query(None)) -> dict[str, Any]:
+    """Current per-model rates that cost computation actually uses.
+
+    Reads from `rate_history` (the canonical source — same table the
+    ingest path resolves rates against), picking the latest
+    `effective_from` row per (provider, model). Filterable by provider
+    so /system/rates can render Anthropic and OpenAI tabs without
+    re-fetching.
+
+    Returns rate values in `$/M tokens`, paired with the source URL the
+    rate was fetched from and the date that rate took effect. The UI
+    surfaces these so a user can read "claude-opus-4-7 input is $5/M
+    since 1970-01-01, fetched from litellm/main/model_prices..." and
+    cross-check our numbers against the upstream JSON directly."""
+    conn = connect()
+    init_schema(conn)
+    where = ""
+    params: list[Any] = []
+    if provider:
+        where = "WHERE rh.provider = ?"
+        params.append(provider.lower())
+    rows = conn.execute(
+        f"""SELECT rh.provider, rh.model, rh.effective_from,
+                   rh.input_per_m, rh.output_per_m,
+                   rh.cache_read_per_m, rh.cache_write_per_m,
+                   rh.context_window, rh.source, rh.recorded_at
+            FROM rate_history rh
+            INNER JOIN (
+                SELECT provider, model, MAX(effective_from) AS max_eff
+                FROM rate_history
+                GROUP BY provider, model
+            ) latest
+              ON rh.provider = latest.provider
+              AND rh.model = latest.model
+              AND rh.effective_from = latest.max_eff
+            {where}
+            ORDER BY rh.provider, rh.model""",
+        params,
+    ).fetchall()
+    conn.close()
+    items = [
+        {
+            "provider": r["provider"],
+            "model": r["model"],
+            "effective_from": r["effective_from"],
+            "input_per_m": r["input_per_m"],
+            "output_per_m": r["output_per_m"],
+            "cache_read_per_m": r["cache_read_per_m"],
+            "cache_write_per_m": r["cache_write_per_m"],
+            "context_window": r["context_window"],
+            "source": r["source"] or "cache",
+            "recorded_at": r["recorded_at"],
+        }
+        for r in rows
+    ]
+    return {
+        "items": items,
+        "upstream": _rates_upstream_url(),
+        "cache_state": _rates_cache_source(),
+        "cache_age_seconds": _rates_cache_age(),
+        "last_refresh": LAST_RATES_SYNC,
+    }
+
+
+@app.get("/api/rates/history")
+def rates_history(
+    provider: Optional[str] = Query(None),
+    model: Optional[str] = Query(None),
+    limit: int = Query(200, ge=1, le=2000),
+) -> dict[str, Any]:
+    """Per-(provider, model) rate change log.
+
+    Every row in `rate_history` is one rate row that took effect on a
+    given date. The very first sight of a model is recorded with
+    `effective_from='1970-01-01'` (the EPOCH seed); subsequent rows
+    represent genuine vendor price changes. The fetcher diffs each
+    refresh and only writes a new row when at least one rate field
+    changed.
+
+    For each non-EPOCH row we also surface the previous row's values
+    (when one exists) so the UI can render the change as `before →
+    after` without a second query per row. EPOCH rows return `delta`
+    fields = None — they're seeds, not changes."""
+    conn = connect()
+    init_schema(conn)
+    where_parts: list[str] = []
+    params: list[Any] = []
+    if provider:
+        where_parts.append("provider = ?")
+        params.append(provider.lower())
+    if model:
+        where_parts.append("model = ?")
+        params.append(model)
+    where_sql = ("WHERE " + " AND ".join(where_parts)) if where_parts else ""
+    rows = conn.execute(
+        f"""SELECT provider, model, effective_from,
+                   input_per_m, output_per_m,
+                   cache_read_per_m, cache_write_per_m,
+                   context_window, source, recorded_at
+            FROM rate_history
+            {where_sql}
+            ORDER BY recorded_at DESC, provider, model
+            LIMIT ?""",
+        params + [limit],
+    ).fetchall()
+
+    # Build the "previous values per (provider, model)" map for delta
+    # computation. Cheap — single pass over the table sorted by
+    # effective_from. Lets the UI render `5.00 → 5.50` without firing N
+    # extra queries.
+    chronological = conn.execute(
+        """SELECT provider, model, effective_from,
+                  input_per_m, output_per_m,
+                  cache_read_per_m, cache_write_per_m
+           FROM rate_history
+           ORDER BY provider, model, effective_from"""
+    ).fetchall()
+    conn.close()
+
+    prev_index: dict[tuple[str, str, str], dict[str, Optional[float]]] = {}
+    last_for_key: dict[tuple[str, str], dict[str, Optional[float]]] = {}
+    for r in chronological:
+        key = (r["provider"], r["model"])
+        if key in last_for_key:
+            prev_index[(r["provider"], r["model"], r["effective_from"])] = last_for_key[key]
+        last_for_key[key] = {
+            "input_per_m": r["input_per_m"],
+            "output_per_m": r["output_per_m"],
+            "cache_read_per_m": r["cache_read_per_m"],
+            "cache_write_per_m": r["cache_write_per_m"],
+        }
+
+    items = []
+    EPOCH_SEED = "1970-01-01"
+    for r in rows:
+        prev = prev_index.get((r["provider"], r["model"], r["effective_from"]))
+        kind = "seed" if r["effective_from"] == EPOCH_SEED else "change"
+        items.append({
+            "provider":          r["provider"],
+            "model":             r["model"],
+            "effective_from":    r["effective_from"],
+            "kind":              kind,
+            "source":            r["source"] or "cache",
+            "recorded_at":       r["recorded_at"],
+            "input_per_m":       r["input_per_m"],
+            "output_per_m":      r["output_per_m"],
+            "cache_read_per_m":  r["cache_read_per_m"],
+            "cache_write_per_m": r["cache_write_per_m"],
+            "context_window":    r["context_window"],
+            "previous":          prev,
+        })
+
+    return {
+        "items": items,
+        "upstream": _rates_upstream_url(),
+    }
+
+
 @app.post("/api/rates/refresh")
 async def rates_refresh(force: bool = Query(False)) -> dict[str, Any]:
     """Manually trigger a rate-card refresh from upstream. `force=true`

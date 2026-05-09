@@ -13,6 +13,7 @@ import {
   Network,
   Radio,
   Sparkles,
+  Tag,
   UserCircle,
 } from 'lucide-react';
 import { useGlobalCockpitAlert } from '@/hooks/useGlobalCockpitAlert';
@@ -69,6 +70,7 @@ const hubIcons: Record<string, IconType> = {
 const systemIcons: Record<string, IconType> = {
   '/onboarding': Sparkles,
   '/actions':    History,
+  '/rates':      Tag,
   '/settings':   Cog,
   '/account':    UserCircle,
 };
@@ -85,9 +87,12 @@ const hubItems = [
 // Settings + Account live in the footer pulse-block dropdown — they're
 // personal/prefs, not work surfaces. Keeping them in both places creates
 // two paths to the same screen, which makes users wonder if they differ.
+// Rates is a work surface (audit-style — "where do these numbers come
+// from?"), so it stays in the nav alongside Discovery + Actions.
 const systemItems = [
   { path: '/onboarding', label: 'Discovery' },
   { path: '/actions',    label: 'Actions' },
+  { path: '/rates',      label: 'Rates' },
 ];
 
 export function AppSidebar() {

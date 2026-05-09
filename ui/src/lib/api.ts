@@ -1190,6 +1190,7 @@ const RUNTIME_AGNOSTIC_PREFIXES: readonly string[] = [
   '/api/runtime/manifest', // single-runtime manifest fetch (carries `id=`, not `runtime=`)
   '/api/health',           // server liveness
   '/api/system',           // local machine identity (username @ host, initials)
+  '/api/rates',            // rate-card source + history (covers /api/rates/{models,history,refresh} too)
   '/api/sync',             // ingest trigger
   '/v1/logs',              // OTLP — runtime is in the payload, not the URL
   '/v1/metrics',
@@ -1750,9 +1751,63 @@ export type SystemIdentity = {
   initials: string;
 };
 
+export type RateModel = {
+  provider: string;
+  model: string;
+  effective_from: string;
+  input_per_m: number;
+  output_per_m: number;
+  cache_read_per_m: number | null;
+  cache_write_per_m: number | null;
+  context_window: number | null;
+  source: string;
+  recorded_at: string | null;
+};
+
+export type RatesModelsResponse = {
+  items: RateModel[];
+  upstream: string;
+  cache_state: string;
+  cache_age_seconds: number | null;
+  last_refresh: {
+    at: string | null;
+    duration_ms: number | null;
+    ok: boolean | null;
+    error: string | null;
+    skipped: boolean | null;
+    source: string | null;
+    upstream: string | null;
+    age_seconds: number | null;
+  };
+};
+
+export type RateHistoryRow = RateModel & {
+  kind: 'seed' | 'change';
+  previous: {
+    input_per_m: number | null;
+    output_per_m: number | null;
+    cache_read_per_m: number | null;
+    cache_write_per_m: number | null;
+  } | null;
+};
+
+export type RatesHistoryResponse = {
+  items: RateHistoryRow[];
+  upstream: string;
+};
+
 export const api = {
   health:    () => get<Health>('/api/health'),
   system:    () => get<SystemIdentity>('/api/system'),
+  rates:     () => get<{ source: string; cache_age_seconds: number | null; upstream: string; last_refresh: RatesModelsResponse['last_refresh'] }>('/api/rates'),
+  ratesModels: (provider?: string) =>
+    get<RatesModelsResponse>(`/api/rates/models${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`),
+  ratesHistory: (limit: number = 200, provider?: string, model?: string) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (provider) qs.set('provider', provider);
+    if (model)    qs.set('model', model);
+    return get<RatesHistoryResponse>(`/api/rates/history?${qs.toString()}`);
+  },
   summary:   (range: Range) => get<Summary>(`/api/summary?range=${range}`),
   usage:     (range: Range) => get<UsageResponse>(`/api/usage/tokens?range=${range}`),
   heatmap:   (days: number = 30) => get<HeatmapResponse>(`/api/usage/heatmap?days=${days}`),

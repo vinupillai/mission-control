@@ -57,6 +57,40 @@ export function useSystem() {
   });
 }
 
+/* Rate-card surfaces — runtime-agnostic. Rates aren't pivoted by the
+ * active workspace; the same LiteLLM upstream covers every provider, and
+ * the per-row provider field is enough to filter client-side when the
+ * user wants only Anthropic or only OpenAI rows. */
+export function useRates() {
+  return useQuery({
+    queryKey: ['rates'],
+    queryFn: api.rates,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export function useRatesModels(provider?: string) {
+  return useQuery({
+    queryKey: ['rates', 'models', provider ?? null],
+    queryFn: () => api.ratesModels(provider),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export function useRatesHistory(limit: number = 200, provider?: string, model?: string) {
+  return useQuery({
+    queryKey: ['rates', 'history', limit, provider ?? null, model ?? null],
+    queryFn: () => api.ratesHistory(limit, provider, model),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
 export function useSummary(range: Range, enabled = true) {
   return useRuntimeQuery({
     queryKey: ['summary', range],

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as TodayRouteImport } from './routes/today'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ScanRouteImport } from './routes/scan'
+import { Route as RatesRouteImport } from './routes/rates'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as LiveRouteImport } from './routes/live'
 import { Route as LibraryRouteImport } from './routes/library'
@@ -49,6 +50,11 @@ const SettingsRoute = SettingsRouteImport.update({
 const ScanRoute = ScanRouteImport.update({
   id: '/scan',
   path: '/scan',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RatesRoute = RatesRouteImport.update({
+  id: '/rates',
+  path: '/rates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
   '/onboarding': typeof OnboardingRoute
+  '/rates': typeof RatesRoute
   '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
@@ -209,6 +216,7 @@ export interface FileRoutesByTo {
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
   '/onboarding': typeof OnboardingRoute
+  '/rates': typeof RatesRoute
   '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
@@ -238,6 +246,7 @@ export interface FileRoutesById {
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
   '/onboarding': typeof OnboardingRoute
+  '/rates': typeof RatesRoute
   '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
@@ -268,6 +277,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/live'
     | '/onboarding'
+    | '/rates'
     | '/scan'
     | '/settings'
     | '/today'
@@ -295,6 +305,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/live'
     | '/onboarding'
+    | '/rates'
     | '/scan'
     | '/settings'
     | '/today'
@@ -323,6 +334,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/live'
     | '/onboarding'
+    | '/rates'
     | '/scan'
     | '/settings'
     | '/today'
@@ -352,6 +364,7 @@ export interface RootRouteChildren {
   LibraryRoute: typeof LibraryRoute
   LiveRoute: typeof LiveRoute
   OnboardingRoute: typeof OnboardingRoute
+  RatesRoute: typeof RatesRoute
   ScanRoute: typeof ScanRoute
   SettingsRoute: typeof SettingsRoute
   TodayRoute: typeof TodayRoute
@@ -385,6 +398,13 @@ declare module '@tanstack/react-router' {
       path: '/scan'
       fullPath: '/scan'
       preLoaderRoute: typeof ScanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rates': {
+      id: '/rates'
+      path: '/rates'
+      fullPath: '/rates'
+      preLoaderRoute: typeof RatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -590,6 +610,7 @@ const rootRouteChildren: RootRouteChildren = {
   LibraryRoute: LibraryRoute,
   LiveRoute: LiveRoute,
   OnboardingRoute: OnboardingRoute,
+  RatesRoute: RatesRoute,
   ScanRoute: ScanRoute,
   SettingsRoute: SettingsRoute,
   TodayRoute: TodayRoute,
