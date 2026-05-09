@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowUpRight, Coins, Film, Zap, TrendingUp, Wrench } from 'lucide-react';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
@@ -13,6 +13,7 @@ import { Sparkline } from '@/components/charts/Sparkline';
 import { KpiTile } from './KpiTile';
 import { RankList, type RankItem } from './RankList';
 import { ErrorBadge } from './ErrorBadge';
+import { LiveChip } from './LiveChip';
 import { SessionCompositionCard } from './SessionComposition';
 import { SessionErrorsSheet } from './SessionErrorsSheet';
 import { SessionTimeline } from './SessionTimeline';
@@ -91,7 +92,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
       <BackButton onClick={goBack} />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <SurfaceHeader session={s} />
+        <SurfaceHeader session={s} sessionId={s.session_id} />
         <ReplayLink sessionId={s.session_id} />
       </div>
 
@@ -236,9 +237,11 @@ function ReplayLink({ sessionId }: { sessionId: string }) {
 
 function SurfaceHeader({
   session,
+  sessionId,
 }: {
   session: { project: string | null; cwd: string | null; model: string | null;
              started_at: string | null; ended_at: string | null; duration_ms: number | null };
+  sessionId: string;
 }) {
   return (
     <div className="space-y-1.5">
@@ -252,6 +255,11 @@ function SurfaceHeader({
             {session.model.replace('claude-', '')}
           </Badge>
         )}
+        {/* Pulsating chip — only renders when the session id is in
+            useLiveSessions().items. Self-removes when the session
+            goes idle. The chip itself is the user-facing signal that
+            every card on this page is refetching ~5 s. */}
+        <LiveChip sessionId={sessionId} />
       </div>
       <div className="num text-xs text-muted-foreground">
         {session.started_at ? `started ${formatRelativeTime(session.started_at)}` : ''}
@@ -839,7 +847,11 @@ function Row({ k, v }: { k: string; v: string }) {
   );
 }
 
-function RecentErrorsCard({
+// Memoised so the parent's 5s useSession refetch does not re-render the
+// errors list — its data reference (errors array from useSessionErrors)
+// only changes when that query itself fetches a new payload.
+const RecentErrorsCard = memo(RecentErrorsCardImpl);
+function RecentErrorsCardImpl({
   errors, sessionId,
 }: {
   errors: import('@/lib/api').SessionErrorRow[];

@@ -167,8 +167,12 @@ export function useHeatmap(days: number = 30, enabled = true) {
  * (line 260), so this hook is free — it piggy-backs on the existing cache
  * lane keyed by runtime. The moment the live list stops naming this id
  * (the session's JSONL hasn't grown for 30 min), we flip back to no-poll.
+ *
+ * Exported so per-session pages can render a "Currently Live" chip and
+ * stay synchronised with the polling-cadence flip used by useSession /
+ * useSessionReplay / useSessionErrors / useSessionComposition.
  */
-function useIsLive(id: string | null): boolean {
+export function useIsLive(id: string | null): boolean {
   const { data } = useLiveSessions();
   if (!id || !data?.items) return false;
   return data.items.some((s) => s.session_id === id);
@@ -269,6 +273,13 @@ export function useSessionFacets(range: Range = '30d') {
  * Activity timeline polling. Refresh cadence is bucket-size-driven —
  * a 60-second cell ticks every 5s, a 12-hour cell every 60s, etc.
  * `enabled` pauses polling when the widget scrolls off-screen.
+ *
+ * When the consumer is a session-scoped timeline AND the session is
+ * currently live, we floor the refetch at 5 s regardless of bucket
+ * width so the trailing cells grow under the user's cursor as new
+ * tool calls land. Closed-session timelines fall back to the
+ * bucket-driven cadence above (and effectively never refetch once the
+ * dataset is frozen).
  */
 export function useActivity(args: {
   granularity: ActivityGranularity;
@@ -277,12 +288,17 @@ export function useActivity(args: {
   startIso?: string;
   sessionId?: string;
   enabled?: boolean;
+  live?: boolean;
 }) {
   const w = args.bucketSeconds ?? 60;
-  const refetchInterval = w >= 86400 ? 60_000
+  const baseInterval = w >= 86400 ? 60_000
     : w >= 3600 ? 30_000
     : w >= 60   ?  5_000
     :              1_000;
+  // Live session → floor at 5 s; closed → keep bucket-driven cadence
+  // (large buckets stop polling effectively because their staleTime
+  // greatly exceeds the bucket width).
+  const refetchInterval = args.live ? Math.min(baseInterval, 5_000) : baseInterval;
   return useRuntimeQuery({
     queryKey: ['activity', args.granularity, args.buckets, args.bucketSeconds, args.startIso, args.sessionId],
     queryFn: () => api.activity(args),

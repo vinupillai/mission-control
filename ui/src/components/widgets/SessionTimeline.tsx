@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { useActivity } from '@/hooks/useApi';
+import { useActivity, useIsLive } from '@/hooks/useApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -21,29 +21,52 @@ const TARGET_BARS = 60;
 /**
  * Per-session activity bar chart. Spans the session's lifecycle, granularity
  * auto-chosen so we keep ~60 bars regardless of duration.
+ *
+ * Memoised so SessionDetailPage's useSession refetch (every 5 s on a live
+ * session) does NOT re-render the timeline unless its own props actually
+ * changed (sessionId / startedAt / endedAt are stable across refetches);
+ * the timeline updates only when useActivity refetches its own payload.
  */
-export function SessionTimeline({ sessionId, startedAt, endedAt, className }: Props) {
+export const SessionTimeline = memo(SessionTimelineImpl);
+function SessionTimelineImpl({ sessionId, startedAt, endedAt, className }: Props) {
   const [drillTs, setDrillTs] = useState<string | null>(null);
-  if (!startedAt) {
-    return <CardWrap className={className} title="Session timeline" body="no start timestamp" />;
-  }
 
-  const start = new Date(startedAt);
+  // Hooks must run unconditionally — earlier versions early-returned
+  // before useActivity / useIsLive ran, which would have violated the
+  // rules of hooks if startedAt flipped from null to a string mid-mount
+  // (a real possibility for brand-new sessions whose first ingest
+  // hasn't recorded a start timestamp yet).
+  const start = startedAt ? new Date(startedAt) : null;
   const end = endedAt ? new Date(endedAt) : new Date();
-  const durationSec = Math.max(1, Math.round((end.getTime() - start.getTime()) / 1000));
+  const durationSec = start
+    ? Math.max(1, Math.round((end.getTime() - start.getTime()) / 1000))
+    : 1;
   const bucketSeconds = Math.max(1, Math.round(durationSec / TARGET_BARS));
   const buckets = Math.min(TARGET_BARS, Math.max(1, Math.ceil(durationSec / bucketSeconds)));
 
   // Snap start back to bucket boundary so every cell maps cleanly.
-  const startSnapped = new Date(Math.floor(start.getTime() / 1000 / bucketSeconds) * bucketSeconds * 1000);
+  const startSnapped = start
+    ? new Date(Math.floor(start.getTime() / 1000 / bucketSeconds) * bucketSeconds * 1000)
+    : new Date();
 
+  // This card refetches on the live cadence (5s floor) when the session
+  // is in-flight so new buckets fill in real time as tool calls land;
+  // closed sessions fall back to the bucket-driven cadence (effectively
+  // no polling for a frozen dataset).
+  const live = useIsLive(sessionId);
   const { data, isLoading } = useActivity({
     granularity: 'minute',     // coarse hint; bucketSeconds is what really matters
     buckets,
     bucketSeconds,
     startIso: localIsoNoOffset(startSnapped),
     sessionId,
+    live,
+    enabled: start != null,
   });
+
+  if (!startedAt) {
+    return <CardWrap className={className} title="Session timeline" body="no start timestamp" />;
+  }
 
   const cells = data?.cells ?? [];
   const max = data?.max_tool_calls ?? 0;

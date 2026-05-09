@@ -87,10 +87,13 @@ export function KpiTile({
       </div>
 
       {/* Sparkline + legend pinned to the bottom — uniform anchor across tiles.
-          Suppressed when no spark series is provided. */}
+          Suppressed when no spark series is provided. `fill` makes the SVG
+          stretch edge-to-edge so the curve uses the tile's full width
+          rather than the legacy fixed 96px box that left a long blank
+          gutter on wider tiles. */}
       {hasSpark ? (
         <div className="mt-auto space-y-1.5 pt-1">
-          <Sparkline values={sparkValues} className="text-primary" />
+          <Sparkline values={sparkValues} className="text-primary" fill />
           <ChartLegend items={[{ kind: 'series', label: sparkLegend }]} />
         </div>
       ) : null}

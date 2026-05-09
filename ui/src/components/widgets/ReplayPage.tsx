@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
+import { LiveChip } from './LiveChip';
 import {
   formatCost, formatTokens, formatCount, formatCountUnit,
   formatDuration, formatRelativeTime, shortCwd,
@@ -268,9 +269,16 @@ function Header({
       <div className="flex flex-wrap items-start justify-between gap-3">
         {/* Left — title + id + secondary meta (model · events · duration · started) */}
         <div className="min-w-0 space-y-1.5">
-          <h1 className="text-base font-semibold">
-            Replay · {s.project ?? shortCwd(s.cwd) ?? s.session_id.slice(0, 8)}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-base font-semibold">
+              Replay · {s.project ?? shortCwd(s.cwd) ?? s.session_id.slice(0, 8)}
+            </h1>
+            {/* Pulsating chip — only renders while the session is in
+                useLiveSessions().items. Doubles as the user-facing
+                signal that the event timeline + chart + counters
+                refetch every ~5 s. */}
+            <LiveChip sessionId={s.session_id} />
+          </div>
           <p className="num text-xs text-muted-foreground">
             {s.session_id}
           </p>

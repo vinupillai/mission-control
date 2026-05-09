@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatCountUnit } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -39,8 +40,15 @@ export const REPLAY_KIND_HSL: Record<ReplayEventKind, string> = {
 };
 
 // ─── Full composition card — Session detail ────────────────────────────────
+//
+// Memoised so a parent re-render (driven by useSession refetching every 5 s
+// on a live session) does NOT re-paint the composition bar unless its own
+// data prop actually changed. React Query returns a referentially-stable
+// data reference when the response is structurally equal, so this card
+// only re-renders when useSessionComposition fetches a new payload.
 
-export function SessionCompositionCard({ data }: { data: SessionComposition }) {
+export const SessionCompositionCard = memo(SessionCompositionCardImpl);
+function SessionCompositionCardImpl({ data }: { data: SessionComposition }) {
   const total = Object.values(data.counts).reduce((s, n) => s + (n ?? 0), 0);
   // Build segments in first-appearance order (matches the prior Replay
   // surface). Kinds that never appeared still surface at 0% for legend
