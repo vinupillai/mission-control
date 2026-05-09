@@ -220,7 +220,7 @@ function HeroFigure({
         {icon}
         {kicker}
       </span>
-      <span className={cn('num text-5xl font-semibold tracking-tight', tone)}>
+      <span className={cn('num text-5xl font-semibold tracking-tight whitespace-nowrap', tone)}>
         {value}
       </span>
       <span className="text-sm text-muted-foreground">{sub}</span>
@@ -240,7 +240,7 @@ function HeroFigureSmall({
     <div className="flex items-baseline gap-3 border-t border-border/60 pt-2">
       <div className="flex flex-col">
         <span className="text-[9px] uppercase tracking-wider text-muted-foreground">{kicker}</span>
-        <span className={cn('num text-lg font-semibold', tone)}>{value}</span>
+        <span className={cn('num text-lg font-semibold whitespace-nowrap', tone)}>{value}</span>
       </div>
       <span className="text-[11px] text-muted-foreground">{sub}</span>
     </div>

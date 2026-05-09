@@ -1,6 +1,14 @@
 /**
  * Formatting rules (project-wide DNA):
- *  - currencies: 2 decimals + space + 'USD'  →  '305.09 USD'
+ *  - currencies (auto-tier):
+ *      < $10K   → '$ 6,591.54'   (locale grouping, 2 decimals)
+ *      < $1M    → '$ 171.38 K'   (compact, 2 decimals)
+ *      < $1B    → '$ 2.09 M'
+ *      else     → '$ 2.09 B'
+ *    Auto-tiering avoids 7-digit values wrapping inside narrow stat
+ *    boxes / hero columns. Use `formatCostExact` for audit/receipt
+ *    surfaces where the user is reconciling line-items and needs the
+ *    full figure with no compaction.
  *  - durations + relative time: 2 decimals + space + unit  →  '12.00 min'
  *  - tokens (multiplier suffix): 2 decimals + space + suffix  →  '3.79 B'
  *  - percent: 1 decimal + '%'  →  '97.4%' (kept compact)
@@ -14,8 +22,27 @@ export function formatTokens(n: number): string {
   return n.toLocaleString();
 }
 
+/** Auto-tiering currency formatter. Compacts above $10K so 6+ digit
+ *  values never wrap inside narrow stat boxes. Negative values are
+ *  preserved with a leading '−' (minus, not hyphen). */
 export function formatCost(usd: number): string {
-  return `$ ${usd.toFixed(2)}`;
+  if (!Number.isFinite(usd)) return '$ —';
+  const sign = usd < 0 ? '−' : '';
+  const abs = Math.abs(usd);
+  if (abs >= 1_000_000_000) return `${sign}$ ${(abs / 1_000_000_000).toFixed(2)} B`;
+  if (abs >= 1_000_000)     return `${sign}$ ${(abs / 1_000_000).toFixed(2)} M`;
+  if (abs >= 10_000)        return `${sign}$ ${(abs / 1_000).toFixed(2)} K`;
+  return `${sign}$ ${abs.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Full-precision currency — for audit logs, receipts, ledger rows
+ *  where the user is reconciling exact figures. Use `formatCost` for
+ *  every KPI / hero / stat-box; this only for cost-of-record surfaces. */
+export function formatCostExact(usd: number): string {
+  if (!Number.isFinite(usd)) return '$ —';
+  const sign = usd < 0 ? '−' : '';
+  const abs = Math.abs(usd);
+  return `${sign}$ ${abs.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** Fraction (0..1) → '97.4%'. */
