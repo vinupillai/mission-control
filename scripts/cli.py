@@ -450,6 +450,313 @@ def cmd_sessions(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sessions_show(args: argparse.Namespace) -> int:
+    payload = _get(args.server, f"/api/sessions/{args.session_id}", runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        d = p.get("session") or {}
+        sid = d.get("session_id") or args.session_id
+        proj = (d.get("project") or "—").replace(str(Path.home()), "~")
+        total = (d.get("input_tokens") or 0) + (d.get("output_tokens") or 0) \
+              + (d.get("cache_read_tokens") or 0) + (d.get("cache_create_tokens") or 0)
+        print(bold(f"Session {sid[:8]}") + dim(f"  ({sid})"))
+        print(f"  project    {proj}")
+        print(f"  model      {d.get('model') or '—'}")
+        print(f"  cwd        {d.get('cwd') or '—'}")
+        print(f"  branch     {d.get('git_branch') or '—'}")
+        print(f"  started    {d.get('started_at') or '—'}  {dim(_humanize_age(d.get('started_at')))}")
+        ended = d.get("ended_at")
+        ended_str = f"{ended}  {dim(_humanize_age(ended))}" if ended else dim("—")
+        print(f"  ended      {ended_str}")
+        dur = d.get("duration_ms")
+        print(f"  duration   {_humanize_duration(dur/1000) if dur else '—'}")
+        cost_str = _humanize_money(d.get("cost_usd"))
+        print(f"  tokens     {_humanize_int(total)}  {dim('cost ' + cost_str)}")
+        breakdown = (
+            f"in={_humanize_int(d.get('input_tokens'))} "
+            f"out={_humanize_int(d.get('output_tokens'))} "
+            f"cache_r={_humanize_int(d.get('cache_read_tokens'))} "
+            f"cache_c={_humanize_int(d.get('cache_create_tokens'))}"
+        )
+        print(f"             {dim(breakdown)}")
+        errs = d.get("error_count")
+        err_str = f"  {red('errors=' + str(errs))}" if errs else ""
+        print(f"  tools      {_humanize_int(d.get('tool_count'))}{err_str}")
+        if d.get("assistant_turns") is not None:
+            print(f"  turns      a={d.get('assistant_turns')} u={d.get('user_turns')}")
+        tools = p.get("tools") or []
+        if tools:
+            print()
+            print(bold("Top tools:"))
+            rows = [[t.get("tool_name") or "—",
+                     _humanize_int(t.get("calls")),
+                     red(str(t.get("errors"))) if t.get("errors") else "0"]
+                    for t in tools[:8]]
+            print(_table(["name", "calls", "errs"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    payload = _get(args.server, f"/api/sessions/{args.session_id}/replay",
+                   runtime=args.runtime)
+
+    def render(d: dict) -> None:
+        cf = d.get("context_fill") or []
+        counts = d.get("counts") or {}
+        events = d.get("events") or []
+        sid = args.session_id
+        truncated = d.get("truncated")
+        max_events = d.get("max_events")
+        print(bold(f"Replay {sid[:8]}") + dim(f"  ({sid})"))
+        print(f"  events       {_humanize_int(len(events))}"
+              + (f"  {dim(f'(truncated, max {max_events})')}" if truncated else ""))
+        if counts:
+            line = "  ".join(f"{k}={_humanize_int(v)}" for k, v in counts.items() if v)
+            print(f"  by kind      {dim(line)}")
+        if cf and isinstance(cf, list):
+            peak = max((c.get("tokens") or 0) for c in cf)
+            last = cf[-1]
+            print(f"  ctx peak     {_humanize_int(peak)} tokens")
+            print(f"  ctx last     {_humanize_int(last.get('tokens'))} tokens"
+                  f"  {dim(_humanize_age(last.get('ts')))}")
+        if events:
+            tail_n = max(1, args.tail) if args.tail else 15
+            tail = events[-tail_n:]
+            print()
+            print(bold(f"Last {len(tail)} events:"))
+            rows = []
+            for e in tail:
+                ts = e.get("ts") or e.get("timestamp")
+                kind = e.get("kind") or e.get("type") or "—"
+                label = e.get("tool_name") or e.get("text") or e.get("summary") or ""
+                rows.append([
+                    _humanize_age(ts),
+                    kind,
+                    _truncate(str(label), 64),
+                ])
+            print(_table(["age", "kind", "label"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_decisions_list(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/decisions/pending")
+
+    def render(p: dict) -> None:
+        items = p.get("items") or []
+        if not items:
+            print(dim("(no pending decisions)"))
+            return
+        rows = [[
+            r.get("id"),
+            _humanize_age(r.get("created_at")),
+            (r.get("session_id") or "—")[:8],
+            _truncate(r.get("prompt") or "", 72),
+        ] for r in items]
+        print(_table(["id", "created", "session", "prompt"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_decisions_show(args: argparse.Namespace) -> int:
+    payload = _get(args.server, f"/api/decisions/{args.decision_id}")
+
+    def render(p: dict) -> None:
+        d = p.get("decision") or {}
+        s = p.get("session") or {}
+        print(bold(f"Decision #{d.get('id')}") + dim(f"  ({d.get('status')})"))
+        print(f"  created    {d.get('created_at')}  {dim(_humanize_age(d.get('created_at')))}")
+        print(f"  session    {d.get('session_id') or '—'}")
+        if s:
+            print(f"  project    {s.get('project') or '—'}")
+            print(f"  model      {s.get('model') or '—'}")
+        print(f"  prompt:")
+        for line in (d.get("prompt") or "").splitlines() or [""]:
+            print(f"    {line}")
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_cache(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/cache/insights",
+                   range=args.range, runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        s = p.get("summary") or {}
+        print(bold(f"Cache insights  ·  {p.get('range')}  ·  {args.runtime}"))
+        print(f"  window           {p.get('start_date')} → {p.get('end_date')}")
+        hr = s.get("overall_hit_rate")
+        target = s.get("target_hit_rate")
+        target_str = f"  {dim('target ' + str(int(target*100)) + '%')}" if target else ""
+        hr_main = f"{hr*100:.1f}%" if hr is not None else "—"
+        print(f"  hit rate         {hr_main}{target_str}")
+        if s.get("today_hit_rate") is not None:
+            print(f"  today hit rate   {s['today_hit_rate']*100:.1f}%")
+        print(f"  cache reads      {_humanize_int(s.get('cache_read_tokens'))}")
+        print(f"  billable tokens  {_humanize_int(s.get('billable_tokens'))}")
+        print(f"  efficiency       {s.get('efficiency_multiplier'):.2f}×" if s.get("efficiency_multiplier") else "  efficiency       —")
+        print(f"  actual cost      {_humanize_money(s.get('actual_cost_usd'))}")
+        print(f"  would-have cost  {_humanize_money(s.get('would_have_cost_usd'))}")
+        sph = s.get("savings_per_hour")
+        sph_str = f"  {dim(_humanize_money(sph) + '/hr')}" if sph else ""
+        print(f"  savings          {green(_humanize_money(s.get('savings_usd')))}{sph_str}")
+        if s.get("annualized_savings_usd"):
+            print(f"  annualised       {green(_humanize_money(s['annualized_savings_usd']))}")
+        if s.get("current_streak_days") is not None:
+            longest = s.get("longest_streak_days")
+            print(f"  streak           {s['current_streak_days']}d  {dim('(longest ' + str(longest) + 'd)')}")
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_context(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/context/health",
+                   range=args.range, runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        s = p.get("summary") or {}
+        print(bold(f"Context health  ·  {p.get('range')}  ·  {args.runtime}"))
+        print(f"  window           {p.get('start_date')} → {p.get('end_date')}")
+        print(f"  billable tokens  {_humanize_int(s.get('billable_tokens'))}")
+        print(f"  cache reads      {_humanize_int(s.get('cache_read_tokens'))}")
+        print(f"  cache creates    {_humanize_int(s.get('cache_create_tokens'))}")
+        print(f"  fresh share      {s['fresh_share']*100:.2f}%" if s.get("fresh_share") is not None else "  fresh share      —")
+        print(f"  actual cost      {_humanize_money(s.get('actual_cost'))}")
+        print(f"  ideal cost       {_humanize_money(s.get('ideal_cost'))}")
+        leak = s.get("leak")
+        if leak is not None:
+            tone = green if leak < 1 else yellow if leak < 10 else red
+            lph = s.get("leak_per_hour")
+            lph_str = f"  {dim(_humanize_money(lph) + '/hr')}" if lph is not None else ""
+            print(f"  leak             {tone(_humanize_money(leak))}{lph_str}")
+        if s.get("leak_annualized") is not None:
+            print(f"  annualised leak  {_humanize_money(s['leak_annualized'])}")
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_activity(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/usage/heatmap",
+                   range=args.range, runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        cells = p.get("cells") or []
+        print(bold(f"Activity  ·  last {p.get('days')} days  ·  {args.runtime}"))
+        if not cells:
+            print(dim("(no activity)"))
+            return
+        # Print recent N days as a vertical table.
+        recent = cells[-args.limit:] if args.limit else cells[-14:]
+        rows = []
+        for c in recent:
+            today = " *" if c.get("is_today") else "  "
+            sessions = int(c.get("sessions") or 0)
+            rows.append([
+                f"{c.get('date')}{today}",
+                _humanize_int(sessions) if sessions else dim("0"),
+                _humanize_int(c.get("tokens")),
+                _humanize_money(c.get("cost_usd")),
+            ])
+        print(_table(["date", "sessions", "tokens", "cost"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_tools(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/tools/by-count",
+                   range=args.range, runtime=args.runtime, limit=args.limit)
+
+    def render(p: dict) -> None:
+        items = p.get("items") or []
+        print(bold(f"Tools  ·  {args.range}  ·  {args.runtime}"))
+        if not items:
+            print(dim("(no tool calls)"))
+            return
+        rows = []
+        for r in items:
+            avg = r.get("avg_ms")
+            avg_s = f"{avg/1000:.2f} s" if avg else "—"
+            share = r.get("share")
+            share_s = f"{share*100:.1f}%" if share is not None else "—"
+            errs = r.get("errors") or 0
+            rows.append([
+                _truncate(r.get("tool_name") or "—", 30),
+                _humanize_int(r.get("calls")),
+                share_s,
+                _humanize_int(r.get("sessions")),
+                avg_s,
+                red(_humanize_int(errs)) if errs else "0",
+            ])
+        print(_table(["name", "calls", "share", "sessions", "avg", "errs"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_tokens(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/usage/tokens",
+                   range=args.range, runtime=args.runtime)
+
+    def render(p: dict) -> None:
+        days = p.get("days") or []
+        print(bold(f"Tokens / day  ·  {p.get('range')}  ·  {args.runtime}"))
+        if not days:
+            print(dim("(no token usage)"))
+            return
+        rows = []
+        for d in days[-args.limit:] if args.limit else days:
+            total = (d.get("input_tokens") or 0) + (d.get("output_tokens") or 0) \
+                  + (d.get("cache_read_tokens") or 0) + (d.get("cache_create_tokens") or 0)
+            rows.append([
+                d.get("date") or "—",
+                _humanize_int(d.get("sessions")),
+                _humanize_int(total),
+                _humanize_int(d.get("input_tokens")),
+                _humanize_int(d.get("output_tokens")),
+                _humanize_int(d.get("cache_read_tokens")),
+                _humanize_money(d.get("cost_usd")),
+            ])
+        print(_table(["date", "sess", "total", "in", "out", "cache_r", "cost"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
+def cmd_actions_log(args: argparse.Namespace) -> int:
+    payload = _get(args.server, "/api/actions/log",
+                   runtime=args.runtime, limit=args.limit)
+
+    def render(p: dict) -> None:
+        items = p.get("items") or []
+        if not items:
+            print(dim("(no actions yet)"))
+            return
+        if args.kind:
+            items = [r for r in items if r.get("kind") == args.kind]
+        rows = []
+        for r in items[: args.limit]:
+            target = (r.get("target_path") or "").replace(str(Path.home()), "~")
+            rows.append([
+                r.get("id"),
+                r.get("kind") or "—",
+                r.get("status") or "—",
+                _humanize_age(r.get("created_at")),
+                _truncate(target, 56),
+            ])
+        print(_table(["id", "kind", "status", "created", "target"], rows))
+
+    _emit(args, payload, render)
+    return 0
+
+
 def cmd_tasks_list(args: argparse.Namespace) -> int:
     payload = _get(args.server, "/api/tasks",
                    limit=args.limit, runtime=args.runtime)
@@ -659,6 +966,52 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--project", help="Filter by project slug")
     s.add_argument("--model", help="Filter by model id")
     s.set_defaults(func=cmd_sessions)
+
+    s = subs.add_parser("session", help="Session detail (singular)")
+    s.add_argument("session_id")
+    s.set_defaults(func=cmd_sessions_show)
+
+    s = subs.add_parser("replay", help="Replay events for a session")
+    s.add_argument("session_id")
+    s.add_argument("--tail", type=int, default=15, help="Show last N events")
+    s.set_defaults(func=cmd_replay)
+
+    s = subs.add_parser("decisions", help="Pending HITL decisions (list)")
+    s.set_defaults(func=cmd_decisions_list)
+
+    s = subs.add_parser("decision", help="Decision detail (singular)")
+    s.add_argument("decision_id", type=int)
+    s.set_defaults(func=cmd_decisions_show)
+
+    s = subs.add_parser("cache", help="Cache hit-rate insights for the active runtime")
+    s.add_argument("--range", choices=["today", "7d", "30d", "all"], default="7d")
+    s.set_defaults(func=cmd_cache)
+
+    s = subs.add_parser("context", help="Context-window leak summary")
+    s.add_argument("--range", choices=["today", "7d", "30d", "all"], default="today")
+    s.set_defaults(func=cmd_context)
+
+    s = subs.add_parser("activity", help="Daily activity heatmap")
+    s.add_argument("--range", choices=["7d", "30d"], default="30d",
+                   help="Window size — controls heatmap days returned")
+    s.add_argument("--limit", type=int, default=14, help="How many recent days to print")
+    s.set_defaults(func=cmd_activity)
+
+    s = subs.add_parser("tools", help="Tool usage by call count")
+    s.add_argument("--range", choices=["today", "7d", "30d", "all"], default="today")
+    s.add_argument("--limit", type=int, default=10)
+    s.set_defaults(func=cmd_tools)
+
+    s = subs.add_parser("tokens", help="Daily token rollup")
+    s.add_argument("--range", choices=["today", "7d", "30d"], default="7d")
+    s.add_argument("--limit", type=int, default=14, help="How many recent days to print")
+    s.set_defaults(func=cmd_tokens)
+
+    s = subs.add_parser("actions", help="Substrate-write action log")
+    s.add_argument("--limit", type=int, default=20)
+    s.add_argument("--kind", choices=["skill", "hook", "agent", "command", "memory", "claude_md"],
+                   help="Filter by action kind")
+    s.set_defaults(func=cmd_actions_log)
 
     s = subs.add_parser("rates", help="Rate-card status / refresh")
     s.add_argument("--refresh", action="store_true", help="Trigger a refresh")
