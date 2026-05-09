@@ -2104,6 +2104,109 @@ def _last_assistant_input_tokens(file_path: str | None) -> int | None:
     return None
 
 
+def _live_session_cost_series(
+    file_path: Optional[str],
+    provider: str,
+    rates_cache: Any,
+    max_points: int = 80,
+) -> list[dict[str, Any]]:
+    """Walk a session's JSONL once and build a cumulative cost-over-time
+    series (one point per assistant turn). The point is to show *where*
+    cost accumulated within the session — bursts vs steady, late spike
+    vs constant — as a glanceable sparkline. Honors `rate_history`
+    keyed by the turn's date so a multi-day session prices each turn at
+    its own day's rate.
+
+    Heavy when called naively each poll, so the result is mtime-cached
+    in `_LIVE_COST_CACHE` — re-parses only when the JSONL has actually
+    grown."""
+    if not file_path:
+        return []
+    p = Path(file_path)
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        return []
+    cached = _LIVE_COST_CACHE.get(file_path)
+    if cached and cached[0] == mtime:
+        return cached[1]
+
+    points: list[dict[str, Any]] = []
+    cumulative = 0.0
+    try:
+        with p.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict) or rec.get("type") != "assistant":
+                    continue
+                msg = rec.get("message") or {}
+                if not isinstance(msg, dict):
+                    continue
+                model = msg.get("model")
+                if not model or model == "<synthetic>":
+                    continue
+                ts = rec.get("timestamp")
+                if not ts:
+                    continue
+                usage = msg.get("usage") or {}
+                if not isinstance(usage, dict):
+                    continue
+                i = int(usage.get("input_tokens") or 0)
+                o = int(usage.get("output_tokens") or 0)
+                r_ = int(usage.get("cache_read_input_tokens") or 0)
+                c_ = int(usage.get("cache_creation_input_tokens") or 0)
+                if not (i or o or r_ or c_):
+                    continue
+                day = _local_date(ts) if "_local_date" in globals() else str(ts).split("T", 1)[0]
+                turn_cost = rates_cache.cost(provider, model, day, i, o, r_, c_)
+                cumulative += turn_cost
+                points.append({"ts": ts, "cost_usd": round(cumulative, 6)})
+    except OSError:
+        return []
+
+    # Downsample for the sparkline. Pick evenly-spaced indices so the
+    # shape (ramps + plateaus) is preserved.
+    if len(points) > max_points:
+        step = max(1, len(points) // max_points)
+        points = points[::step]
+        # Ensure the final point is the true cumulative (last burst is
+        # what the user is most likely to glance at).
+        last = points[-1]
+        if last["ts"] != points[-1]["ts"]:
+            points.append(last)
+
+    # Bound the cache; evict the oldest entry once we cross 50.
+    if len(_LIVE_COST_CACHE) > 50:
+        _LIVE_COST_CACHE.pop(next(iter(_LIVE_COST_CACHE)), None)
+    _LIVE_COST_CACHE[file_path] = (mtime, points)
+    return points
+
+
+_LIVE_COST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _local_date(ts_iso: str) -> str:
+    """Mirror of sync_sessions._local_date — kept duplicated here so
+    the live endpoint doesn't pull in the heavier sync module."""
+    if not ts_iso:
+        return "1970-01-01"
+    if ts_iso.endswith("Z"):
+        ts_iso = ts_iso[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(ts_iso)
+    except ValueError:
+        return "1970-01-01"
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone().strftime("%Y-%m-%d")
+
+
 @app.get("/api/sessions/live")
 def sessions_live(runtime: str = Query(...)) -> dict[str, Any]:
     """Currently-open sessions, including idle ones.
@@ -2165,12 +2268,17 @@ def sessions_live(runtime: str = Query(...)) -> dict[str, Any]:
     # the same cache. Codex doesn't share that cache (its cap comes from
     # the rollout file directly), but the API shape stays uniform.
     adapter_for_claude = RUNTIME_REGISTRY.get("claude_code")
-    raw: list[tuple[dict[str, Any], int | None, int]] = []
+    # Single rate-history snapshot — feeds every per-session cost series
+    # in this response. Re-querying per session would be wasteful.
+    from runtimes.rates import RateHistoryCache as _RateCache  # noqa: PLC0415
+    rates_cache = _RateCache(connect())  # local conn, closed by GC
+    raw: list[tuple[dict[str, Any], int | None, int, list[dict[str, Any]]]] = []
     for r in rows:
         d = dict(r)
         rt = d.get("runtime") or "claude_code"
         adapter = RUNTIME_REGISTRY.get(rt) if RUNTIME_REGISTRY.has(rt) else adapter_for_claude
-        state = adapter.peek_session_state(d.pop("file_path", None), d.get("model"))
+        file_path = d.pop("file_path", None)
+        state = adapter.peek_session_state(file_path, d.get("model"))
         ctx = state.get("current_input_tokens")
         adapter_max = int(state.get("max_context_tokens") or 0)
         # Claude Code's observed-max cache promotes a model from 200K to
@@ -2178,10 +2286,14 @@ def sessions_live(runtime: str = Query(...)) -> dict[str, Any]:
         # claude_code-specific (Codex publishes its cap per-session).
         if rt == "claude_code":
             _record_observed_input(d.get("model"), ctx)
-        raw.append((d, ctx, adapter_max))
+        # Cost series — cumulative per-assistant-turn cost. mtime-cached
+        # so polling at 5s isn't a re-parse storm.
+        provider = (getattr(adapter, "rates_provider", "") or "anthropic")
+        cost_series = _live_session_cost_series(file_path, provider, rates_cache)
+        raw.append((d, ctx, adapter_max, cost_series))
 
     items: list[dict[str, Any]] = []
-    for d, ctx, adapter_max in raw:
+    for d, ctx, adapter_max, cost_series in raw:
         rt = d.get("runtime") or "claude_code"
         if rt == "claude_code":
             # Resolve via _context_window_for so the observed-max cache
@@ -2194,6 +2306,8 @@ def sessions_live(runtime: str = Query(...)) -> dict[str, Any]:
         d["context_fill_pct"] = (
             round((ctx / max_ctx) * 100, 2) if (ctx is not None and max_ctx > 0) else None
         )
+        d["cost_series"] = cost_series
+        d["cost_usd"] = cost_series[-1]["cost_usd"] if cost_series else 0.0
         items.append(d)
     return {"items": items}
 

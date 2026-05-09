@@ -414,6 +414,8 @@ export type SessionComposition = {
   truncated:    boolean;
 };
 
+export type LiveCostPoint = { ts: string; cost_usd: number };
+
 export type LiveSession = {
   session_id: string;
   project: string | null;
@@ -426,6 +428,8 @@ export type LiveSession = {
   current_input_tokens: number | null;
   max_context_tokens: number;
   context_fill_pct: number | null;
+  cost_series?: LiveCostPoint[];
+  cost_usd?: number;
 };
 
 export type AttentionItem = {

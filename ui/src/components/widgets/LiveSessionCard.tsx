@@ -13,8 +13,9 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime, formatCount, formatCountUnit, formatTokens, formatPercentRaw } from '@/lib/format';
+import { formatRelativeTime, formatCount, formatCost, formatCountUnit, formatTokens, formatPercentRaw } from '@/lib/format';
 import type { LiveSession } from '@/lib/api';
+import { LiveCostLine } from '@/components/charts/LiveCostLine';
 
 const SHELL = 'flex h-full flex-col';
 const VISIBLE_ROWS = 3;
@@ -150,32 +151,70 @@ export function LiveSessionCard({ className }: { className?: string }) {
 
 function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
   const sharePct = (s.tools_recent / maxRecent) * 100;
+  const costSeries = s.cost_series ?? [];
+  const cost = s.cost_usd ?? (costSeries.length > 0 ? costSeries[costSeries.length - 1]?.cost_usd ?? 0 : 0);
+  // Stable per-session gradient id — Framer animates the path; the
+  // gradient is referenced via url(#…) and must be unique across rows.
+  const gradientId = `live-cost-grad-${s.session_id.slice(0, 8)}`;
+
   return (
     <div className="space-y-1">
+      {/* Two-column row: identity/activity on the left, live cost line on
+          the right at ~50% of the card width. */}
       <div className="flex items-center gap-3">
-        <Terminal className="h-4 w-4 shrink-0 text-chart-2" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">
-              {s.project ?? s.session_id.slice(0, 8)}
-            </span>
-            {s.model && (
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {s.model.replace('claude-', '')}
-              </Badge>
-            )}
-            {s.context_fill_pct != null && s.current_input_tokens != null && (
-              <ContextMeter
-                pct={s.context_fill_pct}
-                current={s.current_input_tokens}
-                max={s.max_context_tokens}
-              />
-            )}
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Terminal className="h-4 w-4 shrink-0 text-chart-2" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-medium">
+                {s.project ?? s.session_id.slice(0, 8)}
+              </span>
+              {s.model && (
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {s.model.replace('claude-', '')}
+                </Badge>
+              )}
+              {s.context_fill_pct != null && s.current_input_tokens != null && (
+                <ContextMeter
+                  pct={s.context_fill_pct}
+                  current={s.current_input_tokens}
+                  max={s.max_context_tokens}
+                />
+              )}
+            </div>
+            <div className="num truncate text-xs text-muted-foreground">
+              {s.last_tool ? `${s.last_tool} · ` : ''}
+              {formatCountUnit(s.tools_recent, 'call')} · last {formatRelativeTime(s.last_activity)}
+            </div>
           </div>
-          <div className="num truncate text-xs text-muted-foreground">
-            {s.last_tool ? `${s.last_tool} · ` : ''}
-            {formatCountUnit(s.tools_recent, 'call')} · last {formatRelativeTime(s.last_activity)}
-          </div>
+        </div>
+
+        {/* Live cost — column at ~50% width, inline value above the line.
+            The Catmull-Rom curve animates between polls so the user sees
+            the burn-rate evolving rather than snapping. */}
+        <div className="hidden w-[48%] shrink-0 flex-col items-end gap-0.5 sm:flex">
+          <span className="num text-xs font-semibold tracking-tight text-chart-1">
+            {formatCost(cost)}
+          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div className="cursor-help">
+                <LiveCostLine
+                  points={costSeries}
+                  width={180}
+                  height={32}
+                  gradientId={gradientId}
+                />
+              </div>
+            </TooltipTrigger>
+            <TooltipContent side="top" align="end" className="text-xs">
+              <div className="num">
+                Cumulative cost · {costSeries.length} turns
+                <br />
+                Current: {formatCost(cost)}
+              </div>
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
       <div aria-hidden className="ml-7 h-0.5 rounded-full bg-chart-2/15">
