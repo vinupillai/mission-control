@@ -1873,8 +1873,8 @@ export const api = {
     get<{ items: LiveCostPoint[]; today_total: number; today: string }>(
       '/api/today/cost-timeline',
     ),
-  modelFit: (range: Range = '7d') =>
-    get<ModelFitResponse>(`/api/model-fit?range=${range}`),
+  modelFit: (range: Range = '7d', calibration: 'percentile' | 'static' = 'percentile') =>
+    get<ModelFitResponse>(`/api/model-fit?range=${range}&calibration=${calibration}`),
   ratesHistory: (limit: number = 200, provider?: string, model?: string) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (provider) qs.set('provider', provider);

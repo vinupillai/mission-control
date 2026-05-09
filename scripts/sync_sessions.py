@@ -86,6 +86,7 @@ class _SessionAggregate:
         "started_at", "ended_at",
         "input_tokens", "output_tokens", "cache_read_tokens", "cache_create_tokens",
         "tool_uses", "tool_calls", "errors", "assistant_turns", "user_turns",
+        "thinking_count",
         "model_breakdown",
         "_rates",
     )
@@ -108,6 +109,12 @@ class _SessionAggregate:
         self.errors = 0
         self.assistant_turns = 0
         self.user_turns = 0
+        # Number of `{type: "thinking"}` content blocks across all
+        # assistant messages. Strong reasoning-load signal — sessions
+        # with active thinking blocks are doing work that benefits
+        # from a premium model. Surfaced to the model-fit classifier
+        # as a "do not downgrade" gate.
+        self.thinking_count = 0
         # Per-(date, model) → dict of token deltas + cost. Drives token_usage.
         self.model_breakdown: dict[tuple[str, str], dict[str, float]] = defaultdict(
             lambda: {"input": 0, "output": 0, "cache_read": 0, "cache_create": 0, "cost": 0.0}
@@ -187,13 +194,21 @@ class _SessionAggregate:
                     "anthropic", model or "", day, i, o, r, c,
                 )
 
-        # Tool use blocks
+        # Tool use + thinking blocks
         for c in msg.get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "tool_use":
+            if not isinstance(c, dict):
+                continue
+            ctype = c.get("type")
+            if ctype == "tool_use":
                 tid = c.get("id")
                 tname = c.get("name") or "unknown"
                 if tid and ts:
                     self.tool_uses[tid] = (tname, ts)
+            elif ctype == "thinking":
+                # Each thinking block counts once; their length matters
+                # for cost (tracked via output_tokens) but the count
+                # alone is a sufficient classifier signal.
+                self.thinking_count += 1
 
     def _scan_user_content(self, rec: dict) -> None:
         msg = rec.get("message") or {}
@@ -342,9 +357,9 @@ def sync(verbose: bool = False) -> dict[str, int]:
                 started_at, ended_at,
                 input_tokens, output_tokens, cache_read_tokens, cache_create_tokens,
                 total_tokens, cost_usd, tool_count, error_count, duration_ms,
-                assistant_turns, user_turns,
+                assistant_turns, user_turns, thinking_count,
                 file_path, file_mtime, synced_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(session_id) DO UPDATE SET
                 project = excluded.project,
                 cwd = excluded.cwd,
@@ -363,6 +378,7 @@ def sync(verbose: bool = False) -> dict[str, int]:
                 duration_ms = excluded.duration_ms,
                 assistant_turns = excluded.assistant_turns,
                 user_turns = excluded.user_turns,
+                thinking_count = excluded.thinking_count,
                 file_path = excluded.file_path,
                 file_mtime = excluded.file_mtime,
                 synced_at = excluded.synced_at
@@ -373,7 +389,7 @@ def sync(verbose: bool = False) -> dict[str, int]:
                 agg.input_tokens, agg.output_tokens,
                 agg.cache_read_tokens, agg.cache_create_tokens,
                 total, round(cost, 6), len(agg.tool_calls), agg.errors, duration_ms,
-                agg.assistant_turns, agg.user_turns,
+                agg.assistant_turns, agg.user_turns, agg.thinking_count,
                 str(fp), fp.stat().st_mtime, datetime.now(timezone.utc).isoformat(),
             ),
         )

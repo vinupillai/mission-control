@@ -2325,42 +2325,125 @@ def _classify_session(
     output_tokens: int,
     distinct_tools: int,
     error_count: int,
+    thinking_count: int,
+    cache_hit_rate: float,
+    tool_mix: str,  # 'explore' | 'code' | 'mixed'
     thresholds: dict[str, dict[str, float]],
 ) -> tuple[str, str, list[str]]:
     """Return (recommended_tier, confidence, reasons[]) for a session.
 
-    The reasons list is the *why* — surfaced verbatim in the UI so the
-    user can see what signals drove the recommendation rather than
-    treating it as an opaque "Sonnet would do." Inputs:
-      * `output_tokens` — model's actual generated work (excludes cache_read)
-      * `distinct_tools` — variety of tool kinds invoked
-      * `error_count` — friction signal
-      * `thresholds` — tier cutoffs (static or percentile-derived).
+    Inputs (transparent so the user can read the logic):
+      * `output_tokens`   — model's actual generated work (excludes cache_read).
+      * `distinct_tools`  — variety of tool kinds invoked.
+      * `error_count`     — friction signal.
+      * `thinking_count`  — number of `{type:"thinking"}` content blocks.
+                            Strong "do not downgrade" gate — extended_thinking
+                            usage means the model was reasoning hard, switch to
+                            a smaller tier risks losing that capability.
+      * `cache_hit_rate`  — cache_read / (input + cache_read + cache_create).
+                            High hit rate (≥ 0.95) on a low-complexity profile
+                            promotes to Haiku — stable context + repetitive
+                            work is a Haiku sweet spot.
+      * `tool_mix`        — 'explore' (Read/Grep dominated), 'code'
+                            (Edit/Write/Bash dominated), or 'mixed'. Pure
+                            exploration profile is downgrade-friendly.
+      * `thresholds`      — tier cutoffs (static or percentile-derived).
     """
     h = thresholds["haiku"]
     s = thresholds["sonnet"]
 
+    # Confidence tracker — starts "high" and downgrades when a signal is
+    # ambiguous (close to a threshold) or contradictory (low complexity but
+    # heavy thinking).
+    confidence = "high"
+    booster_reasons: list[str] = []
+
+    # ── Thinking gate (heavy-reasoning short-circuit): if the model
+    # used extended_thinking on > 50 turns OR thinking is a large share
+    # of total assistant work, don't downgrade. Sonnet supports
+    # extended_thinking too, but very thinking-heavy sessions tend to
+    # benefit from Opus's depth-of-reasoning advantage.
+    #
+    # The threshold is intentionally high — most Claude Code users have
+    # extended_thinking on by default, so a 3-turn floor would catch
+    # essentially every session. 50+ thinking blocks indicates a
+    # reasoning-dominant session, not just "thinking-enabled".
+    if thinking_count >= 50:
+        return (
+            "opus",
+            "high",
+            [
+                f"{thinking_count} extended-thinking turns (heavy reasoning load)",
+                f"{output_tokens:,} output tokens",
+                f"{distinct_tools} distinct tools",
+            ],
+        )
+
+    # ── Tool-mix soft hint: pure-exploration profiles loosen the gate
+    # toward Haiku/Sonnet (less generative work). Code-heavy profiles
+    # tighten it (more orchestration). Mixed → no change.
+    if tool_mix == "explore":
+        booster_reasons.append("read/grep-heavy (exploration)")
+    elif tool_mix == "code":
+        # Slightly raise the bar for downgrade — code work tends to need
+        # higher quality per token. We do this by NOT relaxing other
+        # thresholds (a noop today; future: bump the error threshold up
+        # by 1 to be stricter).
+        pass
+
+    # ── Cache hit booster: very high reuse on a small session is a strong
+    # Haiku candidate even if a single signal is borderline. Surface this
+    # ONLY when output_tokens is also low (high cache + huge output =
+    # iterating on a long doc, not a quick lookup).
+    cache_promotes_haiku = (
+        cache_hit_rate >= 0.95
+        and output_tokens < h["max_output_tokens"] * 1.2  # 20% slack
+        and distinct_tools < h["max_distinct_tools"]
+        and error_count <= h["max_errors"]
+        and thinking_count == 0
+    )
+    if cache_promotes_haiku:
+        booster_reasons.append(
+            f"cache hit {cache_hit_rate*100:.0f}% (stable context, repetitive work)"
+        )
+        return (
+            "haiku",
+            "high",
+            booster_reasons + [
+                f"{output_tokens:,} output tokens",
+                f"{distinct_tools} distinct tools",
+                "no errors · no thinking blocks",
+            ],
+        )
+
+    # ── Standard tier gates (all three primary signals + thinking soft).
+    # Haiku requires no thinking at all — the lowest tier doesn't have
+    # extended_thinking parity, so any thinking blocks block the downgrade.
     if (
         output_tokens < h["max_output_tokens"]
         and distinct_tools < h["max_distinct_tools"]
         and error_count <= h["max_errors"]
+        and thinking_count == 0
     ):
         return (
             "haiku",
-            "high",
-            [
+            confidence,
+            booster_reasons + [
                 f"{output_tokens:,} output tokens (< {int(h['max_output_tokens']):,})",
                 f"{distinct_tools} distinct tool(s) (< {int(h['max_distinct_tools'])})",
-                "no errors",
+                "no errors · no thinking blocks",
             ],
         )
 
+    # Sonnet supports extended_thinking, so thinking_count is INFORMATIONAL
+    # at this tier — the recommendation passes through, but high thinking
+    # counts (10–50) drop confidence to "medium" so the UI can mark the
+    # row as "consider, but verify" rather than a confident green light.
     if (
         output_tokens < s["max_output_tokens"]
         and distinct_tools < s["max_distinct_tools"]
         and error_count <= s["max_errors"]
     ):
-        # Why not Haiku? — surface the dominant blocker(s).
         why_not_haiku: list[str] = []
         if output_tokens >= h["max_output_tokens"]:
             why_not_haiku.append(f"{output_tokens:,} output tokens > {int(h['max_output_tokens']):,}")
@@ -2368,7 +2451,18 @@ def _classify_session(
             why_not_haiku.append(f"{distinct_tools} distinct tools > {int(h['max_distinct_tools'])}")
         if error_count > h["max_errors"]:
             why_not_haiku.append(f"{error_count} errors")
-        return ("sonnet", "high", why_not_haiku or ["mid-complexity profile"])
+        if thinking_count > 0:
+            why_not_haiku.append(f"{thinking_count} thinking turns (Sonnet supports them)")
+        # Confidence drop conditions.
+        near_boundary = (
+            output_tokens > s["max_output_tokens"] * 0.9
+            or distinct_tools >= s["max_distinct_tools"] - 1
+            or error_count >= s["max_errors"] - 1
+        )
+        moderate_thinking = thinking_count >= 10
+        if near_boundary or moderate_thinking:
+            confidence = "medium"
+        return ("sonnet", confidence, booster_reasons + (why_not_haiku or ["mid-complexity profile"]))
 
     # Opus territory.
     blockers: list[str] = []
@@ -2378,7 +2472,30 @@ def _classify_session(
         blockers.append(f"{distinct_tools} distinct tools > {int(s['max_distinct_tools'])}")
     if error_count > s["max_errors"]:
         blockers.append(f"{error_count} errors > {int(s['max_errors'])}")
+    if thinking_count > 0:
+        blockers.append(f"{thinking_count} extended-thinking turns")
     return ("opus", "high", blockers or ["high-complexity profile"])
+
+
+def _tool_mix(distinct_kinds: dict[str, int]) -> str:
+    """Categorise the session's tool usage shape:
+    * 'explore' — Read/Grep/Glob/LS dominate (≥ 70% of calls)
+    * 'code'    — Edit/Write/Bash/MultiEdit dominate (≥ 70% of calls)
+    * 'mixed'   — anything else
+    Drives a soft confidence adjustment in the classifier; a pure-explore
+    session is more downgrade-friendly than a pure-code one."""
+    if not distinct_kinds:
+        return "mixed"
+    total = sum(distinct_kinds.values()) or 1
+    EXPLORE = {"Read", "Grep", "Glob", "LS"}
+    CODE    = {"Edit", "Write", "Bash", "MultiEdit"}
+    explore_n = sum(distinct_kinds.get(k, 0) for k in EXPLORE)
+    code_n = sum(distinct_kinds.get(k, 0) for k in CODE)
+    if explore_n / total >= 0.70:
+        return "explore"
+    if code_n / total >= 0.70:
+        return "code"
+    return "mixed"
 
 
 def _latest_in_tier(conn, provider: str, tier: str) -> Optional[str]:
@@ -2455,7 +2572,7 @@ def model_fit(
                        s.total_tokens, s.input_tokens, s.output_tokens,
                        s.cache_read_tokens, s.cache_create_tokens,
                        s.tool_count, s.error_count, s.duration_ms, s.cost_usd,
-                       s.started_at,
+                       s.started_at, s.thinking_count,
                        (SELECT COUNT(DISTINCT tool_name) FROM tool_calls tc
                           WHERE tc.session_id = s.session_id) AS distinct_tools
                 FROM sessions s
@@ -2464,6 +2581,21 @@ def model_fit(
                 ORDER BY s.started_at DESC""",
             (start, end, runtime),
         ).fetchall()
+
+        # Per-session tool-mix shape — single query that returns
+        # tool-name → call-count per session, used to categorise the
+        # session as explore / code / mixed for the classifier.
+        tool_mix_rows = conn.execute(
+            f"""SELECT tc.session_id, tc.tool_name, COUNT(*) AS n
+                FROM tool_calls tc
+                JOIN sessions s ON s.session_id = tc.session_id
+                WHERE DATE(s.started_at, 'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
+                GROUP BY tc.session_id, tc.tool_name""",
+            (start, end, runtime),
+        ).fetchall()
+        tool_mix_by_session: dict[str, dict[str, int]] = {}
+        for r in tool_mix_rows:
+            tool_mix_by_session.setdefault(r["session_id"], {})[r["tool_name"]] = int(r["n"] or 0)
 
         from runtimes.rates import RateHistoryCache as _RateCache  # noqa: PLC0415
         rates_cache = _RateCache(conn)
@@ -2491,10 +2623,19 @@ def model_fit(
         by_tier = {"haiku": 0, "sonnet": 0, "opus": 0}
         for s in sessions:
             current_tier = _tier_of_model(s["model"])
+            in_t = int(s["input_tokens"] or 0)
+            cr_t = int(s["cache_read_tokens"] or 0)
+            cw_t = int(s["cache_create_tokens"] or 0)
+            denom = in_t + cr_t + cw_t
+            cache_hit_rate = (cr_t / denom) if denom > 0 else 0.0
+            tool_mix_value = _tool_mix(tool_mix_by_session.get(s["session_id"], {}))
             rec_tier, confidence, reasons = _classify_session(
                 int(s["output_tokens"] or 0),
                 int(s["distinct_tools"] or 0),
                 int(s["error_count"] or 0),
+                int(s["thinking_count"] or 0),
+                cache_hit_rate,
+                tool_mix_value,
                 thresholds,
             )
             rec_model = tier_models.get(rec_tier)
@@ -2531,9 +2672,13 @@ def model_fit(
                 "recommended_cost": round(rec_cost, 6),
                 "savings": round(savings, 6),
                 "tokens": int(s["total_tokens"] or 0),
+                "output_tokens": int(s["output_tokens"] or 0),
                 "tool_count": int(s["tool_count"] or 0),
                 "distinct_tools": int(s["distinct_tools"] or 0),
                 "error_count": int(s["error_count"] or 0),
+                "thinking_count": int(s["thinking_count"] or 0),
+                "cache_hit_rate": round(cache_hit_rate, 4),
+                "tool_mix": tool_mix_value,
                 "duration_ms": int(s["duration_ms"] or 0),
             })
             sum_actual += actual_cost

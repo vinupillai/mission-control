@@ -59,11 +59,16 @@ export function useTodayCostTimeline() {
  * classifier is heuristic and observable-signal-based; the response
  * carries enough provenance (`reasons`, `disclaimer`) for the UI to
  * frame it honestly. Polled at 60s — the recommendation only changes
- * when sessions complete, so a tighter cadence wastes work. */
-export function useModelFit(range: Range = '7d') {
+ * when sessions complete, so a tighter cadence wastes work.
+ *
+ * `calibration` flips between per-user percentile thresholds (default,
+ * adapts to the user's own session distribution) and static thresholds
+ * (fixed cutoffs anchored to typical Claude Code profiles). Surfaced
+ * to the UI as a toggle so the user can compare modes. */
+export function useModelFit(range: Range = '7d', calibration: 'percentile' | 'static' = 'percentile') {
   return useRuntimeQuery({
-    queryKey: ['model-fit', range],
-    queryFn: () => api.modelFit(range),
+    queryKey: ['model-fit', range, calibration],
+    queryFn: () => api.modelFit(range, calibration),
     refetchInterval: 60_000,
     staleTime: 30_000,
     retry: 1,
@@ -148,22 +153,52 @@ export function useHeatmap(days: number = 30, enabled = true) {
   });
 }
 
+/**
+ * `useIsLive(id)` — returns true while `id` appears in `/api/sessions/live`.
+ *
+ * Per-session detail surfaces (`/session/$id`, `/replay/$id`) want two
+ * different polling cadences:
+ *   • LIVE session → ~5 s, so the user can watch context fill / events
+ *     accumulate in real time, mirroring the Live card.
+ *   • CLOSED session → no polling. The dataset is frozen; hammering the
+ *     server for the same payload wastes work.
+ *
+ * Implementation note: `useLiveSessions()` is already polled at 5 s
+ * (line 260), so this hook is free — it piggy-backs on the existing cache
+ * lane keyed by runtime. The moment the live list stops naming this id
+ * (the session's JSONL hasn't grown for 30 min), we flip back to no-poll.
+ */
+function useIsLive(id: string | null): boolean {
+  const { data } = useLiveSessions();
+  if (!id || !data?.items) return false;
+  return data.items.some((s) => s.session_id === id);
+}
+
 export function useSession(id: string | null) {
+  const live = useIsLive(id);
   return useRuntimeQuery({
     queryKey: ['session', id],
     queryFn: () => api.session(id!),
     enabled: !!id,
-    refetchInterval: 30_000,
-    staleTime: 15_000,
+    // Live: 5 s cadence so the detail page tracks the live stream.
+    // Closed: 30 s fallback for the rare case where ingest catches up
+    // post-render (e.g. session ended seconds before page load).
+    refetchInterval: live ? 5_000 : 30_000,
+    staleTime: live ? 2_000 : 15_000,
   });
 }
 
 export function useSessionErrors(id: string | null) {
+  const live = useIsLive(id);
   return useRuntimeQuery({
     queryKey: ['session-errors', id],
     queryFn: () => api.sessionErrors(id!),
     enabled: !!id,
-    staleTime: 30_000,
+    // Errors stream in alongside tool calls — re-fetch on the same live
+    // cadence as the parent session so a freshly-thrown error appears
+    // within ~5 s. Closed session: no polling, long staleTime.
+    refetchInterval: live ? 5_000 : false,
+    staleTime: live ? 2_000 : 30_000,
   });
 }
 
@@ -483,30 +518,38 @@ export const useContextDegradation = (range: Range = '30d', project?: string) =>
 };
 
 export function useSessionReplay(id: string | null, maxEvents: number = 3000) {
+  const live = useIsLive(id);
   return useRuntimeQuery({
     queryKey: ['session-replay', id, maxEvents],
     queryFn: () => api.sessionReplay(id!, maxEvents),
     enabled: !!id,
-    staleTime: 30_000,
+    // Live: 5 s cadence so the event timeline grows under the user's
+    // cursor. Closed: 30 s staleTime, no polling — the JSONL is frozen.
+    refetchInterval: live ? 5_000 : false,
+    staleTime: live ? 2_000 : 30_000,
     // Keep the previous response visible while a new max_events fetch is
     // in flight. Without this, flipping the picker from 3k → 10k unmounts
     // the whole replay surface and the page flashes its skeleton — feels
     // like a full-screen reload. With placeholderData, the old timeline
     // stays put, isFetching flips true (drives the inline 'loading…'
-    // marker on the picker), and the swap is silent.
+    // marker on the picker), and the swap is silent. Same property
+    // doubles as a "no flash on live re-fetch" guarantee.
     placeholderData: (prev) => prev,
   });
 }
 
 export function useSessionComposition(id: string | null) {
+  const live = useIsLive(id);
   return useRuntimeQuery({
     queryKey: ['session-composition', id],
     queryFn: () => api.sessionComposition(id!),
     enabled: !!id,
-    // Composition is immutable for a finished session — bandwidth-cheap
-    // and shape-cheap, but we still cache aggressively because it's
-    // unchanged on every page revisit.
-    staleTime: 5 * 60_000,
+    // Live: composition (system / tool defs / files / messages roll-up)
+    // shifts as the session ingests new turns — poll at 5 s. Closed:
+    // immutable for a finished session, cache aggressively (5 min stale)
+    // since revisits should not refetch.
+    refetchInterval: live ? 5_000 : false,
+    staleTime: live ? 2_000 : 5 * 60_000,
   });
 }
 

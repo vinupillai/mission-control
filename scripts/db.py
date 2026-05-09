@@ -189,6 +189,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # session it might have come from (some Applies have no source session).
     _migrate_add_column(conn, "sessions",     "runtime",          "TEXT NOT NULL DEFAULT 'claude_code'")
     _migrate_add_column(conn, "sessions",     "runtime_version",  "TEXT")
+    # `thinking_count` — number of `{type: "thinking"}` content blocks
+    # observed across the session's assistant messages. Drives the
+    # model-fit classifier's "do not downgrade" gate. Old rows default
+    # to 0 (effectively "unknown / pre-feature") until force-resync.
+    _migrate_add_column(conn, "sessions",     "thinking_count",   "INTEGER NOT NULL DEFAULT 0")
     _migrate_add_column(conn, "actions_log",  "runtime",          "TEXT NOT NULL DEFAULT 'claude_code'")
     _migrate_add_column(conn, "actions_log",  "runtime_version",  "TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_runtime ON sessions(runtime)")

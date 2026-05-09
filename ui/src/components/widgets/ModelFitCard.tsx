@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { ModelFitItem, ModelTier, Range } from '@/lib/api';
 
+type CalibrationMode = 'percentile' | 'static';
+
 type Props = {
   range?: Range;
 };
@@ -33,7 +35,8 @@ type Props = {
  */
 export function ModelFitCard({ range = '7d' }: Props) {
   const drillNav = useDrillNav();
-  const { data, isLoading } = useModelFit(range);
+  const [calibration, setCalibration] = useState<CalibrationMode>('percentile');
+  const { data, isLoading } = useModelFit(range, calibration);
   const [expandedAll, setExpandedAll] = useState(false);
 
   const opportunities = useMemo(() => {
@@ -80,13 +83,16 @@ export function ModelFitCard({ range = '7d' }: Props) {
               the savings figure as an upper-bound estimate.
             </CardDescription>
           </div>
-          <Badge variant="outline" className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
-            {data.calibration === 'percentile'
-              ? 'calibrated to your sessions'
-              : data.calibration.startsWith('static')
-                ? 'static thresholds'
-                : data.calibration}
-          </Badge>
+          {/* Calibration toggle — flip between per-user percentile and
+              fixed static thresholds. The third state (auto-static when
+              sample is too small) appears as a passive label. */}
+          <div className="shrink-0">
+            <CalibrationToggle
+              value={calibration}
+              onChange={setCalibration}
+              autoFallback={data.calibration.startsWith('static') && calibration === 'percentile'}
+            />
+          </div>
         </div>
       </CardHeader>
 
@@ -178,6 +184,54 @@ export function ModelFitCard({ range = '7d' }: Props) {
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+function CalibrationToggle({
+  value,
+  onChange,
+  autoFallback,
+}: {
+  value: CalibrationMode;
+  onChange: (m: CalibrationMode) => void;
+  autoFallback: boolean;
+}) {
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="inline-flex overflow-hidden rounded-md border border-border/60 text-[10px] uppercase tracking-wider">
+        <button
+          type="button"
+          onClick={() => onChange('percentile')}
+          className={cn(
+            'px-2 py-1 transition-colors',
+            value === 'percentile'
+              ? 'bg-chart-2/15 text-chart-2'
+              : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+          )}
+          title="Cutoffs derived from your own session distribution (bottom 30% by output tokens → Haiku candidates, etc.)"
+        >
+          your sessions
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange('static')}
+          className={cn(
+            'border-l border-border/60 px-2 py-1 transition-colors',
+            value === 'static'
+              ? 'bg-chart-2/15 text-chart-2'
+              : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+          )}
+          title="Fixed cutoffs anchored to typical Claude Code session profiles (output < 100K → Haiku, < 2M → Sonnet)"
+        >
+          static
+        </button>
+      </div>
+      {autoFallback && (
+        <span className="text-[9px] italic text-muted-foreground">
+          sample too small — using static
+        </span>
+      )}
+    </div>
   );
 }
 
