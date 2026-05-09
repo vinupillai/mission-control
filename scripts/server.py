@@ -381,9 +381,13 @@ def _publish_post_sync_payloads(runtime_id: str) -> None:
             pass
 
     # ── Live-card / hero surfaces ──────────────────────────────────────
+    # FastAPI Query() defaults don't resolve when endpoints are called
+    # as plain Python functions — every Query()-defaulted arg must be
+    # passed explicitly here, or the function body sees a Query instance
+    # in place of the int/str/None and blows up on first arithmetic.
     _try("live-sessions",       lambda: sessions_live(runtime=runtime_id))
     _try("today-cost-timeline", lambda: today_cost_timeline(runtime=runtime_id))
-    _try("now-pulse",           lambda: now_pulse(runtime=runtime_id))
+    _try("now-pulse",           lambda: now_pulse(window_seconds=60, baseline_days=30, session_id=None, model=None, runtime=runtime_id))
     _try("attention",           lambda: attention(runtime=runtime_id))
     _try("decisions-pending",   lambda: decisions_pending())
 
@@ -396,14 +400,16 @@ def _publish_post_sync_payloads(runtime_id: str) -> None:
         _try("usage-tokens", lambda r=rng: usage_tokens(range=r, runtime=runtime_id), range=rng)
     for rng in ("7d", "30d", "all"):
         _try("context-degradation",
-             lambda r=rng: context_degradation(range=r, project=None, runtime=runtime_id),
+             lambda r=rng: context_degradation(range=r, project=None, max_sessions=40, runtime=runtime_id),
              range=rng)
 
     # ── Single-config aggregate surfaces ───────────────────────────────
-    _try("context-decay",          lambda: context_decay(range="30d", bucket_size=50, runtime=runtime_id))
+    # context_decay's range param is aliased to `window` in the Python
+    # signature — FastAPI's alias only applies to HTTP binding.
+    _try("context-decay",          lambda: context_decay(window="30d", bucket_size=50, max_sessions=60, runtime=runtime_id))
     _try("usage-heatmap",          lambda: heatmap(days=30, runtime=runtime_id))
     _try("model-fit",              lambda: model_fit(range="7d", runtime=runtime_id, calibration="percentile"))
-    _try("patterns-intelligence",  lambda: patterns_intelligence(runtime=runtime_id))
+    _try("patterns-intelligence",  lambda: patterns_intelligence(range="30d", runtime=runtime_id))
     _try("harness-charter",        lambda: harness_charter(runtime=runtime_id))
 
     # ── Sessions list — drives /today's recent-sessions card and the
@@ -438,7 +444,7 @@ def _publish_post_sync_payloads(runtime_id: str) -> None:
              lambda i=sid: session_composition(i, runtime=runtime_id),
              session_id=sid)
         _try("session-replay",
-             lambda i=sid: session_replay(i, runtime=runtime_id),
+             lambda i=sid: session_replay(i, max_events=3000, runtime=runtime_id),
              session_id=sid)
 
 
