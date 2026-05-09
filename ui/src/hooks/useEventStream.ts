@@ -127,8 +127,15 @@ export function useEventStream() {
 
         // ── Sessions list ─────────────────────────────────────────────
         case 'sessions':
-          // Hook keyspace: ['sessions', SessionsQuery, runtime]. We push
-          // the two most-mounted shapes — recent-30d and today.
+          // Two consumers with incompatible key shapes:
+          //   ['sessions', SessionsQuery, runtime]   — useSessions (Today)
+          //   ['sessions-q', SessionsQuery, runtime] — useSessionsQuery
+          //                                            (Library → History,
+          //                                            with filters + paging)
+          // We can't setQueryData against an arbitrary filter combo, so
+          // invalidate the whole `sessions-q` lane — React Query refetches
+          // with whatever filters the user has set. Cheap (one round-trip
+          // per active filter combo, typically 1).
           if (ev.range === '30d' && ev.limit === 20) {
             queryClient.setQueryData(
               ['sessions', { range: '30d', limit: 20, offset: 0, sort: 'recent' }, runtime],
@@ -140,6 +147,8 @@ export function useEventStream() {
               ev.data,
             );
           }
+          queryClient.invalidateQueries({ queryKey: ['sessions-q'] });
+          queryClient.invalidateQueries({ queryKey: ['session-facets'] });
           break;
 
         // ── Per-session surfaces ──────────────────────────────────────

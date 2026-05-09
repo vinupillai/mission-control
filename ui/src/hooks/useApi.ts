@@ -293,10 +293,17 @@ export function useSessions(range: Range, limit: number = 20, enabled = true) {
 }
 
 export function useSessionsQuery(q: SessionsQuery, enabled = true) {
+  // Filter/pagination-driven sessions list (Library → History tab).
+  // Key shape is filter-specific so SSE's setQueryData can't target it
+  // directly; useEventStream invalidates ['sessions-q'] when a `sessions`
+  // event arrives, which forces a re-fetch with current filters.
+  // 60 s safety-net poll for when the SSE stream is disconnected.
   return useRuntimeQuery({
     queryKey: ['sessions-q', q],
     queryFn: () => api.sessions(q),
-    staleTime: 5_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
     enabled,
   });
 }
