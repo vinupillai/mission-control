@@ -16,26 +16,15 @@ import { formatCost } from '@/lib/format';
 import type { RateModel, Summary } from '@/lib/api';
 
 /**
- * What-if cost simulator on Today.
+ * Bare panel — no Card wrapper. Used inside the Daily briefing card's
+ * cost-tile expansion so the simulator lives one click away from the
+ * authoritative cost figure rather than scrolled-to-the-bottom of the
+ * Today page. The full Card wrapper version is `WhatIfCard` below.
  *
- * Question: "If I'd run today's tokens on a different model, what would
- * I have paid?" The math is honest — every per-bucket token count for
- * today is already in `/api/summary?range=today`, and every available
- * rate is in `/api/rates/models?scope=provider` for the active runtime.
- * The card multiplies one against the other and shows the delta.
- *
- * Caveats deliberately surfaced (footer):
- *   * Pricing-only — no latency/quality counterfactual. A run on Haiku
- *     wouldn't just be cheaper; it would also produce different output,
- *     potentially needing more turns. We don't model that here.
- *   * Cache hit rate held constant. In reality, switching models can
- *     change how often the prompt cache is reused. The simulation
- *     assumes the same input/output/cache_r/cache_c mix as today.
- *
- * Both are honest disclosures, not bugs — the user can make a decision
- * with the cost number plus those caveats.
+ * Hides on its own when there's no spend today (returns null) so the
+ * trigger control upstream can decide whether to render the chip at all.
  */
-export function WhatIfCard() {
+export function WhatIfPanel() {
   const navigate = useNavigate();
   const { id: runtimeId, metadata } = useActiveRuntime();
   const { data: summary, isLoading: summaryLoading } = useSummary('today');
@@ -46,22 +35,12 @@ export function WhatIfCard() {
 
   const models = useMemo(() => {
     const items = ratesData?.items ?? [];
-    // Strip date-stamped aliases (claude-opus-4-7-20260416,
-    // gpt-4o-2024-08-06, etc.) — those are duplicate rows for the same
-    // model under a calendar id. The version-only canonical name
-    // (claude-opus-4-7) already represents the same rate. Keeps the
-    // dropdown short without losing any actual option.
     return items
       .filter((r) =>
         !/-\d{4}-\d{2}-\d{2}$/.test(r.model) &&
         !/-\d{8}$/.test(r.model)
       )
       .sort((a, b) => {
-        // Group by family first so Opus / Sonnet / Haiku appear in
-        // contiguous blocks. Within a family, sort descending so the
-        // latest version (e.g. claude-opus-4-7) lands at the top of
-        // its group — the most-likely default for "what would I have
-        // paid on the current generation?".
         const fa = a.family ?? a.model;
         const fb = b.family ?? b.model;
         if (fa !== fb) return fa.localeCompare(fb);
@@ -69,8 +48,6 @@ export function WhatIfCard() {
       });
   }, [ratesData]);
 
-  // Group by family for the dropdown UI so the user sees Opus / Sonnet /
-  // Haiku as distinct sections rather than one flat list.
   const grouped = useMemo(() => {
     const out: { family: string; rows: RateModel[] }[] = [];
     let current: { family: string; rows: RateModel[] } | null = null;
@@ -86,11 +63,6 @@ export function WhatIfCard() {
   }, [models]);
 
   const [selected, setSelected] = useState<string | null>(null);
-  // Default to the latest version of the family the user is most active
-  // in. We don't have a per-runtime "active model" pointer, so use the
-  // session-count winner from the rates response — that's "the model
-  // you've used most across all-time", which is a sensible anchor for
-  // "what if today went different".
   const defaultModel = useMemo(() => {
     if (!models.length) return null;
     if (selected) return selected;
@@ -106,8 +78,114 @@ export function WhatIfCard() {
   );
 
   const sim = useMemo(() => simulate(summary, target), [summary, target]);
-
   const isLoading = summaryLoading || ratesLoading;
+
+  if (isLoading) {
+    return <Skeleton className="h-28 w-full" />;
+  }
+  if (models.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        No rates available for the active runtime. Open{' '}
+        <button onClick={() => navigate({ to: '/rates' })} className="underline">
+          /rates
+        </button>{' '}
+        to check.
+      </p>
+    );
+  }
+  if (!summary || (summary.cost_usd ?? 0) === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        No spend on {metadata?.label ?? runtimeId} today — nothing to simulate.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="text-muted-foreground">Re-price today on:</span>
+        <Select
+          value={target?.model ?? ''}
+          onValueChange={(v) => setSelected(v)}
+        >
+          <SelectTrigger className="h-8 w-auto min-w-[14rem] text-xs">
+            <SelectValue placeholder="Pick a model" />
+          </SelectTrigger>
+          <SelectContent className="max-h-[60vh]">
+            {grouped.map((g, gi) => (
+              <div key={g.family}>
+                {gi > 0 && <div className="my-1 border-t border-border/50" />}
+                <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {g.family}
+                </div>
+                {g.rows.map((m) => {
+                  const isCurrent = (m.session_count ?? 0) > 0;
+                  return (
+                    <SelectItem key={m.model} value={m.model} className="text-xs">
+                      <span className="num">{m.model}</span>
+                      {isCurrent && (
+                        <span className="ml-1.5 text-[10px] text-chart-2">
+                          · used {m.session_count}×
+                        </span>
+                      )}
+                      <span className="ml-2 text-muted-foreground">
+                        ${m.input_per_m}/M in · ${m.output_per_m}/M out
+                      </span>
+                    </SelectItem>
+                  );
+                })}
+              </div>
+            ))}
+          </SelectContent>
+        </Select>
+        <button
+          type="button"
+          onClick={() => navigate({ to: '/rates' })}
+          className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-chart-1"
+        >
+          View all rates
+          <ExternalLink className="h-3 w-3" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <SimBox
+          kicker="Actual today"
+          value={formatCost(summary.cost_usd ?? 0)}
+          sub={`on ${metadata?.label ?? runtimeId}`}
+        />
+        <SimBox
+          kicker={`Simulated (${target?.model ?? '—'})`}
+          value={formatCost(sim.simulatedCost)}
+          sub={`@ $${target?.input_per_m ?? 0}/M input`}
+        />
+        <SimBox
+          kicker="Delta"
+          value={fmtDelta(sim.delta)}
+          sub={fmtDeltaPct(sim.deltaPct)}
+          tone={sim.delta < 0 ? 'positive' : sim.delta > 0 ? 'destructive' : 'neutral'}
+        />
+      </div>
+
+      <div className="text-[11px] text-muted-foreground">
+        <strong>Disclaimer:</strong> token counts held constant. A real switch to
+        a different model can change how often the prompt cache hits, how many
+        turns the agent needs, and whether tasks need retries. Use this number
+        as an upper-bound estimate, not a promise.
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Standalone-card wrapper around WhatIfPanel. Kept for any external
+ * caller; the Today page no longer uses this — the panel is folded into
+ * the cost tile's collapsible expansion in DailyBriefingCard.
+ */
+export function WhatIfCard() {
+  const navigate = useNavigate();
 
   return (
     <Card>
@@ -120,9 +198,7 @@ export function WhatIfCard() {
             </CardTitle>
             <CardDescription className="text-xs">
               Re-prices today's actual token mix at the chosen model's rate.
-              Pricing-only — no latency or quality simulation. Useful for
-              "could I have used Sonnet for this?" decisions, not for
-              committing to a switch sight unseen.
+              Pricing-only — no latency or quality simulation.
             </CardDescription>
           </div>
           <button
@@ -135,89 +211,8 @@ export function WhatIfCard() {
           </button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {isLoading ? (
-          <Skeleton className="h-28 w-full" />
-        ) : models.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No rates available for the active runtime. Open{' '}
-            <button onClick={() => navigate({ to: '/rates' })} className="underline">
-              /rates
-            </button>{' '}
-            to check.
-          </p>
-        ) : !summary || (summary.cost_usd ?? 0) === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No spend on {metadata?.label ?? runtimeId} today — nothing to simulate.
-          </p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="text-muted-foreground">Re-price today on:</span>
-              <Select
-                value={target?.model ?? ''}
-                onValueChange={(v) => setSelected(v)}
-              >
-                <SelectTrigger className="h-8 w-auto min-w-[14rem] text-xs">
-                  <SelectValue placeholder="Pick a model" />
-                </SelectTrigger>
-                <SelectContent className="max-h-[60vh]">
-                  {grouped.map((g, gi) => (
-                    <div key={g.family}>
-                      {gi > 0 && <div className="my-1 border-t border-border/50" />}
-                      <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
-                        {g.family}
-                      </div>
-                      {g.rows.map((m) => {
-                        const isCurrent = (m.session_count ?? 0) > 0;
-                        return (
-                          <SelectItem key={m.model} value={m.model} className="text-xs">
-                            <span className="num">{m.model}</span>
-                            {isCurrent && (
-                              <span className="ml-1.5 text-[10px] text-chart-2">
-                                · used {m.session_count}×
-                              </span>
-                            )}
-                            <span className="ml-2 text-muted-foreground">
-                              ${m.input_per_m}/M in · ${m.output_per_m}/M out
-                            </span>
-                          </SelectItem>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <SimBox
-                kicker="Actual today"
-                value={formatCost(summary.cost_usd ?? 0)}
-                sub={`on ${metadata?.label ?? runtimeId}`}
-              />
-              <SimBox
-                kicker={`Simulated (${target?.model ?? '—'})`}
-                value={formatCost(sim.simulatedCost)}
-                sub={`@ $${target?.input_per_m ?? 0}/M input`}
-              />
-              <SimBox
-                kicker="Delta"
-                value={fmtDelta(sim.delta)}
-                sub={fmtDeltaPct(sim.deltaPct)}
-                tone={sim.delta < 0 ? 'positive' : sim.delta > 0 ? 'destructive' : 'neutral'}
-              />
-            </div>
-
-            <div className="text-[11px] text-muted-foreground">
-              <strong>Disclaimer:</strong> token counts held constant. A real
-              switch to a different model can change how often the prompt cache
-              hits, how many turns the agent needs, and whether tasks need
-              retries. Use this number as an upper-bound estimate, not a
-              promise.
-            </div>
-          </>
-        )}
+      <CardContent>
+        <WhatIfPanel />
       </CardContent>
     </Card>
   );

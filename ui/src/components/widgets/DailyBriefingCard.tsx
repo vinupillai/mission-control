@@ -3,8 +3,9 @@ import { useNavigate } from '@tanstack/react-router';
 import { useDrillNav } from '@/lib/use-drill-nav';
 import { useRestoreDrill } from '@/lib/use-restore-drill';
 import {
-  AlertTriangle, ArrowUpRight, CheckCircle2, Coffee, Flame, Sparkles, TrendingDown, TrendingUp, Zap,
+  AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, Coffee, Flame, FlaskConical, Sparkles, TrendingDown, TrendingUp, Zap,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   useSummary, useBaseline, useCacheInsights, useLiveSessions, useByProject, useByTool, useCumulative,
   useTodayCostTimeline,
@@ -18,6 +19,7 @@ import {
 } from '@/lib/format';
 import { ToolErrorsSheet } from './ToolErrorsSheet';
 import { LiveCostLine } from '@/components/charts/LiveCostLine';
+import { WhatIfPanel } from '@/components/widgets/WhatIfCard';
 
 type SignalTone = 'good' | 'warn' | 'info';
 
@@ -37,6 +39,7 @@ type Signal = {
  */
 export function DailyBriefingCard() {
   const [toolErrorsSheetOpen, setToolErrorsSheetOpen] = useState(false);
+  const [whatIfOpen, setWhatIfOpen] = useState(false);
   // Re-open the tool-errors sheet when the user clicks "Back to investigation"
   // from a tool-detail page they reached by drilling through the sheet.
   // Keeps them in the same triage context they left.
@@ -241,6 +244,51 @@ export function DailyBriefingCard() {
             className="absolute right-2 top-2 h-3.5 w-3.5 text-muted-foreground/40 transition-colors group-hover:text-foreground"
           />
         </button>
+
+        {/* What-if simulator — folded into the hero as a collapsible expansion.
+            Trigger reads as a thin chip under the cost number; clicking it
+            unfurls the model picker + 3 sim boxes + disclaimer in place. The
+            simulator was previously a standalone card mid-page; moving it
+            here keeps the "could I have used a cheaper model?" question one
+            click away from the figure that prompts it. */}
+        <div className="-my-1">
+          <button
+            type="button"
+            onClick={() => setWhatIfOpen((v) => !v)}
+            aria-expanded={whatIfOpen}
+            className={cn(
+              'group inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+              whatIfOpen
+                ? 'bg-chart-2/10 text-chart-2'
+                : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+            )}
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            <span>What if today had run on a different model?</span>
+            <ChevronDown
+              className={cn(
+                'h-3.5 w-3.5 transition-transform',
+                whatIfOpen && 'rotate-180',
+              )}
+            />
+          </button>
+          <AnimatePresence initial={false}>
+            {whatIfOpen && (
+              <motion.div
+                key="whatif"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.25, ease: 'easeOut' }}
+                className="overflow-hidden"
+              >
+                <div className="mt-3 rounded-lg border border-border/50 bg-card/40 p-4">
+                  <WhatIfPanel />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         {/* Stat tiles — Cache · Errors · Live */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

@@ -53,7 +53,6 @@ import { CacheNudgeCard } from '@/components/widgets/CacheNudgeCard';
 import { HourOfDayCard } from '@/components/widgets/HourOfDayCard';
 import { CumulativeMonthCard } from '@/components/widgets/CumulativeMonthCard';
 import { PatternsCard } from '@/components/widgets/PatternsCard';
-import { WhatIfCard } from '@/components/widgets/WhatIfCard';
 import {
   formatTokens,
   formatCost,
@@ -334,8 +333,6 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
         <WhereTokensWent />
         <PatternsCard />
       </div>
-
-      <WhatIfCard />
 
       <TimelineStrip />
 
