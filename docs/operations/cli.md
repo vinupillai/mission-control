@@ -51,7 +51,10 @@ Global flags work on every command:
 | Command                       | What it does                                                                |
 | :---------------------------- | :-------------------------------------------------------------------------- |
 | **Server lifecycle**          |                                                                             |
-| `mc serve`                    | Start the FastAPI server (auto-builds `ui/dist` if missing).                |
+| `mc service status`           | Is the launchd-managed server loaded + responding? (post-install default)   |
+| `mc service restart`          | Cycle the running server (after pulling new code).                           |
+| `mc service logs [-f]`        | Tail `/tmp/mission-control-server.{log,err}`.                                |
+| `mc serve`                    | Start the server in the foreground (when launchd was skipped at install).   |
 | `mc status`                   | Server up? When was the last sync? Which runtimes are present?              |
 | `mc doctor`                   | Seven diagnostic checks. Exits non-zero on red — wire into cron.            |
 | `mc sync`                     | Trigger an ingest pass (incremental by default, `--force` for re-parse).    |
@@ -83,11 +86,40 @@ Global flags work on every command:
 
 ## Command reference
 
+### `mc service`
+
+Manage the launchd-loaded server (`com.missioncontrol.server`). After
+`./install.sh` the server is already running and auto-starts at login —
+this is just the management interface.
+
+```
+mc service status        # is the server loaded + responding?
+mc service start         # load the plist (re-enables auto-start)
+mc service stop          # unload (no auto-start at next login)
+mc service restart       # cycle the running process (kickstart -k)
+mc service logs [-n N] [-f]   # tail /tmp/mission-control-server.{log,err}
+```
+
+`status` exits non-zero when the plist is missing, unloaded, or the
+process is up but `/api/health` doesn't respond — useful for scripting
+("is the dashboard reachable right now?" without parsing `launchctl list`
+output).
+
+`restart` polls `/api/health` for up to 60 s before returning so the
+caller doesn't race the eager startup sync (which can take 30+ s on
+populated DBs).
+
 ### `mc serve`
 
-Start the FastAPI server. Auto-builds `ui/dist/` on first run if missing,
-then execs `python3 -m uvicorn server:app --app-dir scripts ...`. Replaces
-the calling process so Ctrl-C terminates uvicorn cleanly.
+Start the FastAPI server in the foreground. **Use this only when you
+disabled launchd at install (`./install.sh --no-launchd`), are running
+on a non-macOS machine, or want backend-hacking auto-restart.** For the
+default install, `com.missioncontrol.server` is already running — you
+don't need this.
+
+Auto-builds `ui/dist/` on first run if missing, then execs
+`python3 -m uvicorn server:app --app-dir scripts ...`. Replaces the
+calling process so Ctrl-C terminates uvicorn cleanly.
 
 ```
 mc serve [--host HOST] [--port N] [--reload] [--no-build] [--log-level LEVEL]

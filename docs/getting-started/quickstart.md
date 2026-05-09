@@ -40,12 +40,27 @@ If `~/.local/bin` isn't on your `$PATH`, the installer prints the line you need 
 ## Run
 
 ```bash
-mc serve
+open http://127.0.0.1:8765/
 ```
 
-That's it. `mc serve` starts uvicorn against `scripts/server.py` on `127.0.0.1:8765` and serves the dashboard at the same port. Open `http://127.0.0.1:8765/`.
+That's it. `./install.sh` registered a launchd plist (`com.missioncontrol.server`) that boots the FastAPI server at login and auto-restarts it on crash — there's nothing else to start.
 
-`mc serve` rebuilds `ui/dist/` automatically if it's missing, so the very first run after a clone may take ~30s while npm runs. Subsequent runs skip the build (or pass `--no-build` to skip explicitly). For backend hacking with auto-restart: `mc serve --reload`.
+Manage it with `mc service`:
+
+```bash
+mc service status      # is the launchd-managed server running?
+mc service restart     # cycle the running process (kickstart -k)
+mc service stop        # unload the plist (no auto-start at next login)
+mc service start       # re-load (re-enables auto-start)
+mc service logs -f     # follow /tmp/mission-control-server.{log,err}
+```
+
+If you skipped launchd at install time (`./install.sh --no-launchd`) or you're on a non-macOS machine, run the server in a terminal yourself:
+
+```bash
+mc serve               # builds ui/dist on first run; Ctrl-C to stop
+mc serve --reload      # auto-restart on Python file changes (backend dev)
+```
 
 ## First-run flow
 

@@ -4,13 +4,18 @@
 #   git clone <repo> mission-control
 #   cd mission-control
 #   ./install.sh
-#   mc serve
+#   open http://127.0.0.1:8765/
 #
 # Idempotent: re-running upgrades deps and re-builds the UI; never destroys
 # data, .env, or existing symlinks pointing elsewhere.
 #
+# What `./install.sh` leaves running, with no further user action:
+#   • A launchd-managed FastAPI server  (com.missioncontrol.server,    port 8765)
+#   • A launchd-managed task dispatcher (com.missioncontrol.dispatcher, every 120s)
+# Both auto-start at user login and restart if killed. Use `mc service` to manage.
+#
 # Flags:
-#   --no-launchd   Skip the launchd plist generation (no scheduled tasks).
+#   --no-launchd   Skip the launchd plist generation (no auto-start).
 #   --bin-dir DIR  Where to symlink `mc` (default: ~/.local/bin).
 #   --skip-ui      Don't build the frontend (api-only setup).
 #   --skip-deps    Don't run pip / npm install (just do dirs + symlink).
@@ -120,9 +125,23 @@ if [[ $SKIP_DEPS -eq 0 ]]; then
       python3 -m pip install -r scripts/requirements.txt
       ok "installed into venv  ($VIRTUAL_ENV)"
     else
+      # PEP 668: brew + Debian + recent Pythons mark their install as
+      # externally-managed and reject `--user` installs by default.
+      # Retry with --break-system-packages (still --user-scoped, so it
+      # only writes to ~/.local/lib/pythonX.Y/site-packages — never
+      # touches the system / brew install).
       python3 -m pip install --user --upgrade pip >/dev/null 2>&1 || true
-      python3 -m pip install --user -r scripts/requirements.txt
-      ok "installed (user-site)"
+      if python3 -m pip install --user -r scripts/requirements.txt 2>/tmp/mc-pip-err; then
+        ok "installed (user-site)"
+      elif grep -q "externally-managed-environment" /tmp/mc-pip-err; then
+        hint "PEP 668 externally-managed env — retrying with --break-system-packages --user"
+        python3 -m pip install --user --break-system-packages -r scripts/requirements.txt
+        ok "installed (user-site, --break-system-packages)"
+      else
+        cat /tmp/mc-pip-err >&2
+        exit 1
+      fi
+      rm -f /tmp/mc-pip-err
     fi
   else
     err "python3 -m pip not available"
@@ -176,13 +195,98 @@ esac
 # ── launchd (optional) ──────────────────────────────────────────────────
 if [[ $INSTALL_LAUNCHD -eq 1 ]]; then
   step "launchd"
+  PLIST_DIR="$HOME/Library/LaunchAgents"
+  mkdir -p "$PLIST_DIR"
+  PY_BIN="$(command -v python3)"
+  MC_PORT_VAL="${MC_PORT:-8765}"
+
+  # Server plist — boots the FastAPI app at login, KeepAlive=true so a
+  # crash auto-restarts. Free port 8765 first: any existing uvicorn
+  # bound to it (manual `mc serve`, or a leftover process from a
+  # previous install) is killed so the launchd-managed instance can
+  # bind. Only matches uvicorn workers serving server:app — other
+  # listeners on 8765 are left alone.
+  step "launchd · server"
+  EXISTING_PIDS=$(lsof -ti:"$MC_PORT_VAL" -sTCP:LISTEN 2>/dev/null || true)
+  for pid in $EXISTING_PIDS; do
+    if ps -p "$pid" -o command= 2>/dev/null | grep -q 'server:app'; then
+      kill "$pid" 2>/dev/null || true
+      hint "stopped pre-existing uvicorn pid=$pid (was holding port $MC_PORT_VAL)"
+    fi
+  done
+  # Auto-build the UI bundle if missing — mc serve builds on first run,
+  # but the launchd-managed instance never goes through that path.
+  if [[ ! -f ui/dist/index.html && $SKIP_UI -eq 0 ]]; then
+    hint "ui/dist missing — building once before loading server plist"
+    pushd ui >/dev/null && npm run build && popd >/dev/null
+  fi
+  cat > "$PLIST_DIR/com.missioncontrol.server.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.missioncontrol.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$PY_BIN</string>
+    <string>-m</string>
+    <string>uvicorn</string>
+    <string>server:app</string>
+    <string>--app-dir</string>
+    <string>$REPO_ROOT/scripts</string>
+    <string>--host</string>
+    <string>127.0.0.1</string>
+    <string>--port</string>
+    <string>$MC_PORT_VAL</string>
+    <string>--log-level</string>
+    <string>warning</string>
+  </array>
+  <key>WorkingDirectory</key><string>$REPO_ROOT</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/mission-control-server.log</string>
+  <key>StandardErrorPath</key><string>/tmp/mission-control-server.err</string>
+</dict>
+</plist>
+EOF
+  launchctl unload "$PLIST_DIR/com.missioncontrol.server.plist" 2>/dev/null || true
+  launchctl load   "$PLIST_DIR/com.missioncontrol.server.plist"
+  # Verify it actually came up — poll /api/health before giving up.
+  # Captures plist typos / Python import errors at install time rather
+  # than the user opening the dashboard to a connection refused. The
+  # eager startup sync re-parses every JSONL on first boot, which can
+  # take 30+ s for users with thousands of sessions, so we wait up to
+  # 60 s before declaring failure.
+  ATTEMPTS=0
+  MAX_ATTEMPTS=60
+  until curl -sS -o /dev/null -m 1 -w "%{http_code}" "http://127.0.0.1:$MC_PORT_VAL/api/health" 2>/dev/null | grep -q '^200$'; do
+    ATTEMPTS=$((ATTEMPTS + 1))
+    if (( ATTEMPTS >= MAX_ATTEMPTS )); then
+      err "server failed to respond after ${MAX_ATTEMPTS}s — check /tmp/mission-control-server.err"
+      break
+    fi
+    sleep 1
+  done
+  if (( ATTEMPTS < MAX_ATTEMPTS )); then
+    if (( ATTEMPTS > 5 )); then
+      ok "server loaded after ${ATTEMPTS}s (initial sync re-parsed JSONLs)  http://127.0.0.1:$MC_PORT_VAL/"
+    else
+      ok "server loaded  http://127.0.0.1:$MC_PORT_VAL/"
+    fi
+    hint "logs: /tmp/mission-control-server.{log,err}"
+  fi
+
+  # Dispatcher plist (existing). Kept conditional on heartbeat.py
+  # presence so partial clones still work.
+  step "launchd · dispatcher"
   if [[ ! -f scripts/mission-control/heartbeat.py ]]; then
-    hint "heartbeat.py not present in this clone — skipping plist generation"
+    hint "heartbeat.py not present in this clone — skipping dispatcher plist"
     hint "(the dashboard works without it; you only lose scheduled tasks)"
   else
-    PLIST_DIR="$HOME/Library/LaunchAgents"
-    mkdir -p "$PLIST_DIR"
-    PY_BIN="$(command -v python3)"
     cat > "$PLIST_DIR/com.missioncontrol.dispatcher.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -212,9 +316,20 @@ fi
 # ── done ────────────────────────────────────────────────────────────────
 step "Setup complete"
 echo
-printf "  %sNext:%s\n" "$C_BOLD" "$C_RESET"
-echo "    mc serve                 # start the dashboard at http://127.0.0.1:8765/"
-echo "    mc doctor                # 7 health checks (exits non-zero on red)"
-echo "    mc status                # server + sync + runtime overview"
+if [[ $INSTALL_LAUNCHD -eq 1 ]]; then
+  printf "  %sDashboard is running:%s  http://127.0.0.1:${MC_PORT:-8765}/\n" "$C_BOLD" "$C_RESET"
+  echo "    auto-starts at login · auto-restarts on crash"
+  echo
+  printf "  %sUseful commands:%s\n" "$C_BOLD" "$C_RESET"
+  echo "    mc service status        # is the launchd-managed server running?"
+  echo "    mc service restart       # cycle the server (e.g. after pulling new code)"
+  echo "    mc service logs          # tail the server log"
+  echo "    mc doctor                # 7 health checks (exits non-zero on red)"
+else
+  printf "  %sNext:%s\n" "$C_BOLD" "$C_RESET"
+  echo "    mc serve                 # start the dashboard at http://127.0.0.1:${MC_PORT:-8765}/"
+  echo "    mc doctor                # 7 health checks (exits non-zero on red)"
+  echo "    mc status                # server + sync + runtime overview"
+fi
 echo
 hint "docs: docs/operations/cli.md  ·  docs/getting-started/setup.md"

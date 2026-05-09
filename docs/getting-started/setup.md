@@ -26,20 +26,22 @@ Pinned for macOS 11 compatibility. Vite 5+ pulls in esbuild ≥ 0.21 whose darwi
 git clone <repo> mission-control
 cd mission-control
 ./install.sh
-mc serve
+open http://127.0.0.1:8765/
 ```
 
-That's the whole setup. `mc serve` starts the FastAPI backend on `127.0.0.1:8765` and serves the dashboard at the same port. Open `http://127.0.0.1:8765/` and you're in.
+That's the whole setup. `install.sh` registers a launchd plist (`com.missioncontrol.server`) that boots the FastAPI backend on `127.0.0.1:8765` and auto-restarts it on crash — open the URL and you're in.
 
 `install.sh` does the following, in order, idempotently:
 
 1. Verifies prerequisites (Python ≥ 3.10, Node ≥ 22 unless `--skip-ui`).
 2. Creates `~/.mission-control/` (data dir; honours `MC_DATA_DIR`).
 3. Scaffolds `.env` (chmod 600) — only when no `.env` exists yet.
-4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected).
+4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected; auto-falls-back to `--break-system-packages --user` on PEP-668 systems like brew Python ≥ 3.12).
 5. Builds the frontend (`cd ui && npm install && npm run build`).
 6. Symlinks `bin/mc` into `~/.local/bin/mc` so the CLI is on your PATH.
-7. Optionally registers a launchd plist for the dispatcher (skipped if `scripts/mission-control/heartbeat.py` is absent or `--no-launchd` is passed).
+7. Registers two launchd plists (skipped with `--no-launchd`):
+   - **`com.missioncontrol.server`** — the FastAPI app on `127.0.0.1:8765`. `RunAtLoad=true`, `KeepAlive=true`. Manage with `mc service {status|start|stop|restart|logs}`.
+   - **`com.missioncontrol.dispatcher`** — the task heartbeat (every 120 s). Skipped if `scripts/mission-control/heartbeat.py` isn't in this clone.
 
 Re-running `./install.sh` is safe: it never destroys `.env`, the database, or a symlink that points elsewhere — it just upgrades deps and rebuilds the UI.
 
