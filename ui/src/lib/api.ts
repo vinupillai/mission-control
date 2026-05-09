@@ -1830,6 +1830,10 @@ export const api = {
     const q = qs.toString();
     return get<RatesModelsResponse>(`/api/rates/models${q ? `?${q}` : ''}`);
   },
+  todayCostTimeline: () =>
+    get<{ items: LiveCostPoint[]; today_total: number; today: string }>(
+      '/api/today/cost-timeline',
+    ),
   ratesHistory: (limit: number = 200, provider?: string, model?: string) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (provider) qs.set('provider', provider);

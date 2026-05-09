@@ -43,6 +43,18 @@ export function useHealth(enabled = true) {
   });
 }
 
+/* Today's unified cost timeline — runtime-scoped (auto-injected via
+ * api.ts). Polls every 10s to feed the hero-strip live cost line. */
+export function useTodayCostTimeline() {
+  return useRuntimeQuery({
+    queryKey: ['today', 'cost-timeline'],
+    queryFn: api.todayCostTimeline,
+    refetchInterval: 10_000,
+    staleTime: 5_000,
+    retry: 1,
+  });
+}
+
 /* `useSystem` is also runtime-agnostic — username + hostname don't pivot on
  * the active runtime. Refresh once per session is enough; the data only
  * changes if the user logs in as someone else, in which case the page is

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import {
   useSummary, useBaseline, useCacheInsights, useLiveSessions, useByProject, useByTool, useCumulative,
+  useTodayCostTimeline,
 } from '@/hooks/useApi';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -16,6 +17,7 @@ import {
   formatCountUnit,
 } from '@/lib/format';
 import { ToolErrorsSheet } from './ToolErrorsSheet';
+import { LiveCostLine } from '@/components/charts/LiveCostLine';
 
 type SignalTone = 'good' | 'warn' | 'info';
 
@@ -50,6 +52,7 @@ export function DailyBriefingCard() {
   const projects = useByProject('today', 5);
   const tools = useByTool('today', 8);
   const cumulative = useCumulative();
+  const costTimeline = useTodayCostTimeline();
 
   const isLoading = today.isLoading || baseline.isLoading;
   const noActivity = !isLoading
@@ -183,14 +186,18 @@ export function DailyBriefingCard() {
           </div>
         </div>
 
-        {/* HERO — today's spend, big, with delta + drill */}
+        {/* HERO — today's spend, big, with delta + drill. Right column
+            (~30% width on >= sm) hosts the live cost timeline so the
+            shape of today's accumulation is glanceable next to the
+            number itself. Hidden on small viewports so the cost number
+            stays large and uncluttered. */}
         <button
           type="button"
           data-anchor-id="today-hero-spend"
           onClick={() => drillNav('/cost-detail', 'Cost detail')}
-          className="group flex w-full items-end justify-between gap-3 rounded-lg p-2 -mx-2 text-left transition-colors hover:bg-muted/30"
+          className="group flex w-full items-stretch justify-between gap-3 rounded-lg p-2 -mx-2 text-left transition-colors hover:bg-muted/30"
         >
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-2.5">
               <span className="num text-4xl font-bold tracking-tight">{formatCost(spend)}</span>
               {baselinePct != null && (
@@ -214,7 +221,24 @@ export function DailyBriefingCard() {
               {formatCountUnit(toolCalls, 'tool call')} · {formatTokens(t?.total_tokens ?? 0)}
             </p>
           </div>
-          <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
+
+          <div className="hidden w-[30%] shrink-0 flex-col items-end justify-end gap-1 sm:flex">
+            <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
+              today's burn
+            </span>
+            <LiveCostLine
+              points={costTimeline.data?.items ?? []}
+              width={260}
+              height={44}
+              gradientId="hero-today-cost-grad"
+              className="w-full"
+            />
+            <span className="num text-[10px] text-muted-foreground">
+              {(costTimeline.data?.items?.length ?? 0)} turn{costTimeline.data?.items?.length === 1 ? '' : 's'} today
+            </span>
+          </div>
+
+          <ArrowUpRight className="h-4 w-4 shrink-0 self-end text-muted-foreground/60 transition-colors group-hover:text-foreground" />
         </button>
 
         {/* Stat tiles — Cache · Errors · Live */}

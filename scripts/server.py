@@ -2207,6 +2207,110 @@ def _local_date(ts_iso: str) -> str:
     return dt.astimezone().strftime("%Y-%m-%d")
 
 
+@app.get("/api/today/cost-timeline")
+def today_cost_timeline(runtime: str = Query(...)) -> dict[str, Any]:
+    """Unified cost-over-time series for today, across every session
+    that had activity in the local day. Drives the live-cost sparkline
+    on Today's hero strip — same `LiveCostLine` component used on the
+    Live card, but aggregated.
+
+    For each contributing session we reuse the per-session cost series
+    helper (mtime-cached, so this is cheap on the polling cadence),
+    then merge by timestamp into a single cumulative-spend timeline.
+    Result is downsampled to ≤ 120 points so the SVG path stays light.
+
+    Runtime-scoped — Codex sessions never bleed into a Claude Code
+    timeline, same invariant as the Live card.
+    """
+    from runtimes.rates import RateHistoryCache as _RateCache  # noqa: PLC0415
+
+    today_local = datetime.now().astimezone().strftime("%Y-%m-%d")
+    conn = connect()
+    init_schema(conn)
+    rows = conn.execute(
+        f"""SELECT s.session_id, s.file_path, s.model
+            FROM sessions s
+            WHERE s.file_path IS NOT NULL{_runtime_clause('s')}
+            AND (
+                DATE(s.started_at, 'localtime') = ?
+                OR EXISTS (
+                    SELECT 1 FROM tool_calls tc
+                    WHERE tc.session_id = s.session_id
+                    AND DATE(tc.ts, 'localtime') = ?
+                )
+            )""",
+        (runtime, today_local, today_local),
+    ).fetchall()
+
+    rates_cache = _RateCache(conn)
+    adapter = (
+        RUNTIME_REGISTRY.get(runtime)
+        if RUNTIME_REGISTRY.has(runtime)
+        else RUNTIME_REGISTRY.get("claude_code")
+    )
+    provider = (getattr(adapter, "rates_provider", "") or "anthropic")
+    conn.close()
+
+    # Pull each session's per-turn series, then keep only points that
+    # land on today (multi-day sessions contribute partial timelines)
+    # and re-anchor cumulative to start at $0 for today. Date comparison
+    # uses _local_date(ts) — `ts[:10]` would be UTC and skews the
+    # midnight boundary for any timezone other than UTC, dropping
+    # sessions whose first today-turn happens after local-midnight but
+    # before UTC-midnight.
+    per_session: dict[str, list[tuple[str, float]]] = {}
+    for r in rows:
+        sid = r["session_id"]
+        series = _live_session_cost_series(r["file_path"], provider, rates_cache)
+        if not series:
+            continue
+        baseline = 0.0
+        today_pts: list[tuple[str, float]] = []
+        for p in series:
+            if _local_date(p["ts"]) < today_local:
+                baseline = p["cost_usd"]
+            elif _local_date(p["ts"]) == today_local:
+                today_pts.append((p["ts"], p["cost_usd"] - baseline))
+            # _local_date > today_local shouldn't happen for the live
+            # tail, but skip cleanly if it does.
+        if today_pts:
+            per_session[sid] = today_pts
+
+    if not per_session:
+        return {"items": [], "today_total": 0.0, "today": today_local}
+
+    # Merge into a unified timeline. Each session contributes its own
+    # delta-from-yesterday curve; sum across sessions at each timestamp.
+    # Strategy: sort by ts, walk forward maintaining per-session-latest-
+    # value, sum of latest-values is "fleet cumulative at this moment".
+
+    timeline_points: list[dict[str, Any]] = []
+    latest_per_session: dict[str, float] = {sid: 0.0 for sid in per_session}
+    # Iterate every (ts, sid, val) sorted by ts.
+    flat: list[tuple[str, str, float]] = []
+    for sid, pts in per_session.items():
+        for ts, val in pts:
+            flat.append((ts, sid, val))
+    flat.sort(key=lambda t: t[0])
+    for ts, sid, val in flat:
+        latest_per_session[sid] = val
+        cum = sum(latest_per_session.values())
+        timeline_points.append({"ts": ts, "cost_usd": round(cum, 6)})
+
+    # Downsample.
+    MAX_POINTS = 120
+    if len(timeline_points) > MAX_POINTS:
+        step = max(1, len(timeline_points) // MAX_POINTS)
+        timeline_points = timeline_points[::step]
+
+    today_total = timeline_points[-1]["cost_usd"] if timeline_points else 0.0
+    return {
+        "items": timeline_points,
+        "today_total": today_total,
+        "today": today_local,
+    }
+
+
 @app.get("/api/sessions/live")
 def sessions_live(runtime: str = Query(...)) -> dict[str, Any]:
     """Currently-open sessions, including idle ones.
