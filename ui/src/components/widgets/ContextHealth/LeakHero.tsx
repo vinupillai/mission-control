@@ -42,7 +42,7 @@ export function LeakHero({ data }: { data: ContextHealth }) {
         ? 'border-chart-2/40 from-chart-2/[0.06]'
         : 'border-chart-5/40 from-chart-5/[0.06]',
     )}>
-      <CardContent className="grid gap-6 p-6 lg:grid-cols-[280px_1fr]">
+      <CardContent className="grid gap-6 p-6 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
           {optimized ? (
             <>
@@ -111,7 +111,6 @@ export function LeakHero({ data }: { data: ContextHealth }) {
             kicker="You paid"
             total={formatCost(s.actual_cost)}
             sub={`${formatTokens(s.billable_tokens)} billable input`}
-            barClassName="w-1/2"
           >
             <Segment
               widthPct={readPct}
@@ -134,7 +133,6 @@ export function LeakHero({ data }: { data: ContextHealth }) {
             kicker="Without cache"
             total={formatCost(uncachedCost)}
             sub="Every billable token at fresh-input rate · the counterfactual ceiling"
-            barClassName="w-1/2"
           >
             <Segment
               widthPct={uncachedPct}

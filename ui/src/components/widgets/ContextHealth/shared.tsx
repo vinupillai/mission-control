@@ -8,20 +8,14 @@ export function shortDate(iso: string): string {
 }
 
 /** A row for the LeakHero / Amortization counterfactual bars: kicker on the
- *  left, total on the right, segments inside the bar.
- *
- *  `barClassName` lets the caller cap the bar's width without affecting
- *  the kicker+total header (which still spans the full row). LeakHero
- *  uses `w-1/2` so the You-paid / Without-cache bars don't sprawl across
- *  the full right column. Default is `w-full` for legacy callers. */
+ *  left, total on the right, segments inside the bar. */
 export function BarRow({
-  kicker, total, sub, children, barClassName,
+  kicker, total, sub, children,
 }: {
   kicker: string;
   total: string;
   sub: string;
   children: React.ReactNode;
-  barClassName?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -29,7 +23,7 @@ export function BarRow({
         <span className="uppercase tracking-wider text-muted-foreground">{kicker}</span>
         <span className="num font-semibold">{total}</span>
       </div>
-      <div className={cn('flex h-6 overflow-hidden rounded-md bg-muted/30 ring-1 ring-border', barClassName ?? 'w-full')}>
+      <div className="flex h-6 w-full overflow-hidden rounded-md bg-muted/30 ring-1 ring-border">
         {children}
       </div>
       <span className="text-[10px] text-muted-foreground">{sub}</span>
