@@ -111,6 +111,7 @@ export function LeakHero({ data }: { data: ContextHealth }) {
             kicker="You paid"
             total={formatCost(s.actual_cost)}
             sub={`${formatTokens(s.billable_tokens)} billable input`}
+            barClassName="w-1/2"
           >
             <Segment
               widthPct={readPct}
@@ -133,6 +134,7 @@ export function LeakHero({ data }: { data: ContextHealth }) {
             kicker="Without cache"
             total={formatCost(uncachedCost)}
             sub="Every billable token at fresh-input rate · the counterfactual ceiling"
+            barClassName="w-1/2"
           >
             <Segment
               widthPct={uncachedPct}
