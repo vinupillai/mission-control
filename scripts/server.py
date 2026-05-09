@@ -2207,6 +2207,281 @@ def _local_date(ts_iso: str) -> str:
     return dt.astimezone().strftime("%Y-%m-%d")
 
 
+# ---------------------------------------------------------------------------
+# Model-fit recommendation — observable-signal heuristic
+# ---------------------------------------------------------------------------
+
+# Tier thresholds. We use **output tokens** (the model's actual generated
+# work) — not total_tokens, which is dominated by `cache_read` and bears
+# no relationship to session complexity. A Claude Code session that
+# re-reads a 200K cached prefix on every turn has billions of total
+# tokens but the work signal lives in `output_tokens`.
+#
+# Anchors based on typical session profiles:
+#   * "fix a typo / quick lookup": output < 100K, ≤ 4 distinct tools, 0
+#     errors. Almost certainly Haiku.
+#   * "normal coding session":      output 100K–2M, up to 12 tool kinds,
+#     a handful of errors. Sonnet would handle these at ~60% the cost.
+#   * "deep refactor / many-error retry / very long sessions": output
+#     ≥ 2M OR many distinct tools OR many errors. Stay on Opus.
+#
+# We deliberately keep this as plain dicts so the criteria are readable
+# in code review and explainable to the user via the `reasons` field.
+_FIT_THRESHOLDS: dict[str, dict[str, float]] = {
+    "haiku": {
+        "max_output_tokens": 100_000,
+        "max_distinct_tools": 5,
+        "max_errors": 0,
+    },
+    "sonnet": {
+        "max_output_tokens": 2_000_000,
+        "max_distinct_tools": 12,
+        "max_errors": 10,
+    },
+    # Anything that fails sonnet → opus.
+}
+
+
+def _tier_of_model(model: Optional[str]) -> Optional[str]:
+    """Map a model name to its tier (haiku/sonnet/opus) by family. None
+    when the model doesn't fit a known anthropic tier."""
+    if not model:
+        return None
+    m = model.lower()
+    if "haiku" in m:
+        return "haiku"
+    if "sonnet" in m:
+        return "sonnet"
+    if "opus" in m:
+        return "opus"
+    return None
+
+
+def _classify_session(
+    output_tokens: int,
+    distinct_tools: int,
+    error_count: int,
+) -> tuple[str, str, list[str]]:
+    """Return (recommended_tier, confidence, reasons[]) for a session.
+
+    The reasons list is the *why* — surfaced verbatim in the UI so the
+    user can see what signals drove the recommendation rather than
+    treating it as an opaque "Sonnet would do." Inputs:
+      * `output_tokens` — model's actual generated work (excludes cache_read)
+      * `distinct_tools` — variety of tool kinds invoked
+      * `error_count` — friction signal
+    """
+    h = _FIT_THRESHOLDS["haiku"]
+    s = _FIT_THRESHOLDS["sonnet"]
+
+    if (
+        output_tokens < h["max_output_tokens"]
+        and distinct_tools < h["max_distinct_tools"]
+        and error_count <= h["max_errors"]
+    ):
+        return (
+            "haiku",
+            "high",
+            [
+                f"{output_tokens:,} output tokens (< {int(h['max_output_tokens']):,})",
+                f"{distinct_tools} distinct tool(s) (< {int(h['max_distinct_tools'])})",
+                "no errors",
+            ],
+        )
+
+    if (
+        output_tokens < s["max_output_tokens"]
+        and distinct_tools < s["max_distinct_tools"]
+        and error_count <= s["max_errors"]
+    ):
+        # Why not Haiku? — surface the dominant blocker(s).
+        why_not_haiku: list[str] = []
+        if output_tokens >= h["max_output_tokens"]:
+            why_not_haiku.append(f"{output_tokens:,} output tokens > {int(h['max_output_tokens']):,}")
+        if distinct_tools >= h["max_distinct_tools"]:
+            why_not_haiku.append(f"{distinct_tools} distinct tools > {int(h['max_distinct_tools'])}")
+        if error_count > h["max_errors"]:
+            why_not_haiku.append(f"{error_count} errors")
+        return ("sonnet", "high", why_not_haiku or ["mid-complexity profile"])
+
+    # Opus territory.
+    blockers: list[str] = []
+    if output_tokens >= s["max_output_tokens"]:
+        blockers.append(f"{output_tokens:,} output tokens > {int(s['max_output_tokens']):,}")
+    if distinct_tools >= s["max_distinct_tools"]:
+        blockers.append(f"{distinct_tools} distinct tools > {int(s['max_distinct_tools'])}")
+    if error_count > s["max_errors"]:
+        blockers.append(f"{error_count} errors > {int(s['max_errors'])}")
+    return ("opus", "high", blockers or ["high-complexity profile"])
+
+
+def _latest_in_tier(conn, provider: str, tier: str) -> Optional[str]:
+    """Pick the latest model for a tier by walking rate_history. Excludes
+    routing aliases (model names containing '/') and date-stamped duplicates
+    so the chosen anchor is the canonical version-only name."""
+    rows = conn.execute(
+        """SELECT rh.model FROM rate_history rh
+           INNER JOIN (
+             SELECT provider, model, MAX(effective_from) AS max_eff
+             FROM rate_history GROUP BY provider, model
+           ) latest
+             ON rh.provider = latest.provider
+             AND rh.model = latest.model
+             AND rh.effective_from = latest.max_eff
+           WHERE rh.provider = ?""",
+        (provider,),
+    ).fetchall()
+    candidates = []
+    for r in rows:
+        m = r["model"]
+        if "/" in m:
+            continue
+        if re.search(r"-\d{4}-\d{2}-\d{2}$", m) or re.search(r"-\d{8}$", m):
+            continue
+        if tier not in m.lower():
+            continue
+        candidates.append(m)
+    if not candidates:
+        return None
+    # Lex sort puts higher version numbers later (claude-opus-4-7 > 4-6).
+    return sorted(candidates)[-1]
+
+
+@app.get("/api/model-fit")
+def model_fit(
+    range: Range = Query("7d"),
+    runtime: str = Query(...),
+) -> dict[str, Any]:
+    """Per-session model-tier recommendation + retro-savings rollup.
+
+    For each session in the range, classify the session by observable
+    signals (tokens, distinct tool kinds, error count, duration). The
+    recommendation is the cheapest tier that comfortably handles the
+    session profile. We then re-price the session's actual token mix at
+    the recommended tier's latest model — historical-rate-aware via
+    `RateHistoryCache.cost(...)` so a multi-day window prices each
+    session at its own day's rate.
+
+    Honest framing surfaced via the `disclaimer` field: token counts and
+    cache hit rate are held constant, so the savings figure is an upper
+    bound — a real switch could shift cache reuse and may need more
+    turns. Same caveat the what-if simulator carries, scaled across
+    sessions instead of a single window."""
+    if not RUNTIME_REGISTRY.has(runtime):
+        raise HTTPException(status_code=404, detail=f"unknown runtime: {runtime!r}")
+    adapter = RUNTIME_REGISTRY.get(runtime)
+    provider = adapter.rates_provider or ""
+    if not provider:
+        raise HTTPException(status_code=404, detail=f"runtime has no rates_provider: {runtime!r}")
+
+    start, end = _date_range(range)
+    conn = connect()
+    init_schema(conn)
+    try:
+        # Latest canonical model per tier — drives re-pricing.
+        tier_models: dict[str, Optional[str]] = {
+            t: _latest_in_tier(conn, provider, t) for t in ("haiku", "sonnet", "opus")
+        }
+
+        sessions = conn.execute(
+            f"""SELECT s.session_id, s.project, s.model,
+                       s.total_tokens, s.input_tokens, s.output_tokens,
+                       s.cache_read_tokens, s.cache_create_tokens,
+                       s.tool_count, s.error_count, s.duration_ms, s.cost_usd,
+                       s.started_at,
+                       (SELECT COUNT(DISTINCT tool_name) FROM tool_calls tc
+                          WHERE tc.session_id = s.session_id) AS distinct_tools
+                FROM sessions s
+                WHERE DATE(s.started_at, 'localtime') BETWEEN ? AND ?{_runtime_clause('s')}
+                AND s.model IS NOT NULL AND s.model != '<synthetic>'
+                ORDER BY s.started_at DESC""",
+            (start, end, runtime),
+        ).fetchall()
+
+        from runtimes.rates import RateHistoryCache as _RateCache  # noqa: PLC0415
+        rates_cache = _RateCache(conn)
+
+        items: list[dict[str, Any]] = []
+        sum_actual = 0.0
+        sum_recommended = 0.0
+        sum_savings = 0.0
+        by_tier = {"haiku": 0, "sonnet": 0, "opus": 0}
+        for s in sessions:
+            current_tier = _tier_of_model(s["model"])
+            rec_tier, confidence, reasons = _classify_session(
+                int(s["output_tokens"] or 0),
+                int(s["distinct_tools"] or 0),
+                int(s["error_count"] or 0),
+            )
+            rec_model = tier_models.get(rec_tier)
+
+            # Re-price at the recommended tier's latest model, using the
+            # rate that was in effect on this session's date — same path
+            # the ingest pipeline uses, so the simulated cost is consistent
+            # with how `session.cost_usd` was computed.
+            on_date = (s["started_at"] or "").split("T", 1)[0] or None
+            actual_cost = float(s["cost_usd"] or 0)
+            if rec_model and on_date:
+                rec_cost = rates_cache.cost(
+                    provider, rec_model, on_date,
+                    int(s["input_tokens"] or 0),
+                    int(s["output_tokens"] or 0),
+                    int(s["cache_read_tokens"] or 0),
+                    int(s["cache_create_tokens"] or 0),
+                )
+            else:
+                rec_cost = actual_cost
+
+            savings = max(0.0, actual_cost - rec_cost) if current_tier != rec_tier else 0.0
+            items.append({
+                "session_id": s["session_id"],
+                "project": s["project"],
+                "started_at": s["started_at"],
+                "current_model": s["model"],
+                "current_tier": current_tier,
+                "recommended_tier": rec_tier,
+                "recommended_model": rec_model,
+                "confidence": confidence,
+                "reasons": reasons,
+                "current_cost": round(actual_cost, 6),
+                "recommended_cost": round(rec_cost, 6),
+                "savings": round(savings, 6),
+                "tokens": int(s["total_tokens"] or 0),
+                "tool_count": int(s["tool_count"] or 0),
+                "distinct_tools": int(s["distinct_tools"] or 0),
+                "error_count": int(s["error_count"] or 0),
+                "duration_ms": int(s["duration_ms"] or 0),
+            })
+            sum_actual += actual_cost
+            sum_recommended += rec_cost
+            sum_savings += savings
+            by_tier[rec_tier] += 1
+    finally:
+        conn.close()
+
+    savings_pct = (sum_savings / sum_actual * 100.0) if sum_actual > 0 else 0.0
+    return {
+        "range": range,
+        "items": items,
+        "tier_models": tier_models,
+        "summary": {
+            "sessions": len(items),
+            "total_actual_cost": round(sum_actual, 2),
+            "total_recommended_cost": round(sum_recommended, 2),
+            "potential_savings": round(sum_savings, 2),
+            "savings_pct": round(savings_pct, 1),
+            "by_recommended_tier": by_tier,
+        },
+        "thresholds": _FIT_THRESHOLDS,
+        "disclaimer": (
+            "Heuristic recommendation. Pricing-only — no latency/quality "
+            "simulation; cache hit rate held constant. A real switch could "
+            "shift cache reuse and may need more turns. Use as an upper-bound "
+            "savings estimate, not a switching commitment."
+        ),
+    }
+
+
 @app.get("/api/today/cost-timeline")
 def today_cost_timeline(runtime: str = Query(...)) -> dict[str, Any]:
     """Unified cost-over-time series for today, across every session

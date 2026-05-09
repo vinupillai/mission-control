@@ -53,6 +53,7 @@ import { CacheNudgeCard } from '@/components/widgets/CacheNudgeCard';
 import { HourOfDayCard } from '@/components/widgets/HourOfDayCard';
 import { CumulativeMonthCard } from '@/components/widgets/CumulativeMonthCard';
 import { PatternsCard } from '@/components/widgets/PatternsCard';
+import { ModelFitCard } from '@/components/widgets/ModelFitCard';
 import {
   formatTokens,
   formatCost,
@@ -328,6 +329,8 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
         <LiveSessionCard className="lg:col-span-2" />
         <CacheNudgeCard />
       </div>
+
+      <ModelFitCard range="7d" />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <WhereTokensWent />

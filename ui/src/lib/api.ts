@@ -1748,6 +1748,44 @@ export type EngineerGenerateResponse = {
   estimate: EngineerEstimateResponse['cost'];
 };
 
+export type ModelTier = 'haiku' | 'sonnet' | 'opus';
+
+export type ModelFitItem = {
+  session_id: string;
+  project: string | null;
+  started_at: string | null;
+  current_model: string;
+  current_tier: ModelTier | null;
+  recommended_tier: ModelTier;
+  recommended_model: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  reasons: string[];
+  current_cost: number;
+  recommended_cost: number;
+  savings: number;
+  tokens: number;
+  tool_count: number;
+  distinct_tools: number;
+  error_count: number;
+  duration_ms: number;
+};
+
+export type ModelFitResponse = {
+  range: Range;
+  items: ModelFitItem[];
+  tier_models: Record<ModelTier, string | null>;
+  summary: {
+    sessions: number;
+    total_actual_cost: number;
+    total_recommended_cost: number;
+    potential_savings: number;
+    savings_pct: number;
+    by_recommended_tier: Record<ModelTier, number>;
+  };
+  thresholds: Record<string, Record<string, number>>;
+  disclaimer: string;
+};
+
 export type SystemIdentity = {
   username: string;
   hostname: string;
@@ -1834,6 +1872,8 @@ export const api = {
     get<{ items: LiveCostPoint[]; today_total: number; today: string }>(
       '/api/today/cost-timeline',
     ),
+  modelFit: (range: Range = '7d') =>
+    get<ModelFitResponse>(`/api/model-fit?range=${range}`),
   ratesHistory: (limit: number = 200, provider?: string, model?: string) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (provider) qs.set('provider', provider);

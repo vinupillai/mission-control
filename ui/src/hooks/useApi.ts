@@ -55,6 +55,21 @@ export function useTodayCostTimeline() {
   });
 }
 
+/* Per-session model-fit recommendations + retro-savings rollup. The
+ * classifier is heuristic and observable-signal-based; the response
+ * carries enough provenance (`reasons`, `disclaimer`) for the UI to
+ * frame it honestly. Polled at 60s — the recommendation only changes
+ * when sessions complete, so a tighter cadence wastes work. */
+export function useModelFit(range: Range = '7d') {
+  return useRuntimeQuery({
+    queryKey: ['model-fit', range],
+    queryFn: () => api.modelFit(range),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
 /* `useSystem` is also runtime-agnostic — username + hostname don't pivot on
  * the active runtime. Refresh once per session is enough; the data only
  * changes if the user logs in as someone else, in which case the page is
