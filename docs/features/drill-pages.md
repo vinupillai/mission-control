@@ -94,8 +94,6 @@ How to read: the `p99 - p50` gap is the **stability number**. A wide gap means a
 
 ## `/cost-detail` — Tokenizer-aware cost
 
-![Cost detail — today's spend hero + per-model waterfall + stop-token efficiency](../_screenshots/drills/cost-detail/01.png)
-![Cost detail — today's spend hero + per-model waterfall + stop-token efficiency](../_screenshots/drills/cost-detail/02.png)
 
 `CostDetailPage`. Reads cost-related endpoints (no path-param session id).
 
