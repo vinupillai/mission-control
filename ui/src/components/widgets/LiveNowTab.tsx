@@ -363,7 +363,7 @@ function LiveSessionPulse() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Live sessions</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
+        <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Skeleton className="h-32 w-full" />
           <Skeleton className="h-32 w-full" />
         </CardContent>
@@ -402,7 +402,7 @@ function LiveSessionPulse() {
           </div>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {sessions.map((s) => (
           <PulseTile
             key={s.session_id}
@@ -435,13 +435,13 @@ function PulseTile({ s, onClick }: { s: LiveSession; onClick: () => void }) {
       data-anchor-id={`live-pulse-${s.session_id}`}
       onClick={onClick}
       className={cn(
-        'group flex flex-col gap-3 rounded-md border bg-card px-4 py-3 text-left transition-all',
+        'group flex min-w-0 flex-col gap-3 rounded-md border bg-card px-4 py-3 text-left transition-all',
         'hover:border-chart-2/60 hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isHot ? 'border-chart-2/50' : isIdle ? 'border-border' : 'border-border',
       )}
     >
       {/* row 1 — pulse, project, model */}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <span className="relative inline-flex h-2 w-2 shrink-0">
           {isHot && (
             <span className="absolute inset-0 animate-ping rounded-full bg-chart-2/70" aria-hidden />
@@ -451,20 +451,20 @@ function PulseTile({ s, onClick }: { s: LiveSession; onClick: () => void }) {
             isHot ? 'bg-chart-2' : isIdle ? 'bg-muted-foreground/50' : 'bg-chart-2/70',
           )} aria-hidden />
         </span>
-        <span className="truncate text-sm font-medium">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">
           {s.project ?? s.session_id.slice(0, 8)}
         </span>
         {s.model && (
-          <Badge variant="outline" className="ml-auto font-mono text-[10px]">
+          <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
             {s.model.replace('claude-', '')}
           </Badge>
         )}
       </div>
 
       {/* row 2 — cwd */}
-      <div className="num flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <div className="num flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
         <Folder className="h-3 w-3 shrink-0" />
-        <span className="truncate">{shortCwd(s.cwd) || '—'}</span>
+        <span className="min-w-0 flex-1 truncate">{shortCwd(s.cwd) || '—'}</span>
       </div>
 
       {/* row 3 — three stat micro-tiles: elapsed / last / context */}
@@ -575,9 +575,9 @@ function ToolTape({ last, count }: { last: string | null; count: number }) {
   const visible = Math.min(count, 8);
   const overflow = Math.max(count - 8, 0);
   return (
-    <div className="flex items-center gap-1 border-t border-border/60 pt-2.5">
+    <div className="flex min-w-0 items-center gap-1 border-t border-border/60 pt-2.5">
       <Terminal className="h-3 w-3 shrink-0 text-muted-foreground" />
-      <div className="flex flex-1 items-center gap-0.5 overflow-hidden">
+      <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
         {Array.from({ length: visible }).map((_, i) => {
           const isLast = i === visible - 1;
           return (
@@ -585,24 +585,24 @@ function ToolTape({ last, count }: { last: string | null; count: number }) {
               key={i}
               aria-hidden
               className={cn(
-                'h-1.5 rounded-full',
+                'h-1.5 rounded-full shrink-0',
                 isLast ? 'w-3 bg-chart-2' : 'w-1.5 bg-chart-2/40',
               )}
             />
           );
         })}
         {overflow > 0 && (
-          <span className="num ml-1 text-[10px] text-muted-foreground">
+          <span className="num ml-1 shrink-0 text-[10px] text-muted-foreground">
             +{overflow}
           </span>
         )}
         {visible === 0 && (
-          <span className="num text-[10px] text-muted-foreground">no calls in last minute</span>
+          <span className="num truncate text-[10px] text-muted-foreground">no calls in last minute</span>
         )}
       </div>
-      <span className="num inline-flex items-center gap-1 truncate text-[10px] text-muted-foreground">
-        <Cpu className="h-3 w-3" />
-        {last ?? '—'}
+      <span className="num flex min-w-0 shrink items-center gap-1 text-[10px] text-muted-foreground">
+        <Cpu className="h-3 w-3 shrink-0" />
+        <span className="min-w-0 truncate">{last ?? '—'}</span>
       </span>
     </div>
   );

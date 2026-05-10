@@ -192,7 +192,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           body (1fr) / footer to shared tracks (rule 20e) so the cards
           share top, centre-line, and bottom regardless of how many
           tools fired or how dense the cost panel renders. */}
-      <div className="grid gap-6 md:grid-cols-2 md:grid-rows-[auto_auto_1fr_auto]">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:grid-rows-[auto_auto_1fr_auto]">
         <ToolsCard sessionId={s.session_id} tools={data.tools} />
         <CostCompositionCard
           input={s.input_tokens}
@@ -866,9 +866,9 @@ function DailyErrorButton({
 
 function Row({ k, v }: { k: string; v: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-2 border-b border-border/30 pb-1.5 last:border-0 last:pb-0">
-      <span>{k}</span>
-      <span className="text-foreground/90 truncate">{v}</span>
+    <div className="flex min-w-0 items-baseline justify-between gap-2 border-b border-border/30 pb-1.5 last:border-0 last:pb-0">
+      <span className="shrink-0">{k}</span>
+      <span className="min-w-0 truncate text-right text-foreground/90" title={v}>{v}</span>
     </div>
   );
 }

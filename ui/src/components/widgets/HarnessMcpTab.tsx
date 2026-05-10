@@ -59,7 +59,7 @@ export function HarnessMcpTab() {
       ) : servers.length === 0 ? (
         <EmptyMcp />
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {servers.map((s) => <ServerCard key={s.server} server={s} />)}
         </div>
       )}

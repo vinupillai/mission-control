@@ -162,12 +162,12 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Terminal className="h-4 w-4 shrink-0 text-chart-2" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-medium">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">
                 {s.project ?? s.session_id.slice(0, 8)}
               </span>
               {s.model && (
-                <Badge variant="outline" className="font-mono text-[10px]">
+                <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
                   {s.model.replace('claude-', '')}
                 </Badge>
               )}

@@ -523,7 +523,7 @@ export function TokenCompositionChart({ days: rawDays, loading, primitives, onAp
 
         {/* Insights row */}
         {insights ? (
-          <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
             <StatBox
               kicker={mode === 'cost' ? 'Cost peak day' : 'Top spend day'}
               value={mode === 'cost'

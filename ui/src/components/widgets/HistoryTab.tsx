@@ -278,17 +278,17 @@ function SessionRowItem({ s, onClick, anchorId }: { s: SessionRow; onClick: () =
         className="flex w-full items-center gap-4 px-5 py-3 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
       >
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
               {s.project ?? shortCwd(s.cwd)}
             </span>
             {s.model && (
-              <Badge variant="outline" className="font-mono text-[10px]">
+              <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
                 {s.model.replace('claude-', '')}
               </Badge>
             )}
             {s.error_count > 0 && (
-              <Badge variant="outline" className="border-destructive/50 text-[10px] text-destructive">
+              <Badge variant="outline" className="shrink-0 border-destructive/50 text-[10px] text-destructive">
                 {formatCount(s.error_count)} err
               </Badge>
             )}
@@ -299,11 +299,11 @@ function SessionRowItem({ s, onClick, anchorId }: { s: SessionRow; onClick: () =
             {' · '}{formatCount(s.assistant_turns)} turns · {formatCount(s.tool_count)} tools
           </div>
         </div>
-        <div className="text-right num text-sm tabular-nums">
+        <div className="shrink-0 text-right num text-sm tabular-nums">
           <div>{formatTokens(s.total_tokens)}</div>
           <div className="text-xs text-muted-foreground">{formatCost(s.cost_usd)}</div>
         </div>
-        <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
+        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       </button>
     </li>
   );

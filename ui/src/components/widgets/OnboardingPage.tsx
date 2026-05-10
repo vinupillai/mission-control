@@ -220,7 +220,7 @@ function DiscoverySection({
         subtitle="What we found on your machine. Detection runs every poll cycle, so newly-installed runtimes appear automatically. Add a runtime to start tracking it; pause to keep its data without ingesting; remove to wipe it."
       />
       {loading ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {[0, 1].map((i) => <Skeleton key={i} className="h-32" />)}
         </div>
       ) : runtimes.length === 0 ? (
@@ -242,7 +242,7 @@ function DiscoverySection({
         // edges of the card anatomy align across peers, regardless of
         // intrinsic content size — CLAUDE.md rule 20e enforced
         // structurally rather than by hand-tuned min-heights.
-        <div className="grid gap-4 md:grid-cols-2 md:[grid-template-rows:auto_auto_1fr_auto]">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:[grid-template-rows:auto_auto_1fr_auto]">
           {runtimes.map((r) => (
             <RuntimeCard
               key={r.id}

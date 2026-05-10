@@ -221,7 +221,7 @@ function CellOverview({
 }) {
   const totalEvents = painTrend.reduce((s, t) => s + t.count, 0);
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
       {/* Coverage — telemetry on the catalogue side ("X of Y") replaces
           the donut. Tighter, more readable at a glance. */}
       <div className="rounded-md border bg-muted/20 p-3">

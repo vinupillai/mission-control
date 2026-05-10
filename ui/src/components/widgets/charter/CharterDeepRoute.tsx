@@ -64,7 +64,7 @@ export function CharterDeepRoute({
                 className="text-[9px]"
               />
             </div>
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <StatBox
                 kicker="Pain · 30d peak"
                 value={formatCount(data?.summary.peak_per_day ?? 0)}

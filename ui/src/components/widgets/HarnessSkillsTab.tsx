@@ -740,7 +740,7 @@ function RecommendationsCard({ items }: { items: SkillRecommendation[] }) {
             is already in your skill set.
           </p>
         ) : (
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {ranked.map((r) => (
               <li
                 key={r.id}

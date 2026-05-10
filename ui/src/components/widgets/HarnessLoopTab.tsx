@@ -275,7 +275,7 @@ export function HarnessLoopTab() {
       <InsightStrip insights={loopInsights} loading={loadingSessions || loadingCharter} />
 
       {/* Primary viz — 2 real charts side by side */}
-      <div className="grid gap-6 md:grid-cols-2 [&>*]:h-full" >
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 [&>*]:h-full" >
         {/* Left — iteration distribution histogram */}
         <Card className="flex h-full flex-col">
           <CardHeader className="pb-3">
