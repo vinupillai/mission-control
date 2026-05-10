@@ -17,9 +17,6 @@ detail drill page.
 ## Anatomy
 
 ![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/01.png)
-![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/02.png)
-![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/03.png)
-![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/04.png)
 
 
 ```
