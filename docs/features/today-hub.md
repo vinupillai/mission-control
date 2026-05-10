@@ -43,7 +43,7 @@ The narrative card at the top. Reads `/api/summary?range=today`, `/api/usage/bas
 - **Live-session signal** — when a session is currently active.
 - **Cumulative-month signal** — pace vs target.
 
-Spend-as-signal was retired during the screen-by-screen lens audit (CLAUDE.md rule 20b — no duplicate data on a screen). The hero already shows the spend; the briefing surfaces what the hero can't.
+The hero shows the spend number; the briefing surfaces what the hero can't (CLAUDE.md rule 20b — no duplicate data on a screen).
 
 Every signal carries a CTA — "Open cost detail", "Open Cache tab", etc. The card never emits more than 4 signals; lower-ranked ones drop.
 

@@ -20,7 +20,7 @@ The page is ordered by what arrival paths actually need answered, in order. Erro
 | Row | Panel | Question it answers |
 | :-- | :---- | :------------------ |
 | 1 | Header + KPI tiles (tokens / cost / cache / tool calls) | "What is this session?" |
-| 2 | **Context composition** (`<SessionCompositionCard>`) | **"What kind of session was this?"** — the highlight: stacked role-event bar (User / Assistant / Thinking / Tool Use / Tool Result / System) ordered by first appearance. Promoted above the errors block per UX feedback because composition tells you whether errors matter in context. Reads from the lightweight `/api/sessions/{id}/composition` endpoint (~250 bytes regardless of session size). |
+| 2 | **Context composition** (`<SessionCompositionCard>`) | **"What kind of session was this?"** — the highlight: stacked role-event bar (User / Assistant / Thinking / Tool Use / Tool Result / System) ordered by first appearance. Sits above the errors block because composition tells you whether errors matter in context. Reads from the lightweight `/api/sessions/{id}/composition` endpoint (~250 bytes regardless of session size). |
 | 3 | RecentErrors (only when error_count > 0) | "Did anything break?" |
 | 4 | RankRow | "Is this session unusual?" — single thin row, project + global rank by tokens + cost |
 | 5 | **Tools used + Cost composition** (subgrid pair) | **The primary investigation block.** Subgrid-aligned (rule 20e) so kicker / description / body (1fr) / footer pin to shared tracks regardless of how many tools fired. |
@@ -32,21 +32,21 @@ The page is ordered by what arrival paths actually need answered, in order. Erro
 ### Cost composition — the donut + sparkline + footer
 
 
-Replaces the older single-donut view. Three layers, vertically stacked inside the card:
+Three layers, vertically stacked inside the card:
 
 1. **Cost decomposition donut** — total = actual cost, sliced by output / cache create / input / cache read.
-2. **Cache-savings donut** — three-slice view of the *counterfactual*: actual paid + cache savings (the "minus") + cache create premium (the "plus") = no-cache total. Legend reads top-to-bottom as the equation it represents (No-cache total → − savings → + premium → = Actual paid). Replaced an earlier 4-row waterfall whose math was hard to read.
+2. **Cache-savings donut** — three-slice view of the *counterfactual*: actual paid + cache savings (the "minus") + cache create premium (the "plus") = no-cache total. Legend reads top-to-bottom as the equation it represents (No-cache total → − savings → + premium → = Actual paid).
 3. **Burn-rate sparkline** — cost-per-active-day with avg + peak callouts.
 
 Footer is a 4-cell `<StatBox>` grid: cache saved · $/Mtok output · per assistant turn · per tool call.
 
 ### Daily breakdown — drillable
 
-Each row is a 4-column StatBox grid (tool calls / tokens / cost / cache hit). When `errors > 0` the calls cell is replaced by a destructive-toned button ("Errors · N · drill →") that opens `<SessionErrorsSheet>` filtered to that day. No more dead-end `· 5 err` text.
+Each row is a 4-column StatBox grid (tool calls / tokens / cost / cache hit). When `errors > 0` the calls cell is a destructive-toned button ("Errors · N · drill →") that opens `<SessionErrorsSheet>` filtered to that day.
 
 ### `<ErrorBadge>` pattern (rule 29)
 
-Every "· N err" badge across the app is now a real drill. Per CLAUDE.md rule 29 (UI feedback is rule-level), the pattern was applied wherever a plain-text err count surfaced — Tools used (per tool, narrows the SessionErrorsSheet to that tool), HourDrillSheet sessions list, BucketDrillSheet's SessionCard, ProjectPage tools list, daily breakdown rows.
+Every "· N err" badge across the app is a drill. Per CLAUDE.md rule 29 (UI feedback is rule-level), the pattern is applied wherever a plain-text err count surfaces — Tools used (per tool, narrows the SessionErrorsSheet to that tool), HourDrillSheet sessions list, BucketDrillSheet's SessionCard, ProjectPage tools list, daily breakdown rows.
 
 The shared `<ErrorBadge errors={n} sessionId={id} toolName={t}>` component:
 - session-scoped → opens `<SessionErrorsSheet>` (with optional toolFilter)
@@ -62,7 +62,7 @@ The heaviest surface in the app — sessions with thousands of turns render thou
 
 ### Panels
 
-The page is now strictly about **time-travel** — most users land here from a recent-error row on Tool / Session detail, with the cursor pre-positioned on the failing tool result so the EventDetail shows the error text immediately. The static "context composition" view (where the tokens went by role across the whole session) lives on `/session/{id}` — it's a character profile, not a time-travel concern.
+The page is strictly about **time-travel** — most users land here from a recent-error row on Tool / Session detail, with the cursor pre-positioned on the failing tool result so the EventDetail shows the error text immediately. The static "context composition" view (where the tokens went by role across the whole session) lives on `/session/{id}` — it's a character profile, not a time-travel concern.
 
 - **Header** — session metadata + event count + max-events picker + back-with-context. Deep links from drills carry `?event=tool_use_id` so a refresh keeps the cursor.
 - **Max-events picker** — segmented control with `3k / 5k / 10k / 20k` next to "Show:". Default is 3k for performance (a 20k-event replay is ~30 MB JSON). Picker changes re-key the React Query and refetch the larger payload; `placeholderData: (prev) => prev` keeps the previous data mounted so the page doesn't flash its skeleton on swap. An inline Loader2 spinner marks the in-flight state.

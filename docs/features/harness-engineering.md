@@ -25,8 +25,6 @@ Seven tabs, in display order. The Sub-agents tab is capability-gated (`subagents
 | Skills | Skill autonomy ladder | `/api/harness/skills`, `/api/harness/skill-recommendations` |
 | Sub-agents | Lineage tree (Anthropic-style) | `/api/harness/subagents` |
 
-Permissions, Context (the harness flavour), Extensibility, and Graph were retired today — Permissions backed onto fabricated grant rows; the Context tab duplicated the `/context` hub; Extensibility was folded back into standalone Skills + MCP tabs with idle-server / idle-skill insights; the Graph tab and `/api/harness/graph` were deleted with no replacement.
-
 ## Layout rhythm (every tab, same anatomy)
 
 1. **Header** — title + plain-English blurb + an integrated stat strip on the same row.
@@ -53,8 +51,6 @@ Every section ends in a Takeaway line. One-click installs route through `<Action
 
 ## `Charter` tab
 
-![Harness · Charter — doctrine matrix with primitive cards grouped by component](../_screenshots/harness/charter/01.png)
-![Harness · Charter — doctrine matrix with primitive cards grouped by component](../_screenshots/harness/charter/02.png)
 
 `HarnessCharterTab`. The doctrine matrix — 7 charter components × 2 lenses (control / extension). Header carries an integrated stat strip (Coverage / Top recommendations / Active signal / Recommendations).
 
@@ -68,9 +64,7 @@ Range-agnostic by design.
 
 ## `Loop` tab
 
-![Harness · Loop — iteration buckets, premature-wrap rate, long-loop sessions](../_screenshots/harness/loop/01.png)
-
-Agent-loop iteration health. `HarnessLoopTab`. Iteration buckets (0 / 1–5 / 6–15 / 16–40 / 41–100 / 100+) classify sessions by tool-call count; the tab surfaces premature-wrap rate and long-loop sessions. The two long-loop insights were collapsed into one richer card with telemetry-grounded "why" pulled from `byTool`.
+Agent-loop iteration health. `HarnessLoopTab`. Iteration buckets (0 / 1–5 / 6–15 / 16–40 / 41–100 / 100+) classify sessions by tool-call count; the tab surfaces premature-wrap rate and long-loop sessions in a single card with telemetry-grounded "why" pulled from `byTool`.
 
 ## `Tools` tab
 
@@ -102,7 +96,7 @@ Apply paths from a tool row: write a wrapper skill, or install a usage hook.
 - Project × agent-type pairs ranked by dispatch count.
 - Per-pair counts, error counts, duration distributions.
 
-Capability gate: `requires: ['subagents_anthropic_style']`. When the active runtime doesn't support lineage, the tab now renders an "Approximate counts" banner instead of redirecting to Charter.
+Capability gate: `requires: ['subagents_anthropic_style']`. When the active runtime doesn't support lineage, the tab renders an "Approximate counts" banner.
 
 ## How to read the hub
 

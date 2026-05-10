@@ -8,8 +8,6 @@ loads_with: visualizations.md · closing-loop-actions.md · patterns-intelligenc
 
 Knowledge record. Three tabs: **Patterns**, **History**, **Outcomes** (URL slug `catalogue` for stability).
 
-The four older tabs — Catalogue (the fictional 12-technique surface), Aggregates, Field notes, Cohorts — were retired today. They were either fabricated (Catalogue's `_TECHNIQUE_SPECS` were invented names with synthetic POP scores), redundant with Today (Aggregates re-exported the calendar / hour-of-day data), or ungrounded in real telemetry (Cohorts and Field notes had no live data path). The Outcomes tab now replaces them with a real per-install pre/post comparison sourced from `actions_log` × `detected_patterns`.
-
 ## `Patterns` tab
 
 

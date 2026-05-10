@@ -13,7 +13,7 @@ Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cach
 
 The pillar's question: "How is the model's working memory being used, and where is it leaking?"
 
-The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto-extracted candidate patterns now live on the Library hub's `Patterns` tab as forensic case files (richer evidence + Audit pulse + one-click Apply). The Library surface is the canonical place to triage context-management techniques.
+Auto-extracted candidate patterns live on the Library hub's `Patterns` tab as forensic case files (evidence + Audit pulse + one-click Apply). The Library surface is the canonical place to triage context-management techniques.
 
 ## `Health` tab
 
@@ -32,7 +32,7 @@ The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto
 
 - **`<SessionLeakTape>`** — per-session composition tape. One row per session in the window; each row is a horizontal stacked bar showing the four token categories at the session's actual proportions, tinted by a leak threshold (calm → warn → loud).
   - Read: a row that goes loud = a session worth drilling. Wide cache-create stripe + thin cache-read stripe = an investment that didn't pay back (probably worth a different prompt structure). Predominantly input-coloured = no cache hits at all.
-  - Replaced the older `<SessionBubblePlot>` after a screen-by-screen lens audit — bubbles wasted half the panel as empty space, and threshold tones make the actionable rows obvious without an outlier hunt.
+  - Threshold tones make the actionable rows obvious without an outlier hunt.
 
 - **`<AmortizationCard>`** — only renders when the runtime's cache concept supports it (Anthropic prompt cache). Shows:
   - Invested: USD spent on cache_create writes

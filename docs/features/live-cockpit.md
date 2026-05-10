@@ -8,7 +8,7 @@ loads_with: visualizations.md (chart primitives)
 
 ![Live hub — Now view with attention panel + per-session pulse](../_screenshots/live/01.png)
 
-The right-now mode. A single focused page (`Now`) — Signals + Decisions used to be separate tabs but were folded into the Now page's AttentionPanel because they were duplicate paradigms; the page reads as one coherent mission-control view instead of three half-empty siblings. `TabbedHubShape` auto-flattens hubs that have only one tab, so the page renders without a tab bar.
+The right-now mode. A single focused page (`Now`) — urgency, decisions, and live sessions land on one coherent mission-control view via the AttentionPanel + per-session strip. `TabbedHubShape` auto-flattens hubs that have only one tab, so the page renders without a tab bar.
 
 ## Anatomy
 

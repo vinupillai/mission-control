@@ -49,12 +49,6 @@ A four-state user-controlled state machine layered on top of disk detection. The
 
 Absence of a row in `runtime_lifecycle` = `discovered` or `not_detected`, depending on `detect()`.
 
-## Migration courtesy (one-time)
-
-On first run after the lifecycle layer landed, the migration auto-activates any runtime that already has session rows in the DB. Mechanism: scan `sessions.runtime` distinct values; `INSERT OR IGNORE` into `runtime_lifecycle` with `status='active'` and `added_at = MIN(started_at)`.
-
-So existing users (who were collecting data before the lifecycle layer existed) don't face a blank dashboard. Net-new runtimes (registered but no sessions yet) stay `discovered` — that's the gate this feature introduces.
-
 ## The verbs
 
 

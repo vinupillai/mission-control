@@ -27,7 +27,7 @@ A short string declared by a runtime adapter (`sessions`, `skills`, `mcp`, `goal
 The mechanism that hides UI elements when the active runtime doesn't support the underlying concept. Once the planned Codex adapter ships, the Sub-agents tab will hide there (no `subagents_anthropic_style`) and the Goals tab will hide on Claude Code (no `goals_codex_style`). → `multi-runtime-seam.md`.
 
 ### Cache-savings donut
-The three-slice donut on `/session/{id}`'s Cost composition card. Total = the no-cache counterfactual; slices = actual paid + cache savings (the "minus") + cache create premium (the "plus"). Replaced an earlier 4-row waterfall whose math read as misaligned. Legend mirrors the equation: No-cache total → − savings → + premium → = Actual paid. → `drill-pages.md`.
+The three-slice donut on `/session/{id}`'s Cost composition card. Total = the no-cache counterfactual; slices = actual paid + cache savings (the "minus") + cache create premium (the "plus"). Legend mirrors the equation: No-cache total → − savings → + premium → = Actual paid. → `drill-pages.md`.
 
 ### Closing loop
 The pattern: detector observes a defect → emits an action → user clicks Apply → file is written to the substrate → audit row inserted. The loop "closes" because the dashboard doesn't just observe; it acts. → `closing-loop-actions.md`.

@@ -19,7 +19,7 @@ CLAUDE.md rule 20d: **no homogeneous surfaces**. When two cards on a single surf
 | **`<RankList>` / `<HorizontalBar>`** | "Who's at the top?" | `charts/RankList.tsx` | Tools by count, projects by spend |
 | **`<HourMatrix>` (heatmap)** | "When does X happen (weekday × hour)?" | `charts/HourMatrix.tsx` | Hour-of-day pulse, error-density, behaviour heatmap |
 | **`<Streamgraph>`** | "Composition flow over time (3+ series)" | `charts/CompositionStream.tsx` | Token composition over time |
-| **`<SessionLeakTape>`** | "Per-row composition + leak threshold tone" | `widgets/ContextHealth/SessionLeakTape.tsx` | Sessions: stacked composition bar tinted calm/warn/loud (replaced the older `<SessionBubblePlot>` because bubbles wasted half the panel as empty space) |
+| **`<SessionLeakTape>`** | "Per-row composition + leak threshold tone" | `widgets/ContextHealth/SessionLeakTape.tsx` | Sessions: stacked composition bar tinted calm/warn/loud |
 | **`<Waterfall>` / segmented bar** | "How does total decompose into named contributions?" | `charts/Waterfall.tsx` | Cost decomposition, leak hero |
 | **`<RoleCompositionBar>`** | "How is the context window currently filled, by role?" | `charts/RoleCompositionBar.tsx` | Replay page — per-turn role mix |
 | **`<TimelineStrip>`** | "What happened in N buckets across the last hour?" | `charts/TimelineStrip.tsx` | Activity strip, session timeline |

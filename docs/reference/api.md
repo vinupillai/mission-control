@@ -117,8 +117,6 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | `GET /api/harness/detectors` | Detector accuracy snapshot |
 | `GET /api/harness/practice` | Personal harness-engineering scoreboard (runtime-agnostic — reads `~/dna/`) |
 
-The Permissions, Graph, Experiments, and Cohorts endpoints were retired today (`/api/harness/permissions`, `/api/harness/graph`, `/api/harness/experiments`, `/api/harness/cohorts/preview`) — the surfaces they powered no longer exist.
-
 ## Library hub
 
 | Endpoint | Purpose |
@@ -126,8 +124,6 @@ The Permissions, Graph, Experiments, and Cohorts endpoints were retired today (`
 | `GET /api/library/outcomes?range=` | Closing-loop receipts — per-install pre/post detector signal over a 14-day window. Joins `actions_log` × `detected_patterns`. |
 | `GET /api/patterns/intelligence?range=` | Forensic case files |
 | `POST /api/patterns/intelligence/refresh` | Invalidate the 5-min server cache |
-
-The older `/api/library/catalogue` (fictional `_TECHNIQUE_SPECS`), `/api/library/learnings`, `/api/library/notes` (`_NOTES_SPECS`), and `POST /api/library/promote/{id}` endpoints were retired with the Catalogue / Aggregates / Field notes / Cohorts tabs.
 
 ## Closing-loop actions
 

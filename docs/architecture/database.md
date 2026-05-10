@@ -152,8 +152,6 @@ The user-controlled lifecycle state machine layered on top of disk detection.
 
 **Absence of a row** = `discovered` (if `detect()=True`) or `not_detected` (if `detect()=False`).
 
-**Migration:** on first run after the lifecycle layer landed, any runtime with existing `sessions` rows is auto-activated with `added_at = MIN(started_at)`. So existing users don't face a blank dashboard. Idempotent via `INSERT OR IGNORE`.
-
 → `runtime-lifecycle.md` for the full state machine.
 
 ### `rate_history`

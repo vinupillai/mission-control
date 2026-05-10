@@ -77,7 +77,7 @@ Reports run through a **map-reduce pipeline** so a single bad prompt or a long t
 7. Ready
 ```
 
-The synopsis stage marks the system prompt with `cache_control: ephemeral`, so calls 2..N pay ~10× less for that prefix — a real saving on 50-session windows. Tool-use schema enforcement replaces the old retry-on-validation-failure loop, so a stage that's about to overflow into prose just calls the schema tool with a smaller payload instead of looping until `error_max_turns`.
+The synopsis stage marks the system prompt with `cache_control: ephemeral`, so calls 2..N pay ~10× less for that prefix — a real saving on 50-session windows. Tool-use schema enforcement keeps each stage on contract: when it's about to overflow into prose it calls the schema tool with a smaller payload rather than looping.
 
 Each stage writes its progress + partial output to disk. If stage 5 fails on a flaky API call, stages 1–4 are intact; a retry doesn't re-pay them.
 
