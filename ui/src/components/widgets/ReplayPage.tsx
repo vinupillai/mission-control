@@ -146,24 +146,73 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
   // the structural parent — is the right destination.
   const backFallback = () => { navigate({ to: `/session/${id}` }); };
 
-  // Per-session "last seen event count" persisted in localStorage. Read
-  // once at mount via lazy state init; on unmount, write the current
-  // events.length so the next visit can compute "events since last
-  // seen". `null` means "never visited before" — we suppress the badge
-  // in that case to avoid showing a misleading first-visit number.
+  // "Events since last seen" — counts events that arrived while the user
+  // was AWAY from this view (different tab, minimised window, navigated
+  // to a different page). The count freezes at whatever it was when the
+  // user returned to this view; new events arriving while they're
+  // currently focused do NOT tick the count up. The next time they
+  // leave and return, the count refreshes to reflect the new absence.
+  //
+  // Trigger points (only places `eventsSinceLastSeen` updates):
+  //   - On mount, after data first arrives → compute against the
+  //     stored snapshot from a prior visit (if any).
+  //   - On `visibilitychange` HIDDEN→VISIBLE → recompute against the
+  //     snapshot stored on the previous HIDDEN transition.
+  //
+  // "Reset" points (where the snapshot is captured):
+  //   - On `visibilitychange` VISIBLE→HIDDEN → save current count.
+  //   - On unmount (route change) → save current count.
   const SEEN_KEY = `mc:replay-seen:${id}`;
-  const [lastSeen] = useState<number | null>(() => {
-    try {
-      const v = localStorage.getItem(SEEN_KEY);
-      return v == null ? null : parseInt(v, 10) || 0;
-    } catch {
-      return null;
-    }
-  });
-  // eventsLengthRef tracks the latest count so the unmount cleanup writes
-  // the current value (the data closure inside cleanup would be stale).
+  const [eventsSinceLastSeen, setEventsSinceLastSeen] = useState<number | null>(null);
+  // eventsLengthRef tracks the live count for use inside event handlers
+  // and unmount cleanup (the data closure inside those would be stale).
   const eventsLengthRef = useRef(0);
   useEffect(() => { if (data) eventsLengthRef.current = data.events.length; }, [data?.events.length]);
+
+  // First-paint compute: read prior-visit snapshot, set the frozen delta.
+  // Runs once when `data` becomes non-null (the `dataReady` gate).
+  const dataReady = data != null;
+  useEffect(() => {
+    if (!dataReady) return;
+    try {
+      const stored = localStorage.getItem(SEEN_KEY);
+      if (stored == null) {
+        setEventsSinceLastSeen(null);  // first-ever visit — suppress badge
+      } else {
+        const lastSeen = parseInt(stored, 10) || 0;
+        const delta = Math.max(0, eventsLengthRef.current - lastSeen);
+        setEventsSinceLastSeen(delta > 0 ? delta : null);
+      }
+    } catch {
+      setEventsSinceLastSeen(null);
+    }
+  }, [SEEN_KEY, dataReady]);
+
+  // Visibility transitions: HIDDEN→VISIBLE recomputes delta against the
+  // snapshot saved on the previous HIDDEN transition. VISIBLE→HIDDEN
+  // saves the current count and resets the displayed delta to null.
+  useEffect(() => {
+    function onVisibility() {
+      if (document.visibilityState === 'hidden') {
+        try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
+        setEventsSinceLastSeen(null);  // resets while hidden — no display anyway
+      } else if (document.visibilityState === 'visible') {
+        try {
+          const stored = localStorage.getItem(SEEN_KEY);
+          if (stored != null) {
+            const lastSeen = parseInt(stored, 10) || 0;
+            const delta = Math.max(0, eventsLengthRef.current - lastSeen);
+            setEventsSinceLastSeen(delta > 0 ? delta : null);
+          }
+        } catch {}
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [SEEN_KEY]);
+
+  // Route-change unmount: persist the current count so the next visit
+  // can compute the gap.
   useEffect(() => {
     return () => {
       try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
@@ -173,9 +222,6 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
   if (isLoading || !data) return <Loading fallback={backFallback} />;
 
   const evt = data.events[selectedIdx];
-  const eventsSinceLastSeen = lastSeen == null
-    ? null
-    : Math.max(0, data.events.length - lastSeen);
 
   return (
     <ReplayBody
