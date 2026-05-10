@@ -284,7 +284,7 @@ function TrendCard({
         <div className="relative h-32">
           <Sparkline
             values={values}
-            className="h-full w-full text-chart-2"
+            className="h-full w-full text-chart-1"
             height={128}
             width={400}
           />

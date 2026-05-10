@@ -20,7 +20,10 @@ type Props = {
 
 /**
  * Inline-SVG sparkline. ~10 lines of geometry. No deps. Uses currentColor so
- * theming follows the parent (text-primary / text-muted-foreground / etc.).
+ * theming follows the parent. Default is `text-chart-1` (the blue accent in
+ * dark mode) — the Today surface convention. Callers override via className
+ * when a per-metric tint is intentional (e.g. red for an error trend), but
+ * the default is one consistent colour across the dashboard.
  */
 export function Sparkline({
   values,
@@ -83,7 +86,7 @@ export function Sparkline({
       height={height}
       viewBox={`0 0 ${width} ${height}`}
       className={cn(
-        'overflow-visible text-primary',
+        'overflow-visible text-chart-1',
         fill && 'block w-full',
         className,
       )}

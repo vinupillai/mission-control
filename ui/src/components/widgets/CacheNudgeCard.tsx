@@ -91,7 +91,7 @@ export function CacheNudgeCard({ className }: { className?: string }) {
             <>
               <Sparkline
                 values={trendValues}
-                className="h-full w-full text-chart-2"
+                className="h-full w-full text-chart-1"
                 height={48}
                 width={400}
               />

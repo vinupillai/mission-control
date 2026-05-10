@@ -234,7 +234,7 @@ function DualSpark({ cost, tokens }: { cost: number[]; tokens: number[]; dates: 
       </div>
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">tokens</span>
-        <Sparkline values={tokens} width={520} height={48} className="text-chart-4" />
+        <Sparkline values={tokens} width={520} height={48} className="text-chart-1" />
       </div>
     </div>
   );

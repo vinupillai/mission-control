@@ -93,7 +93,7 @@ export function KpiTile({
           gutter on wider tiles. */}
       {hasSpark ? (
         <div className="mt-auto space-y-1.5 pt-1">
-          <Sparkline values={sparkValues} className="text-primary" fill />
+          <Sparkline values={sparkValues} className="text-chart-1" fill />
           <ChartLegend items={[{ kind: 'series', label: sparkLegend }]} />
         </div>
       ) : null}
