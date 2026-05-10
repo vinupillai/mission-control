@@ -121,34 +121,61 @@ export async function waitForSurfaceReady(
   await page.waitForTimeout(settleMs);
 }
 
-/** Smooth-scroll the page from top to bottom over `durationMs`,
- *  using `requestAnimationFrame` + ease-in-out timing so the motion
- *  feels organic. Resolves once the bottom is reached. */
+/** Smooth-scroll the page from top to bottom over `durationMs`.
+ *
+ *  Three things matter for a flicker-free recording:
+ *
+ *  1. **Fixed step rate matching the video FPS.** Playwright records
+ *     WebM at 25 fps. If we update scroll position via `requestAnimationFrame`
+ *     (which fires at 60 Hz), the recorder samples 25 of every 60
+ *     scroll states — and adjacent samples may land on the SAME
+ *     scroll position (rendering identical frames) or skip frames
+ *     (creating a jump). That alternation is what reads as flicker.
+ *     Fix: drive scroll at exactly the recording FPS (30 Hz here for a
+ *     small headroom).
+ *
+ *  2. **Integer pixel positions.** `scrollTo(0, 1234.567)` triggers
+ *     subpixel rendering — the browser composites at the nearest
+ *     integer but each rAF can land on a different rounding decision,
+ *     so consecutive frames may be visually identical or jitter by 1
+ *     pixel. Round to integer before scrolling.
+ *
+ *  3. **Plain scrollTo, not `{ behavior }`.** The `behavior: 'instant'`
+ *     option on `scrollTo({ top })` adds redundant work; the
+ *     two-argument numeric form `scrollTo(0, y)` is the lowest-level
+ *     scroll primitive and skips any browser-side smoothing logic
+ *     that could fight the manual interpolation. */
 export async function smoothScrollToBottom(page: Page, durationMs = 20_000) {
   await page.evaluate(async (totalMs) => {
     return new Promise<void>((resolve) => {
-      const startedAt = performance.now();
+      const FPS = 30;
+      const stepMs = 1000 / FPS;
       const startY = 0;
       const endY = Math.max(
         0,
         document.documentElement.scrollHeight - window.innerHeight,
       );
-      // Ease-in-out cubic — accelerate from rest, cruise, decelerate.
-      // Constant speed feels mechanical; this matches how a reader
-      // actually scans long docs.
-      function tick(now: number) {
-        const t = Math.min(1, (now - startedAt) / totalMs);
+      const startedAt = performance.now();
+
+      const id = window.setInterval(() => {
+        const elapsed = performance.now() - startedAt;
+        const t = Math.min(1, elapsed / totalMs);
+        // Ease-in-out cubic — accelerate from rest, cruise, decelerate.
         const eased = t < 0.5
           ? 4 * t * t * t
           : 1 - Math.pow(-2 * t + 2, 3) / 2;
-        window.scrollTo({
-          top: startY + (endY - startY) * eased,
-          behavior: 'instant',
-        });
-        if (t < 1) requestAnimationFrame(tick);
-        else resolve();
-      }
-      requestAnimationFrame(tick);
+        // Integer pixel — avoids subpixel jitter the recorder can
+        // sample as flicker.
+        const top = Math.round(startY + (endY - startY) * eased);
+        // Two-arg form is the lowest-level scroll primitive: no
+        // behavior negotiation, no animation queue, just write the
+        // scroll offset.
+        window.scrollTo(0, top);
+        if (t >= 1) {
+          window.clearInterval(id);
+          resolve();
+        }
+      }, stepMs);
     });
   }, durationMs);
 }
@@ -203,15 +230,40 @@ export async function captureScroll(
     scrollMs = Math.max(12_000, Math.min(30_000, auto));
   }
 
-  await smoothScrollToBottom(page, scrollMs);
+  // Some hubs canonicalise the URL after first paint (e.g. drop a
+  // default `?tab=` query, or redirect a deep-link to its parent).
+  // That destroys the JS execution context mid-evaluate. Catch the
+  // rejection so the recording still gets finalised — we'll capture
+  // whatever scrolling happened up to the navigation, plus the
+  // landing page after.
+  try {
+    await smoothScrollToBottom(page, scrollMs);
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn(`[capture-scroll] scroll interrupted (likely navigation): ${(e as Error).message}`);
+    // Re-run readiness in case a navigation happened.
+    await waitForSurfaceReady(page, { maxPlaceholders: opts.maxPlaceholders ?? 0 });
+    // Try the rest of the scroll on the new context.
+    try {
+      await smoothScrollToBottom(page, Math.min(scrollMs, 8_000));
+    } catch {
+      // Give up gracefully; the recording will hold the current state.
+    }
+  }
 
   // Hold the bottom so the last section gets its full beat before
   // the loop point.
   await page.waitForTimeout(opts.holdBottomMs ?? 1_500);
 
-  // Snap back to top so the loop is seamless.
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  await page.waitForTimeout(300);
+  // Snap back to top so the loop is seamless. Wrap in try/catch
+  // because a stale execution context here would otherwise kill the
+  // recording finalisation.
+  try {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  } catch {
+    // Recording still gets finalised below; the loop point may flicker.
+  }
 
   // Finalise the WebM — Playwright closes the file when the page
   // closes. We then copy it to the canonical docs path.

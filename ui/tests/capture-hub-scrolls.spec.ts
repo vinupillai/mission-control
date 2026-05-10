@@ -27,6 +27,11 @@ test.use({
   video: { mode: 'on', size: { width: 1440, height: 900 } },
 });
 
+// 90 s — the auto-derived scroll runs up to 30 s, plus ready-waits +
+// hold + finalisation. Default 30 s timeout fires mid-scroll for the
+// longer surfaces.
+test.setTimeout(120_000);
+
 const HUBS: Array<{ name: string; url: string; out: string }> = [
   { name: 'today',   url: '/today',                   out: 'today/scroll.webm' },
   { name: 'live',    url: '/live?tab=now',            out: 'live/scroll.webm' },

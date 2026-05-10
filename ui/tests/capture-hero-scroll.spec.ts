@@ -15,6 +15,9 @@ test.use({
   video: { mode: 'on', size: { width: 1440, height: 900 } },
 });
 
+// 120 s — covers up-to-30 s scroll + ready-waits + finalisation.
+test.setTimeout(120_000);
+
 test('hero scroll — Today hub viewport-sized scroll-through', async ({ page }) => {
   await captureScroll(page, {
     url: '/today',
