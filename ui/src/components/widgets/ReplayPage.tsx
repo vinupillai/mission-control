@@ -146,9 +146,36 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
   // the structural parent — is the right destination.
   const backFallback = () => { navigate({ to: `/session/${id}` }); };
 
+  // Per-session "last seen event count" persisted in localStorage. Read
+  // once at mount via lazy state init; on unmount, write the current
+  // events.length so the next visit can compute "events since last
+  // seen". `null` means "never visited before" — we suppress the badge
+  // in that case to avoid showing a misleading first-visit number.
+  const SEEN_KEY = `mc:replay-seen:${id}`;
+  const [lastSeen] = useState<number | null>(() => {
+    try {
+      const v = localStorage.getItem(SEEN_KEY);
+      return v == null ? null : parseInt(v, 10) || 0;
+    } catch {
+      return null;
+    }
+  });
+  // eventsLengthRef tracks the latest count so the unmount cleanup writes
+  // the current value (the data closure inside cleanup would be stale).
+  const eventsLengthRef = useRef(0);
+  useEffect(() => { if (data) eventsLengthRef.current = data.events.length; }, [data?.events.length]);
+  useEffect(() => {
+    return () => {
+      try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
+    };
+  }, [SEEN_KEY]);
+
   if (isLoading || !data) return <Loading fallback={backFallback} />;
 
   const evt = data.events[selectedIdx];
+  const eventsSinceLastSeen = lastSeen == null
+    ? null
+    : Math.max(0, data.events.length - lastSeen);
 
   return (
     <ReplayBody
@@ -158,6 +185,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
       hoverIdx={hoverIdx}
       onHover={setHoverIdx}
       filter={filter}
+      eventsSinceLastSeen={eventsSinceLastSeen}
       onToggleFilter={(k) => {
         setFilter((cur) => {
           const next = new Set(cur);
@@ -182,7 +210,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
 function ReplayBody({
   data, selectedIdx, onSelect, hoverIdx, onHover, filter, onToggleFilter,
   playing, onTogglePlay, speed, onSpeed, evt, backFallback,
-  maxEvents, onMaxEventsChange, loading,
+  maxEvents, onMaxEventsChange, loading, eventsSinceLastSeen,
 }: {
   data: SessionReplay;
   selectedIdx: number;
@@ -200,6 +228,7 @@ function ReplayBody({
   maxEvents: MaxEventsOption;
   onMaxEventsChange: (n: MaxEventsOption) => void;
   loading: boolean;
+  eventsSinceLastSeen: number | null;
 }) {
   // Composition is precomputed once per session — O(N) build → O(1) reads.
   // This is THE hot path during play / scrub. Without this, every tick
@@ -232,6 +261,7 @@ function ReplayBody({
         onTogglePlay={onTogglePlay}
         speed={speed}
         onSpeed={onSpeed}
+        eventsSinceLastSeen={eventsSinceLastSeen}
       />
       {evt && <EventDetail evt={evt} index={selectedIdx} total={data.events.length} />}
     </div>
@@ -615,7 +645,7 @@ function buildCompositionTable(events: ReplayEvent[]): CompositionRow[][] {
 
 function FillAndTimeline({
   data, insights, compositionTable, selectedIdx, onSelect, hoverIdx, onHover, filter, onToggleFilter,
-  playing, onTogglePlay, speed, onSpeed,
+  playing, onTogglePlay, speed, onSpeed, eventsSinceLastSeen,
 }: {
   data: SessionReplay;
   insights: MarkerInsight[];
@@ -630,6 +660,7 @@ function FillAndTimeline({
   onTogglePlay: () => void;
   speed: number;
   onSpeed: (n: number) => void;
+  eventsSinceLastSeen: number | null;
 }) {
   const events = data.events;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -975,8 +1006,13 @@ function FillAndTimeline({
             <span className="num">
               event {selectedIdx + 1} / {formatCount(events.length)}
             </span>
-            <span className="num">
+            <span className="num inline-flex items-baseline gap-2">
               {events[selectedIdx] ? new Date(events[selectedIdx].ts).toLocaleString() : ''}
+              {eventsSinceLastSeen != null && eventsSinceLastSeen > 0 && (
+                <span className="text-chart-2/90">
+                  (Events since last seen: {formatCount(eventsSinceLastSeen)})
+                </span>
+              )}
             </span>
             <span className="num">
               {Math.round(((selectedIdx + 1) / events.length) * 100)}%
