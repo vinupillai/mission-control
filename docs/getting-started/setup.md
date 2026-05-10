@@ -173,6 +173,9 @@ mission-control/                    # the repo
 
 Empty values are treated as unset (the dashboard uses `or` rather than `.get(default)` so empty `.env` lines don't shadow defaults).
 
-## Operations & permissions
+## Next steps
 
-→ `day-to-day.md` and `security.md`.
+Setup is complete. From here:
+
+- **Day-to-day operations** — `mc` commands, log locations, restart procedures, upgrade flow. See [day-to-day.md](../operations/day-to-day.md).
+- **Security review** — secret handling, file-system permissions, network surface, audit log. See [security.md](../operations/security.md).
