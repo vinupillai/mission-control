@@ -232,7 +232,6 @@ export function DailyBriefingCard() {
               <LiveCostLine
                 points={costTimeline.data?.items ?? []}
                 height={52}
-                gradientId="hero-today-cost-grad"
                 axes
                 responsive
                 currentValue={spend}

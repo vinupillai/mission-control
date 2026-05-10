@@ -153,9 +153,6 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
   const sharePct = (s.tools_recent / maxRecent) * 100;
   const costSeries = s.cost_series ?? [];
   const cost = s.cost_usd ?? (costSeries.length > 0 ? costSeries[costSeries.length - 1]?.cost_usd ?? 0 : 0);
-  // Stable per-session gradient id — Framer animates the path; the
-  // gradient is referenced via url(#…) and must be unique across rows.
-  const gradientId = `live-cost-grad-${s.session_id.slice(0, 8)}`;
 
   return (
     <div className="space-y-1">
@@ -198,7 +195,6 @@ function SessionRow({ s, maxRecent }: { s: LiveSession; maxRecent: number }) {
                 <LiveCostLine
                   points={costSeries}
                   height={36}
-                  gradientId={gradientId}
                   axes
                   responsive
                   currentValue={cost}
