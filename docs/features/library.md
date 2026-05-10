@@ -6,17 +6,12 @@ loads_with: visualizations.md · closing-loop-actions.md · patterns-intelligenc
 
 # Library hub (`/library`)
 
-![Library hub — Patterns tab](../_screenshots/library/patterns/01.png)
-![Library hub — Patterns tab](../_screenshots/library/patterns/02.png)
-
 Knowledge record. Three tabs: **Patterns**, **History**, **Outcomes** (URL slug `catalogue` for stability).
 
 The four older tabs — Catalogue (the fictional 12-technique surface), Aggregates, Field notes, Cohorts — were retired today. They were either fabricated (Catalogue's `_TECHNIQUE_SPECS` were invented names with synthetic POP scores), redundant with Today (Aggregates re-exported the calendar / hour-of-day data), or ungrounded in real telemetry (Cohorts and Field notes had no live data path). The Outcomes tab now replaces them with a real per-install pre/post comparison sourced from `actions_log` × `detected_patterns`.
 
 ## `Patterns` tab
 
-![Library · Patterns — forensic case files with audit pulse and Apply CTA](../_screenshots/library/patterns/01.png)
-![Library · Patterns — forensic case files with audit pulse and Apply CTA](../_screenshots/library/patterns/02.png)
 
 `LibraryPatternsBriefing` (re-exported from `./PatternsBriefing`). The forensic intelligence surface. Reads `/api/patterns/intelligence` (5-min server-side cache).
 
@@ -33,8 +28,6 @@ Per-section views live in `widgets/PatternsBriefing/{CacheBustView,StuckLoopView
 ## `History` tab
 
 ![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/01.png)
-![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/02.png)
-![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/03.png)
 
 `HistoryTab`. Searchable session browse — every parsed session for the active runtime, filterable by project, model, range (today / 7d / 30d / all), sort (recent / tokens / cost / tools / errors / longest), and a free-text query. Reads `/api/sessions` and `/api/sessions/facets`.
 
