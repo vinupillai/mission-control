@@ -151,7 +151,7 @@ function PriorityCard({ primitive, onApply }: { primitive: CharterPrimitive; onA
         </p>
         <div className="flex-1 space-y-1.5">
           <div className="flex items-baseline gap-2">
-            <span className="num text-2xl font-semibold tracking-tight">{primitive.pain}</span>
+            <span className="num text-xl sm:text-2xl font-semibold tracking-tight">{primitive.pain}</span>
             <span className="text-[10px] text-muted-foreground">{plural(noun, primitive.pain)} · this week</span>
           </div>
           <div className="flex items-center gap-1.5">

@@ -71,7 +71,7 @@ export function CacheNudgeCard({ className }: { className?: string }) {
 
       <CardContent className="flex flex-1 flex-col gap-3">
         <div className="flex items-baseline justify-between gap-2">
-          <span className={cn('num text-3xl font-semibold tracking-tight', tone)}>
+          <span className={cn('num text-2xl md:text-3xl font-semibold tracking-tight', tone)}>
             {formatPercent(rate)}
           </span>
           <div className="flex flex-col items-end gap-0.5">

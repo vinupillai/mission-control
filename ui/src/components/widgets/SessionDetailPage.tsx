@@ -273,7 +273,7 @@ function SurfaceHeader({
     <div className="space-y-1.5">
       <p className="text-xs uppercase tracking-wider text-muted-foreground">Session</p>
       <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
           {session.project ?? shortCwd(session.cwd)}
         </h1>
         {session.model && (

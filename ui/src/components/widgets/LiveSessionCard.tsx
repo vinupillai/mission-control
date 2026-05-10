@@ -63,7 +63,7 @@ export function LiveSessionCard({ className }: { className?: string }) {
               </CardDescription>
             </div>
             <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-              <span className="num text-2xl font-semibold tracking-tight text-muted-foreground">0</span>
+              <span className="num text-xl sm:text-2xl font-semibold tracking-tight text-muted-foreground">0</span>
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground">live</span>
             </span>
           </div>
@@ -100,7 +100,7 @@ export function LiveSessionCard({ className }: { className?: string }) {
               </CardDescription>
             </div>
             <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-              <span className="num text-2xl font-semibold tracking-tight text-chart-2">
+              <span className="num text-xl sm:text-2xl font-semibold tracking-tight text-chart-2">
                 {formatCount(totalRecent)}
               </span>
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground">/min</span>

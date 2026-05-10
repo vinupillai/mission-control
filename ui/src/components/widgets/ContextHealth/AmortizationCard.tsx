@@ -43,7 +43,7 @@ export function AmortizationCard({ data }: { data: ContextHealth }) {
             </CardDescription>
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-            <span className={cn('num text-3xl font-semibold tracking-tight', tone)}>
+            <span className={cn('num text-2xl md:text-3xl font-semibold tracking-tight', tone)}>
               {payback.toFixed(1)}×
             </span>
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground">

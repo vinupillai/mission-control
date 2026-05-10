@@ -69,7 +69,7 @@ export function ActionsAuditLog() {
       <div className="flex items-baseline justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-wider text-muted-foreground">System</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Actions</h1>
+          <h1 className="mt-1 text-xl sm:text-2xl font-semibold tracking-tight">Actions</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Closing-loop audit — every preview, apply, and failure against
             <span className="font-mono"> ~/.claude/</span>

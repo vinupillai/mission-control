@@ -111,7 +111,7 @@ export function ProjectCachePlanSection({ project }: { project: ProjectAgg }) {
               header at the top of the page already shows; useful as a
               callback when the user has scrolled away from the header. */}
           <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-            <span className={cn('num text-3xl font-bold leading-none tracking-tight', grade.tone)}>
+            <span className={cn('num text-2xl sm:text-3xl font-bold leading-none tracking-tight', grade.tone)}>
               {grade.letter}
             </span>
             <span className="num text-[11px] font-semibold tabular-nums text-foreground">

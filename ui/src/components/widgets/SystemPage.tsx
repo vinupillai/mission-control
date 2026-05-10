@@ -33,7 +33,7 @@ export function SystemPage({ variant }: { variant: Variant }) {
             {isSettings ? 'Settings' : 'Account'}
           </Badge>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
           {isSettings ? 'System settings' : 'Account & workspace'}
         </h1>
         <p className="text-xs text-muted-foreground">

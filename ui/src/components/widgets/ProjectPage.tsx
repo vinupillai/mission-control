@@ -132,7 +132,7 @@ function Header({
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Project
           </p>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+          <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-semibold tracking-tight">
             <FolderGit2 className="h-5 w-5 self-center text-chart-1" />
             <span className="font-mono">{data.project}</span>
           </h1>
@@ -154,7 +154,7 @@ function Header({
         {/* RIGHT — cache grade only. Big letter + reuse % stacked. */}
         {grade ? (
           <div className="flex items-baseline gap-2">
-            <span className={cn('num text-5xl font-bold leading-none tracking-tight', grade.tone)}>
+            <span className={cn('num text-3xl sm:text-4xl md:text-5xl font-bold leading-none tracking-tight', grade.tone)}>
               {grade.letter}
             </span>
             <div className="flex flex-col text-right">
@@ -704,7 +704,7 @@ function Loading({ onBack, slug }: { onBack: () => void; slug: string }) {
       </button>
       <div className="space-y-1">
         <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Project</p>
-        <h1 className="font-mono text-2xl font-semibold tracking-tight">{slug}</h1>
+        <h1 className="font-mono text-xl sm:text-2xl font-semibold tracking-tight">{slug}</h1>
       </div>
       <Skeleton className="h-28" />
       <Skeleton className="h-44" />

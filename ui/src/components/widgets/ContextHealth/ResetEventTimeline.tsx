@@ -37,7 +37,7 @@ export function ResetEventTimeline({ data }: { data: ContextHealth }) {
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
             <span className={cn(
-              'num text-2xl font-semibold tracking-tight',
+              'num text-xl sm:text-2xl font-semibold tracking-tight',
               events.length > 0 ? 'text-chart-5' : 'text-chart-2',
             )}>
               {events.length}

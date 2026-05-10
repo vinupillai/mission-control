@@ -220,7 +220,7 @@ function HeroFigure({
         {icon}
         {kicker}
       </span>
-      <span className={cn('num text-5xl font-semibold tracking-tight whitespace-nowrap', tone)}>
+      <span className={cn('num text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight', tone)}>
         {value}
       </span>
       <span className="text-sm text-muted-foreground">{sub}</span>

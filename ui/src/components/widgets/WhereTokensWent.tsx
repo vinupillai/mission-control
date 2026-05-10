@@ -47,7 +47,7 @@ export function WhereTokensWent({ className }: { className?: string }) {
             </CardDescription>
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-            <span className="num text-2xl font-semibold tracking-tight">
+            <span className="num text-xl sm:text-2xl font-semibold tracking-tight">
               {formatCount(totalToolCalls)}
             </span>
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground">

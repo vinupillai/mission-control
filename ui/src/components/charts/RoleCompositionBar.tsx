@@ -462,7 +462,7 @@ function CategoryDetailSheet({
               </div>
             </div>
             <div className="text-right">
-              <div className={cn('num text-2xl font-semibold tracking-tight', meta.text)}>
+              <div className={cn('num text-xl sm:text-2xl font-semibold tracking-tight', meta.text)}>
                 {formatTokens(row.tokens)}
               </div>
               <div className="num text-[11px] text-muted-foreground">

@@ -97,7 +97,7 @@ export function ToolDetailPage({ toolName }: { toolName: string }) {
           <Wrench className="h-4 w-4 text-chart-2" />
           <Badge variant="outline" className="text-[10px] uppercase tracking-wider">Tool</Badge>
         </div>
-        <h1 className="num text-2xl font-semibold tracking-tight">{data.tool_name}</h1>
+        <h1 className="num text-xl sm:text-2xl font-semibold tracking-tight">{data.tool_name}</h1>
         <p className="num text-xs text-muted-foreground">
           {t.first_seen ? formatRelativeTime(t.first_seen) : '—'} → {t.last_seen ? formatRelativeTime(t.last_seen) : '—'}
           {' · '}{formatCountUnit(t.sessions, 'session')}

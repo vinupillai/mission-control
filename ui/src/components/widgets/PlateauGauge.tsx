@@ -118,7 +118,7 @@ export function PlateauGauge({
         </div>
 
         <div className="flex items-baseline gap-2">
-          <span className={cn('num text-2xl font-semibold leading-none', tone)}>
+          <span className={cn('num text-xl sm:text-2xl font-semibold leading-none', tone)}>
             {formatCount(toolCount)}
           </span>
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">

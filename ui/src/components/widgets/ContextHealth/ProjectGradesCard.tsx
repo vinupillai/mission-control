@@ -78,7 +78,7 @@ export function ProjectGradesCard({ data }: { data: ContextHealth }) {
             </CardDescription>
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-            <span className={cn('num text-3xl font-semibold tracking-tight', letterGrade(avgReuse).tone)}>
+            <span className={cn('num text-2xl sm:text-3xl font-semibold tracking-tight', letterGrade(avgReuse).tone)}>
               {letterGrade(avgReuse).letter}
             </span>
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -174,7 +174,7 @@ function ProjectTile({ project: p, onOpen }: { project: ProjectAgg; onOpen: () =
       title={drillable ? `Open action plan for ${p.project}` : p.project}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className={cn('num text-3xl font-bold leading-none tracking-tight', g.tone)}>
+        <span className={cn('num text-2xl sm:text-3xl font-bold leading-none tracking-tight', g.tone)}>
           {g.letter}
         </span>
         <span className="flex items-center gap-1">

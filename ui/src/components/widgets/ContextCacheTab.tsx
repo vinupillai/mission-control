@@ -129,7 +129,7 @@ function Hero({ summary }: { summary: CacheInsights['summary'] }) {
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
             You saved
           </span>
-          <span className="num text-5xl font-semibold tracking-tight text-chart-2">
+          <span className="num text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-chart-2">
             {formatCost(summary.savings_usd)}
           </span>
           <span className="text-sm text-muted-foreground">

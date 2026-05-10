@@ -80,7 +80,7 @@ function ProjectRow({ project: p, onClick }: { project: ProjectAgg; onClick: () 
           g.tier <= 2 && 'border-chart-5/30',
         )}
       >
-        <span className={cn('num text-2xl font-bold leading-none tracking-tight', g.tone)}>
+        <span className={cn('num text-xl sm:text-2xl font-bold leading-none tracking-tight', g.tone)}>
           {g.letter}
         </span>
         <div className="min-w-0">

@@ -117,7 +117,7 @@ function Hero({ data }: { data: ContextDegradation }) {
             Degradation ratio
           </span>
           <span className={cn(
-            'num text-5xl font-semibold tracking-tight',
+            'num text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight',
             tone === 'destructive' && 'text-destructive',
             tone === 'peak' && 'text-chart-5',
             tone === 'positive' && 'text-chart-2',

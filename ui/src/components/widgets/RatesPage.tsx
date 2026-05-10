@@ -82,7 +82,7 @@ export function RatesPage() {
             Pricing & rates
           </Badge>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">Pricing & rates</h1>
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Pricing & rates</h1>
         <p className="text-xs text-muted-foreground">
           Per-million-token rates the dashboard uses to compute every cost number on every screen.
           Sourced verbatim from upstream — Mission Control never hardcodes a price. The history

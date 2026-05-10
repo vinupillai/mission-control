@@ -298,7 +298,7 @@ function Header() {
     <div className="flex items-baseline justify-between gap-4">
       <div>
         <p className="text-xs uppercase tracking-wider text-muted-foreground">Hub</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Engineer 360°</h1>
+        <h1 className="mt-1 text-xl sm:text-2xl font-semibold tracking-tight">Engineer 360°</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Ceremonial monthly reports — a magazine read of how you actually operated. Generated on
           demand, archived to your DNA folder, and reusable forever (numbers + insights persist

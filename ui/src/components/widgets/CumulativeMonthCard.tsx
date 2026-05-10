@@ -44,7 +44,7 @@ export function CumulativeMonthCard({ className }: { className?: string }) {
               Last 30 days · projected next 30 · {data.forecast.baseline_active_days} active days in baseline
             </CardDescription>
           </div>
-          <span className="num text-2xl font-semibold tracking-tight">
+          <span className="num text-xl sm:text-2xl font-semibold tracking-tight">
             {formatCost(data.past_30d_total)}
           </span>
         </div>

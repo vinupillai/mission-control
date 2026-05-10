@@ -349,7 +349,7 @@ function TodayShape({ label, blurb }: { label: string; blurb?: string }) {
               </CardDescription>
             </div>
             <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-              <span className="num text-2xl font-semibold tracking-tight">
+              <span className="num text-xl sm:text-2xl font-semibold tracking-tight">
                 {formatCount(recent.data?.items.length ?? 0)}
               </span>
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -823,7 +823,7 @@ function SurfaceHeader({
     <div className="flex items-baseline justify-between gap-4">
       <div>
         <p className="text-xs uppercase tracking-wider text-muted-foreground">{kicker}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{label}</h1>
+        <h1 className="mt-1 text-xl sm:text-2xl font-semibold tracking-tight">{label}</h1>
         {blurb && <p className="mt-1 text-sm text-muted-foreground">{blurb}</p>}
       </div>
       {showLive && <LiveStamp />}

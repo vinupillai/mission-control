@@ -358,7 +358,7 @@ function HeaderCard({
               </span>
             </span>
           </div>
-          <CardTitle className="truncate text-2xl font-semibold tracking-tight">
+          <CardTitle className="truncate text-xl sm:text-2xl font-semibold tracking-tight">
             {pattern.title}
           </CardTitle>
           <CardDescription className="text-sm">

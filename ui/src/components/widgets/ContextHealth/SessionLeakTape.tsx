@@ -147,7 +147,7 @@ export function SessionLeakTape({ data }: { data: ContextHealth }) {
               one row per session · stacked bar shows token sources · click to drill
             </CardDescription>
           </div>
-          <span className="num text-2xl font-semibold tracking-tight">
+          <span className="num text-xl sm:text-2xl font-semibold tracking-tight">
             {formatCountUnit(sessions.length, 'session')}
           </span>
         </div>

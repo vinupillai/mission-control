@@ -202,7 +202,7 @@ export function DailyBriefingCard() {
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-2.5">
-                <span className="num text-4xl font-bold tracking-tight">{formatCost(spend)}</span>
+                <span className="num text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight">{formatCost(spend)}</span>
                 {baselinePct != null && (
                   <span
                     className={cn(
@@ -448,7 +448,7 @@ function StatTile({
           </span>
         )}
       </span>
-      <span className={cn('num text-2xl font-semibold leading-tight', p.value)}>
+      <span className={cn('num text-xl sm:text-2xl font-semibold leading-tight', p.value)}>
         {value}
       </span>
       <span className="num text-[10px] text-muted-foreground">{sub}</span>

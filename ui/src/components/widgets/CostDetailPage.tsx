@@ -81,7 +81,7 @@ export function CostDetailPage() {
             Cost detail
           </Badge>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">Where the spend goes</h1>
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Where the spend goes</h1>
         <p className="text-xs text-muted-foreground">
           30-day rolling — fleet-wide cost forensics. For one session's cost composition,
           open the session detail page.

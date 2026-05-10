@@ -131,7 +131,7 @@ export function KpiTile({
         {computedHint ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <CardTitle className="num cursor-help text-3xl tracking-tight">
+              <CardTitle className="num cursor-help whitespace-nowrap text-xl sm:text-2xl md:text-3xl tracking-tight">
                 {value}
               </CardTitle>
             </TooltipTrigger>
@@ -140,7 +140,7 @@ export function KpiTile({
             </TooltipContent>
           </Tooltip>
         ) : (
-          <CardTitle className="num text-3xl tracking-tight">{value}</CardTitle>
+          <CardTitle className="num whitespace-nowrap text-xl sm:text-2xl md:text-3xl tracking-tight">{value}</CardTitle>
         )}
       </CardHeader>
       {body}

@@ -178,7 +178,7 @@ function Header({ isFirstRun }: { isFirstRun: boolean }) {
         <Sparkles className="h-3 w-3 text-chart-2" />
         {isFirstRun ? 'Welcome' : 'Discovery'}
       </div>
-      <h1 className="text-2xl font-semibold tracking-tight">
+      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
         {isFirstRun ? 'Welcome to Mission Control' : 'Runtime discovery'}
       </h1>
       <p className="max-w-2xl text-sm text-muted-foreground">
@@ -778,7 +778,7 @@ function IngestSection({
           ) : (
             <>
               <div className="flex items-baseline gap-3">
-                <span className="num text-3xl font-semibold tracking-tight text-chart-2">
+                <span className="num text-2xl sm:text-3xl font-semibold tracking-tight text-chart-2">
                   {totals.sessions}
                 </span>
                 <span className="text-sm text-muted-foreground">

@@ -227,7 +227,7 @@ function CellOverview({
       <div className="rounded-md border bg-muted/20 p-3">
         <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Coverage</p>
         <div className="mt-1 flex items-baseline gap-2">
-          <span className="num text-2xl font-semibold text-chart-2">{formatCount(deployedCount)}</span>
+          <span className="num text-xl sm:text-2xl font-semibold text-chart-2">{formatCount(deployedCount)}</span>
           <span className="num text-sm text-muted-foreground">of {formatCount(mapped)} in place</span>
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">
