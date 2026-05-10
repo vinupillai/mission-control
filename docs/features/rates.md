@@ -57,7 +57,7 @@ Three layers, evaluated in priority order at lookup time:
    page, etc. The *source of truth* if you spot a divergence — type the
    vendor's number into the manual override.
 
-3. **LiteLLM upstream** (`scripts/runtimes/rates/_litellm_loader.py`)
+3. **LiteLLM upstream** (`scripts/runtimes/rates/loader.py`)
    — the pulled cache. Refreshed every 24 h via the lifespan loop's
    `_rates_refresh_if_stale()`. Source for ~95% of model rates;
    community-curated, occasionally lags vendor pages.
