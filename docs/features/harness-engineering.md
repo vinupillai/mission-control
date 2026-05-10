@@ -75,8 +75,6 @@ Agent-loop iteration health. `HarnessLoopTab`. Iteration buckets (0 / 1–5 / 6�
 ## `Tools` tab
 
 ![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/01.png)
-![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/02.png)
-![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/03.png)
 
 Tool execution surface. `HarnessToolsTab`. Reads `/api/tools/by-count`, ranks tools by use, shows p50 / p95 / p99 latency ribbons, error rates, MCP-tool breakdown.
 
