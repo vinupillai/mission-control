@@ -431,7 +431,6 @@ class CodexAdapter(RuntimeAdapter):
 
         events: list[dict[str, Any]] = []
         context_fill: list[dict[str, Any]] = []
-        truncated = False
 
         try:
             with open(file_path, "r", errors="replace") as f:
@@ -559,14 +558,23 @@ class CodexAdapter(RuntimeAdapter):
                         if toks > 0:
                             context_fill.append({"ts": ts, "tokens": toks})
 
-                    if len(events) >= max_events:
-                        truncated = True
-                        break
         except OSError:
             return {"events": [], "context_fill": [], "truncated": False}
 
         events.sort(key=lambda x: x.get("ts") or "")
         context_fill.sort(key=lambda x: x.get("ts") or "")
+
+        # Truncate to the LATEST `max_events` events (drop oldest). Live
+        # sessions need the most recent activity in view; completed
+        # sessions surface the resolution. Mirrors the Claude adapter's
+        # truncation discipline.
+        truncated = False
+        if len(events) > max_events:
+            truncated = True
+            events = events[-max_events:]
+            if events:
+                first_ts = events[0].get("ts") or ""
+                context_fill = [c for c in context_fill if (c.get("ts") or "") >= first_ts]
         return {"events": events, "context_fill": context_fill, "truncated": truncated}
 
     def _load_decay_rules(self, session_row: Any) -> list[dict[str, str]]:

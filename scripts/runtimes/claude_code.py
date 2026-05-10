@@ -305,7 +305,6 @@ class ClaudeCodeAdapter(RuntimeAdapter):
 
         events: list[dict[str, Any]] = []
         context_fill: list[dict[str, Any]] = []
-        truncated = False
 
         try:
             with open(file_path, "r", errors="replace") as f:
@@ -419,14 +418,27 @@ class ClaudeCodeAdapter(RuntimeAdapter):
                                 "content": subtype,
                             })
 
-                    if len(events) >= max_events:
-                        truncated = True
-                        break
         except OSError:
             return {"events": [], "context_fill": [], "truncated": False}
 
         events.sort(key=lambda x: x.get("ts") or "")
         context_fill.sort(key=lambda x: x.get("ts") or "")
+
+        # Truncate to the LATEST `max_events` events. For live sessions this
+        # keeps the most recent activity in view; for completed sessions it
+        # surfaces the resolution rather than the setup. The legacy
+        # behaviour (first-N) was wrong for live sessions — the user wanted
+        # to see what's happening NOW, not how the session opened.
+        # Context-fill samples are filtered to the time-range of the kept
+        # events so the fill curve aligns with the visible timeline.
+        truncated = False
+        if len(events) > max_events:
+            truncated = True
+            events = events[-max_events:]
+            if events:
+                first_ts = events[0].get("ts") or ""
+                context_fill = [c for c in context_fill if (c.get("ts") or "") >= first_ts]
+
         return {"events": events, "context_fill": context_fill, "truncated": truncated}
 
     def _load_decay_rules(self, session_row: Any) -> list[dict[str, str]]:

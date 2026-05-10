@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowDown, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
 } from 'lucide-react';
-import { useSessionReplay, useSessions } from '@/hooks/useApi';
+import { useIsLive, useSessionReplay, useSessions } from '@/hooks/useApi';
 import { SmartBack } from '@/components/shell/SmartBack';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -43,7 +43,34 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
   // hit the truncation marker.
   const [maxEvents, setMaxEvents] = useState<MaxEventsOption>(3000);
   const { data, isLoading, isFetching } = useSessionReplay(id, maxEvents);
+  const isLive = useIsLive(id);
   const [selectedIdx, setSelectedIdx] = useState(0);
+
+  // Live-tail: when new events arrive on a live session AND the user is
+  // already at the tail (or this is first paint), jump to the new last
+  // event. The picker now keeps the LATEST max_events (not the first), so
+  // pairing that with auto-advance gives a continuously-scrolling timeline
+  // for in-flight sessions. Don't yank the user if they're inspecting an
+  // earlier event — only follow when they're tailing. Skips when the page
+  // was opened via deep-link (`?event=<id>`); the positionedRef effect
+  // owns initial selection in that case.
+  const selectedIdxRef = useRef(selectedIdx);
+  useEffect(() => { selectedIdxRef.current = selectedIdx; }, [selectedIdx]);
+  const prevEventCountRef = useRef(0);
+  useEffect(() => {
+    if (!data || !isLive) return;
+    const newCount = data.events.length;
+    const oldCount = prevEventCountRef.current;
+    if (newCount === 0 || newCount === oldCount) {
+      prevEventCountRef.current = newCount;
+      return;
+    }
+    const userAtTail = oldCount === 0
+      ? !initialEventId
+      : selectedIdxRef.current >= oldCount - 1;
+    if (userAtTail) setSelectedIdx(newCount - 1);
+    prevEventCountRef.current = newCount;
+  }, [data?.events.length, isLive, initialEventId]);
   // When the page is opened with `?event=<tool_use_id>` (from a Tool detail
   // recent-error row), jump the scrubber to that event the first time the
   // payload arrives. Prefer the matching tool_RESULT event — it carries the
