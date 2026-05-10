@@ -11,11 +11,11 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Endpoints](https://img.shields.io/badge/API_Endpoints-85-blue)](docs/reference/api.md)
 [![Routes](https://img.shields.io/badge/UI_Routes-24-purple)](docs/features/)
-[![Runtimes](https://img.shields.io/badge/Runtimes-Claude_Code_·_Codex-orange)](docs/architecture/runtime-adapter.md)
+[![Runtime](https://img.shields.io/badge/Runtime-Claude_Code-orange)](docs/architecture/runtime-adapter.md)
 [![License](https://img.shields.io/badge/License-Personal-red)](#license)
 
 *The dashboard your AI coding agent runs against — running on your laptop, not someone's cloud.*
-*One SQLite file. Zero egress. Two adapters today, any number tomorrow.*
+*One SQLite file. Zero egress. One adapter today, any number tomorrow.*
 
 </div>
 
@@ -31,11 +31,11 @@ Mission Control is the architectural inverse: a single-process FastAPI runtime, 
 
 ## What is Mission Control?
 
-A local-only observability dashboard for AI coding runtimes. Reads `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) and `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (Codex) every 10 seconds. Aggregates into a single SQLite database. Renders five hubs of analysis. Writes back into your runtime substrate when you want it to.
+A local-only observability dashboard for AI coding runtimes. Reads `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) every 10 seconds. Aggregates into a single SQLite database. Renders five hubs of analysis. Writes back into your runtime substrate when you want it to.
 
 - **Local-first by construction** — single process on `127.0.0.1:8765`, single SQLite file at `~/.mission-control/mission-control.db`, no telemetry, no external dependencies, no network egress
-- **Multi-runtime by design** — Claude Code and Codex today; Gemini CLI or any future runtime is one new adapter file in `scripts/runtimes/` plus one line in `registry.py`
-- **Closing-loop actions** — write skills, hooks, sub-agents, slash commands, and CLAUDE.md / AGENTS.md from inside the dashboard, with an audit log
+- **Multi-runtime by design** — Claude Code today; any future runtime is one new adapter file in `scripts/runtimes/` plus one line in `registry.py`
+- **Closing-loop actions** — write skills, hooks, sub-agents, slash commands, and CLAUDE.md from inside the dashboard, with an audit log
 
 ## Quick Start
 
@@ -89,7 +89,7 @@ That's it. The launchd plist keeps the server alive across reboots; `mc service 
 | **5 hubs** | Today (daily landing) · Live (right-now) · Context (Pillar 1 — context-window health) · Harness (Pillar 2 — engineering scaffolding) · Library (patterns + history + receipts) |
 | **24 routes, 50 widgets** | Hub tabs, drill-pages (session, replay, tool, project, cost), system surfaces, ceremonial reports |
 | **85 API endpoints** | One FastAPI app, raw SQL only, mandatory `?runtime=` query parameter on every data endpoint |
-| **2 runtime adapters** | Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`); registered in `runtimes/registry.py` |
+| **Runtime adapter** | Claude Code (`~/.claude/projects`); registered in `runtimes/registry.py`, base class makes adding the next runtime a one-file change |
 | **Manifest-driven UI** | `RuntimeManifest` carries `vocab`, `substrate`, `action_paths`, `capabilities` — components never inspect runtime ids |
 | **JSONL ingest** | 10s polling loop, mtime-aware incremental parse, per-row try/except (no batch poisoning) |
 | **OTLP/HTTP ingest** | `POST /v1/logs` and `POST /v1/metrics` accept Claude Code's OTEL stream; always returns 200 |
@@ -118,7 +118,7 @@ Mission Control was built in deliberate construction phases. Each wave shipped w
 | **2** | API + UI shell | Pattern-matching HTTP router, `/api/sessions` + detail endpoints, dark-themed React shell, sessions table + token chart |
 | **3** | OTLP ingest | Schema v2 (deadletter, cost_ledger_daily, model_pricing), JSON OTLP parser, namespace router with per-row failure isolation, always-200 fault tolerance |
 | **4** | Runtime adapter | `RuntimeAdapter` base class, registry, manifest seam, Claude Code adapter promoted from inline parsing |
-| **5** | Multi-runtime | Codex adapter, capability flags, vocab-driven labels, mandatory `runtime=` query parameter on every endpoint, parity Playwright harness |
+| **5** | Multi-runtime seam | Capability flags, vocab-driven labels, mandatory `runtime=` query parameter on every endpoint, parity Playwright harness — architecture ready for the next adapter |
 | **6** | Harness hub | Component-aligned IA — Charter / Loop / Tools / MCP / Skills / Sub-agents / Persistence / Context tabs, leverage-scoring YAML loader |
 | **7** | Replay redesign | Composition stack, stacked context-fill chart, phase strip, cost overlay, diagnostics, scrubber, last-seen arrow + offscreen pill |
 | **8** | Rates + simulator | `/rates` page with LiteLLM + vendor + manual sources, manual override scope filter, what-if cost simulator on Today |
@@ -134,7 +134,6 @@ Every wave has its own commits (132 `feat:` commits across 240 total) and its ow
 
 ```
                         ~/.claude/projects/<hash>/<sid>.jsonl   ←── runtime writes
-                        ~/.codex/sessions/YYYY/MM/DD/*.jsonl    ←── runtime writes
                                        │
                                        ▼
                          ┌─────────────────────────────┐
@@ -206,7 +205,7 @@ Mission Control supports any number of registered runtimes side-by-side. The arc
 5. Concept-shaped algorithms (cache amortization, replay parsing) live in the adapter's methods, not the endpoint.
 6. Every chart primitive handles empty / sparse / null gracefully — `Sparkline` for `[]` / `[N]` / all-zero, `Donut` for `total === 0`, etc.
 
-A grep gate (`rg -nE '\b(Claude|Anthropic|Codex|OpenAI|~/\.claude|~/\.codex|/compact|CLAUDE\.md|AGENTS\.md)\b'`) catches vendor-name leakage outside the adapter files. The Playwright parity harness walks every surface × every runtime on every change.
+A grep gate catches vendor-name leakage outside the adapter files (any hardcoded `Claude` / `Anthropic` / `~/.claude` / `CLAUDE.md` / `/compact` outside `scripts/runtimes/*` and `manifest.py`). The Playwright parity harness walks every surface × every registered runtime on every change.
 
 → [Multi-runtime seam](docs/architecture/multi-runtime-seam.md)
 

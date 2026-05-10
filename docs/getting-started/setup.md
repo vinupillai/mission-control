@@ -116,9 +116,8 @@ The Engineer 360 hub talks to the provider directly — not through the runtime 
 | Runtime      | SDK         | Install                               |
 | :----------- | :---------- | :------------------------------------ |
 | Claude Code  | `anthropic` | `pip install 'anthropic>=0.40'`       |
-| Codex        | `openai`    | (Codex Engineer 360 is on the roadmap) |
 
-These are deliberately **NOT** in `scripts/requirements.txt` — Codex-only users shouldn't have to carry the Anthropic SDK, and vice versa. Mission Control's other hubs (Today / Live / Context / Harness / Library) work without them.
+This is deliberately **NOT** in `scripts/requirements.txt` — users who don't run Engineer 360 reports shouldn't have to carry the Anthropic SDK. Mission Control's other hubs (Today / Live / Context / Harness / Library) work without it.
 
 **You don't have to install the SDK manually.** Open `/engineer-360`; if the SDK is missing the hub renders a SetupRequiredCard with an **Install now** button that runs the `pip install` for you, captures the log, and re-checks dependencies. → `engineer-360.md`.
 
@@ -153,12 +152,6 @@ mission-control/                    # the repo
 ├── skills/  agents/  commands/     # Where applies write
 └── CLAUDE.md                       # Global memory
 
-~/.codex/                           # Codex substrate
-├── sessions/YYYY/MM/DD/            # Rollout JSONLs
-├── config.toml                     # Codex's settings
-├── prompts/                        # Codex skill equivalent
-└── AGENTS.md                       # Codex's CLAUDE.md equivalent
-
 ~/Library/LaunchAgents/             # launchd plists
 └── com.missioncontrol.server.plist
 ```
@@ -169,7 +162,6 @@ mission-control/                    # the repo
 |---|---|---|
 | `MC_DATA_DIR` | Override `~/.mission-control/` | No |
 | `CLAUDE_HOME` | Override `~/.claude/` | No |
-| `CODEX_HOME` | Override `~/.codex/` | No |
 | `ANTHROPIC_API_KEY` | Patterns intelligence summariser | No (heuristics work without it) |
 
 Empty values are treated as unset (the dashboard uses `or` rather than `.get(default)` so empty `.env` lines don't shadow defaults).

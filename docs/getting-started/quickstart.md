@@ -13,7 +13,7 @@ Five-minute path from clone to populated dashboard.
 - macOS (Linux works for the FastAPI backend; the launchd auto-start plist needs porting to systemd or equivalent).
 - **Python ≥ 3.10**. Verify: `python3 --version`. macOS-shipped 3.9 won't work — use brew or pyenv.
 - **Node ≥ 22**. Pinned for macOS 11 compatibility — see [setup.md](setup.md) for the reasoning.
-- At least one runtime CLI installed: Claude Code (`npm i -g @anthropic-ai/claude-code`) or Codex (`npm i -g @openai/codex`).
+- A supported runtime CLI installed: Claude Code (`npm i -g @anthropic-ai/claude-code`).
 
 ## Install
 
@@ -66,7 +66,7 @@ mc serve --reload      # auto-restart on Python file changes (backend dev)
 
 If no runtimes have ever been ingested, the app redirects to `/onboarding` (the Discovery page). You'll see one card per registered runtime:
 
-- **Detected** — Claude Code at `~/.claude/projects/`, Codex at `~/.codex/sessions/`. Click **Add** → card flips to *paused*. Click **Resume** → ingest fires immediately. The card pulses `chart-1` while ingesting (3–8 s for typical workspaces), then settles to `chart-2` (tracking).
+- **Detected** — Claude Code at `~/.claude/projects/`. Click **Add** → card flips to *paused*. Click **Resume** → ingest fires immediately. The card pulses `chart-1` while ingesting (3–8 s for typical workspaces), then settles to `chart-2` (tracking).
 - **Not installed** — dashed-border card with an `npm i -g …` install hint. Run the command, then click "Refresh detection".
 
 After at least one runtime is active, navigate to `/today`. The KPI strip populates within one ingest cycle.
@@ -112,7 +112,6 @@ Open `http://127.0.0.1:5173/`. Vite proxies `/api/*` to the backend on `127.0.0.
 |---|---|---|
 | `Address already in use` on 8765 | Old server still running | `lsof -nP -iTCP:8765 -sTCP:LISTEN` then kill the PID; or `mc serve --port 8766` |
 | Today shows zeros | No active runtimes | `/onboarding` → Add a runtime (or `mc doctor` to confirm) |
-| Codex shows `discovered` even though installed | Codex CLI never run | Run `codex` once to populate `~/.codex/sessions/` |
 | 422 from `/api/summary` | Missing `?runtime=` | Every data endpoint requires it. The CLI sends it automatically. |
 | Fresh DB but Today still empty | Background sync not yet completed | `mc sync` to trigger immediately, or wait one sync tick (10 s default) |
 | `mc: command not found` | `~/.local/bin` not on PATH | Re-run `./install.sh` (it warns); or add `export PATH="$HOME/.local/bin:$PATH"` to your shell rc |

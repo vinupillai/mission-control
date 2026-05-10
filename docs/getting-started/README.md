@@ -22,7 +22,7 @@ Verify from your terminal at any point: `mc service status` (is the launchd-mana
 - macOS (Linux supported for the FastAPI backend; the launchd plist auto-start needs porting to systemd or equivalent — `mc serve` works fine in the meantime).
 - Python ≥ 3.10.
 - Node ≥ 22.
-- At least one runtime CLI installed: Claude Code (`@anthropic-ai/claude-code`) or Codex (`@openai/codex`).
+- A supported runtime CLI installed: Claude Code (`@anthropic-ai/claude-code`).
 
 Detailed walk-through with troubleshooting: [setup.md](setup.md).
 
