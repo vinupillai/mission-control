@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
-  ArrowDown, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
 } from 'lucide-react';
 import { useIsLive, useSessionReplay, useSessions } from '@/hooks/useApi';
 import { SmartBack } from '@/components/shell/SmartBack';
@@ -700,6 +700,44 @@ function FillAndTimeline({
     el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' });
   }
 
+  // Track whether the "you are here" arrow (the down arrow above the
+  // last-seen marker) is in the visible part of the scroll strip. When
+  // it scrolls offscreen — typical on long timelines, e.g., user lands
+  // at event 0 but their last visit ended at event 3000 — we replace
+  // the down arrow with a directional pill at the relevant edge so the
+  // affordance never disappears. Click jumps the strip to the latest
+  // event; once the marker re-enters view, the down arrow takes back
+  // over and the pill vanishes.
+  const [markerHidden, setMarkerHidden] = useState<'left' | 'right' | null>(null);
+  useEffect(() => {
+    if (lastSeenIdx == null) { setMarkerHidden(null); return; }
+    const el = scrollRef.current;
+    if (!el) return;
+    function check() {
+      const target = el!.querySelector<HTMLElement>(`[data-idx="${lastSeenIdx}"]`);
+      if (!target) { setMarkerHidden(null); return; }
+      const cr = el!.getBoundingClientRect();
+      const mr = target.getBoundingClientRect();
+      if (mr.right < cr.left) setMarkerHidden('left');
+      else if (mr.left > cr.right) setMarkerHidden('right');
+      else setMarkerHidden(null);
+    }
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', check);
+      ro.disconnect();
+    };
+  }, [lastSeenIdx, events.length]);
+
+  function jumpToLatest() {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+  }
+
   // Per-kind cumulative tokens + share at the current focus event. Updates
   // as the user hovers or scrubs; rendered as a sub-line under each kind
   // chip in the legend so the live numbers stay anchored to the kind they
@@ -1019,6 +1057,26 @@ function FillAndTimeline({
                 ))}
               </div>
             </div>
+
+            {markerHidden && (
+              <button
+                type="button"
+                onClick={jumpToLatest}
+                className={cn(
+                  'absolute top-0 z-30 inline-flex h-5 items-center gap-1 rounded-full',
+                  'border border-chart-2/50 bg-chart-2/15 px-2 text-[10px] font-medium text-chart-2',
+                  'backdrop-blur transition-colors hover:bg-chart-2/25 hover:text-foreground',
+                )}
+                style={markerHidden === 'left' ? { left: 4 } : { right: 4 }}
+                aria-label="Jump to latest event"
+                title="Last-seen marker is offscreen — click to jump to latest"
+              >
+                {markerHidden === 'left'
+                  ? <ArrowLeft className="h-3 w-3" aria-hidden />
+                  : <ArrowRight className="h-3 w-3" aria-hidden />}
+                <span>latest</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-baseline justify-between gap-2 pt-2 text-[11px] text-muted-foreground">
