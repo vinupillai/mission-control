@@ -19,7 +19,14 @@
 
 </div>
 
-![Mission Control — Today hub at desktop width, populated, dark mode](docs/_screenshots/hero/dashboard-full.png)
+<div align="center">
+
+<video src="docs/_screenshots/hero/dashboard-scroll.webm" autoplay muted loop playsinline width="1440">
+  <!-- Markdown viewers without HTML support fall back to the still. -->
+  <img src="docs/_screenshots/hero/dashboard-full.png" alt="Mission Control — Today hub at desktop width, populated, dark mode" />
+</video>
+
+</div>
 
 ---
 
