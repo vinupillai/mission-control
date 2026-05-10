@@ -152,7 +152,7 @@ The user-controlled lifecycle state machine layered on top of disk detection.
 
 **Absence of a row** = `discovered` (if `detect()=True`) or `not_detected` (if `detect()=False`).
 
-→ `runtime-lifecycle.md` for the full state machine.
+→ [runtime-lifecycle.md](../features/runtime-lifecycle.md) for the full state machine.
 
 ### `rate_history`
 Append-only per-date model rate cards. Source of truth for every cost computation; `RateHistoryCache.cost(provider, model, on_date, …)` queries this table at lookup time so a session from April prices at April's rate.

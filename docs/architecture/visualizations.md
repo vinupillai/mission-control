@@ -81,7 +81,7 @@ Every numeric display uses the `.num` class or `data-numeric` attribute. This ap
 
 ## Card alignment
 
-Peer cards in horizontal grids share row tracks via subgrid. Every card's kicker, body, helper paragraph, and footer land on the same y-line across the row. → `card-rhythm.md`.
+Peer cards in horizontal grids share row tracks via subgrid. Every card's kicker, body, helper paragraph, and footer land on the same y-line across the row. → [card-rhythm.md](card-rhythm.md).
 
 ## Chart selection examples
 

@@ -28,7 +28,7 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | `POST /api/runtimes/{id}/lifecycle?action=add\|activate\|deactivate` | State transitions | path param |
 | `DELETE /api/runtimes/{id}/data` | Wipe + return to discovered | path param |
 
-→ `runtime-lifecycle.md`.
+→ [runtime-lifecycle.md](../features/runtime-lifecycle.md).
 
 ## Sync
 
@@ -140,7 +140,7 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 
 ## Engineer 360° reports
 
-All endpoints take `runtime`. → `engineer-360.md`.
+All endpoints take `runtime`. → [engineer-360.md](../features/engineer-360.md).
 
 | Endpoint | Purpose |
 |---|---|
@@ -181,7 +181,7 @@ All endpoints take `runtime`. → `engineer-360.md`.
 
 ## OTLP ingest
 
-The OTLP fast path (`POST /v1/logs`, `POST /v1/metrics`) is referenced in the architecture overview and the SystemPage data-sources card, but no handlers are presently registered in `scripts/server.py` and there is no `setup_otel.py`. Treat OTLP as a documented design surface that is not currently wired — Live and Today derive from the JSONL sync loop. → `otel-ingest.md` for the original contract.
+The OTLP fast path (`POST /v1/logs`, `POST /v1/metrics`) is referenced in the architecture overview and the SystemPage data-sources card, but no handlers are presently registered in `scripts/server.py` and there is no `setup_otel.py`. Treat OTLP as a documented design surface that is not currently wired — Live and Today derive from the JSONL sync loop. → [otel-ingest.md](../architecture/otel-ingest.md) for the original contract.
 
 ## Runtime-agnostic endpoints (no `runtime` parameter)
 
@@ -212,7 +212,7 @@ Every response is JSON with `Content-Type: application/json`. List endpoints car
 
 ## Polling cadences
 
-The frontend `useRuntimeQuery` enforces per-surface cadences. → `visualizations.md` for the table.
+The frontend `useRuntimeQuery` enforces per-surface cadences. → [visualizations.md](../architecture/visualizations.md) for the table.
 
 ## Curl snippets
 

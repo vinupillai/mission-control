@@ -43,7 +43,7 @@ Combine for "rescan one runtime end-to-end" (the per-card Rescan button on Disco
 
 ## Path 3 — OTLP (reserved)
 
-The OTLP fast path was designed to consume Claude Code's telemetry stream (logs at `POST /v1/logs`, metrics at `POST /v1/metrics`) for live tool events. The handlers are not currently registered. → `otel-ingest.md` for the original contract.
+The OTLP fast path was designed to consume Claude Code's telemetry stream (logs at `POST /v1/logs`, metrics at `POST /v1/metrics`) for live tool events. The handlers are not currently registered. → [otel-ingest.md](otel-ingest.md) for the original contract.
 
 ## Per-adapter ingest
 

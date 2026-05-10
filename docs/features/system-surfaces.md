@@ -33,7 +33,7 @@ Cards align via subgrid (CLAUDE.md rule 20e) — every kicker / capability row /
 
 Discovery card peeks the substrate via `/api/runtimes/{id}/preview` while the runtime is `discovered` — surfaces "55 session files found in `~/.claude/projects/`, ~316 MB". Once added, the helper paragraph swaps to the active-state copy.
 
-→ `runtime-lifecycle.md` for the full state machine + UX flows.
+→ [runtime-lifecycle.md](runtime-lifecycle.md) for the full state machine + UX flows.
 
 ### Ingest section
 
@@ -61,7 +61,7 @@ Filters: by kind, by status, by date range.
 
 Click a row → expand diff inline. Click "Uninstall" on an applied row → opens a confirm sheet that posts to `/api/actions/uninstall`.
 
-→ `closing-loop-actions.md`.
+→ [closing-loop-actions.md](closing-loop-actions.md).
 
 ## `/settings` — system settings
 

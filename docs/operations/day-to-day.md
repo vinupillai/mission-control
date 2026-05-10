@@ -66,7 +66,7 @@ CLI equivalent:
 curl -X DELETE 'http://127.0.0.1:8765/api/runtimes/claude_code/data'
 ```
 
-The session log files on disk are NOT touched — re-adding the runtime later rebuilds from JSONL. → `runtime-lifecycle.md`.
+The session log files on disk are NOT touched — re-adding the runtime later rebuilds from JSONL. → [runtime-lifecycle.md](../features/runtime-lifecycle.md).
 
 ## Rates cache
 
@@ -99,7 +99,7 @@ mc -r claude_code sync --force --scope-runtime
 Force-rescan clears that runtime's `sync_state` rows, then re-parses every session log file end-to-end. Takes 3–8 s for typical workspaces (50 sessions, ~300 MB JSONL).
 
 
-Interactive `claude` sessions in **other terminals** survive — the PID-marker mechanism means only dispatched children are reachable. → `security.md`.
+Interactive `claude` sessions in **other terminals** survive — the PID-marker mechanism means only dispatched children are reachable. → [security.md](security.md).
 
 ## Common debugging
 

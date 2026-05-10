@@ -66,7 +66,7 @@ Examples:
 - `compute_amortization_summary` — returns `None` for runtimes without separate `cache_create` cost so the UI hides the AmortizationCard.
 - `parse_replay` — different JSONL envelopes per runtime; same universal output taxonomy.
 
-→ `runtime-adapter.md`.
+→ [runtime-adapter.md](runtime-adapter.md).
 
 ### 6. Every chart primitive handles empty/sparse/null gracefully
 

@@ -90,7 +90,7 @@ The 120-s lifespan loop walks every active runtime's adapter and calls `adapter.
 3. For changed files: parse → in-memory `RolloutAggregate` / `SessionAggregate` → write rows to `sessions`, `tool_calls`, `session_token_deltas`.
 4. Update `sync_state` with the new `(mtime, size)`.
 
-Only runtimes with `lifecycle_status='active'` participate. A runtime in `inactive`, `discovered`, or `not_detected` is skipped silently. → `runtime-lifecycle.md`.
+Only runtimes with `lifecycle_status='active'` participate. A runtime in `inactive`, `discovered`, or `not_detected` is skipped silently. → [runtime-lifecycle.md](../features/runtime-lifecycle.md).
 
 `force=True` (the per-runtime Rescan button) clears that runtime's `sync_state` rows first, then re-parses every file end-to-end.
 
@@ -175,7 +175,7 @@ Five-layer protection so a tab that requires a capability the runtime doesn't ha
 4. **Command palette (⌘K)** — same filter.
 5. **Route component redirect** — the route component itself redirects to its hub when the capability is absent (deep-link protection).
 
-If you find yourself writing `if (runtime === '<some_id>')` in a component, you're doing it wrong — switch to a capability flag. → `multi-runtime-seam.md`.
+If you find yourself writing `if (runtime === '<some_id>')` in a component, you're doing it wrong — switch to a capability flag. → [multi-runtime-seam.md](multi-runtime-seam.md).
 
 ## Polling cadence per surface
 

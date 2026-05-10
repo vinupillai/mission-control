@@ -122,7 +122,7 @@ The Engineer 360 hub talks to the provider directly — not through the runtime 
 
 The SDK is deliberately **NOT** in `scripts/requirements.txt` — users who don't run Engineer 360 reports shouldn't have to carry the provider SDK. Mission Control's other hubs (Today / Live / Context / Harness / Library) work without it.
 
-**You don't have to install the SDK manually.** Open `/engineer-360`; if the SDK is missing the hub renders a SetupRequiredCard with an **Install now** button that runs the `pip install` for you, captures the log, and re-checks dependencies. → `engineer-360.md`.
+**You don't have to install the SDK manually.** Open `/engineer-360`; if the SDK is missing the hub renders a SetupRequiredCard with an **Install now** button that runs the `pip install` for you, captures the log, and re-checks dependencies. → [engineer-360.md](../features/engineer-360.md).
 
 The hub also needs an `ANTHROPIC_API_KEY` (or the runtime equivalent) to actually call the provider. Add it to `mission-control/.env`:
 
@@ -136,7 +136,7 @@ chmod 600 .env
 ## First-run flow
 
 
-If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, the app redirects to `/onboarding`. → `runtime-lifecycle.md` for the full lifecycle UX.
+If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, the app redirects to `/onboarding`. → [runtime-lifecycle.md](../features/runtime-lifecycle.md) for the full lifecycle UX.
 
 ## File system layout
 

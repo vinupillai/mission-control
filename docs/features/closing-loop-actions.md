@@ -22,7 +22,7 @@ Mission Control isn't a passive observer — when a pattern detector fires (a to
 
 The Codex column shows the target action paths once Codex support ships; today only the Claude Code column is wired.
 
-When `action_paths.<kind>` is `null` for the active runtime, the UI hides the install affordance for that kind. → `runtime-adapter.md`.
+When `action_paths.<kind>` is `null` for the active runtime, the UI hides the install affordance for that kind. → [runtime-adapter.md](../architecture/runtime-adapter.md).
 
 ## The flow
 
