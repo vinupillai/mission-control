@@ -6,9 +6,7 @@ loads_with: visualizations.md · runtime-adapter.md (concept-shaped cache math)
 
 # Context hub (`/context`)
 
-<video src="../_screenshots/context/scroll.webm" autoplay muted loop playsinline width="1440">
-  <img src="../_screenshots/context/health-tab.png" alt="Context hub — Health tab scroll-through" />
-</video>
+![Context hub — Health tab](../_screenshots/context/health-tab.png)
 
 Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cache**.
 

@@ -6,9 +6,7 @@ loads_with: visualizations.md · closing-loop-actions.md · patterns-intelligenc
 
 # Library hub (`/library`)
 
-<video src="../_screenshots/library/scroll.webm" autoplay muted loop playsinline width="1440">
-  <img src="../_screenshots/library/patterns-tab.png" alt="Library hub — Patterns tab scroll-through" />
-</video>
+![Library hub — Patterns tab](../_screenshots/library/patterns-tab.png)
 
 Knowledge record. Three tabs: **Patterns**, **History**, **Outcomes** (URL slug `catalogue` for stability).
 

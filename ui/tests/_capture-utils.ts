@@ -121,174 +121,102 @@ export async function waitForSurfaceReady(
   await page.waitForTimeout(settleMs);
 }
 
-/** Smooth-scroll the page from top to bottom over `durationMs`.
+/** Viewport-chunk capture — split a long page into non-overlapping
+ *  viewport-tall stills. For a page taller than the viewport, this
+ *  produces N stills numbered `01.png`, `02.png`, ... where N =
+ *  ceil(scrollHeight / viewportHeight). Each still shows exactly one
+ *  viewport's worth of content; no two stills share content. The
+ *  user reads the page top-to-bottom by scrolling through the
+ *  numbered files, the same way they'd scroll the live surface.
  *
- *  Three things matter for a flicker-free recording:
- *
- *  1. **Fixed step rate matching the video FPS.** Playwright records
- *     WebM at 25 fps. If we update scroll position via `requestAnimationFrame`
- *     (which fires at 60 Hz), the recorder samples 25 of every 60
- *     scroll states — and adjacent samples may land on the SAME
- *     scroll position (rendering identical frames) or skip frames
- *     (creating a jump). That alternation is what reads as flicker.
- *     Fix: drive scroll at exactly the recording FPS (30 Hz here for a
- *     small headroom).
- *
- *  2. **Integer pixel positions.** `scrollTo(0, 1234.567)` triggers
- *     subpixel rendering — the browser composites at the nearest
- *     integer but each rAF can land on a different rounding decision,
- *     so consecutive frames may be visually identical or jitter by 1
- *     pixel. Round to integer before scrolling.
- *
- *  3. **Plain scrollTo, not `{ behavior }`.** The `behavior: 'instant'`
- *     option on `scrollTo({ top })` adds redundant work; the
- *     two-argument numeric form `scrollTo(0, y)` is the lowest-level
- *     scroll primitive and skips any browser-side smoothing logic
- *     that could fight the manual interpolation. */
-export async function smoothScrollToBottom(page: Page, durationMs = 20_000) {
-  await page.evaluate(async (totalMs) => {
-    return new Promise<void>((resolve) => {
-      const FPS = 30;
-      const stepMs = 1000 / FPS;
-      const startY = 0;
-      const endY = Math.max(
-        0,
-        document.documentElement.scrollHeight - window.innerHeight,
-      );
-      const startedAt = performance.now();
-
-      const id = window.setInterval(() => {
-        const elapsed = performance.now() - startedAt;
-        const t = Math.min(1, elapsed / totalMs);
-        // Ease-in-out cubic — accelerate from rest, cruise, decelerate.
-        const eased = t < 0.5
-          ? 4 * t * t * t
-          : 1 - Math.pow(-2 * t + 2, 3) / 2;
-        // Integer pixel — avoids subpixel jitter the recorder can
-        // sample as flicker.
-        const top = Math.round(startY + (endY - startY) * eased);
-        // Two-arg form is the lowest-level scroll primitive: no
-        // behavior negotiation, no animation queue, just write the
-        // scroll offset.
-        window.scrollTo(0, top);
-        if (t >= 1) {
-          window.clearInterval(id);
-          resolve();
-        }
-      }, stepMs);
-    });
-  }, durationMs);
-}
-
-/** Full scroll-video capture flow — navigate, wait for ready, smooth
- *  scroll top→bottom, hold the bottom, snap back to top, finalise the
- *  WebM. The page MUST be created from a context configured with
- *  `recordVideo` (i.e. `test.use({ video: { mode: 'on', size: ... } })`
- *  in the spec) — otherwise `page.video()` returns `undefined` and
- *  the function throws.
- *
- *  The scroll duration scales with the page's intrinsic length: 1
- *  second per ~250 px of below-the-fold content, clamped to
- *  [12 s, 30 s]. So a 3000 px page scrolls in ~12 s, a 6000 px page
- *  in ~24 s — short pages don't drag, long pages still get a frame
- *  per section. */
-export async function captureScroll(
+ *  Output paths are `<outDir>/01.png`, `<outDir>/02.png`, etc. The
+ *  caller passes a directory rather than a file path. */
+export async function captureViewportChunks(
   page: Page,
   opts: {
-    /** Surface URL relative to the dev server. */
     url: string;
-    /** Output WebM path RELATIVE to `docs/_screenshots/`. */
-    outRelative: string;
+    /** Output directory RELATIVE to `docs/_screenshots/`. The chunks
+     *  land inside as `01.png`, `02.png`, ... — no extension on the
+     *  dir itself (e.g. pass `'today'` not `'today/'`). */
+    outDir: string;
+    width?: number;
+    height?: number;
     runtimeId?: string;
     maxPlaceholders?: number;
-    /** Override the auto-derived scroll duration. */
-    scrollMs?: number;
-    /** Extra ms to hold the bottom before the loop snap. Default
-     *  1500 — enough for the eye to register the last section. */
-    holdBottomMs?: number;
   },
-): Promise<string> {
+): Promise<string[]> {
+  const width = opts.width ?? 1440;
+  const height = opts.height ?? 900;
+
   await seedActiveRuntime(page, opts.runtimeId);
+  await page.setViewportSize({ width, height });
   await page.goto(`http://127.0.0.1:5173${opts.url}`, {
     waitUntil: 'domcontentloaded',
   });
   await waitForSurfaceReady(page, { maxPlaceholders: opts.maxPlaceholders ?? 0 });
+  // Hide cursor + freeze animations for clean stills.
+  await page.evaluate(() => {
+    document.body.style.cursor = 'none';
+    const style = document.createElement('style');
+    style.textContent = `
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-delay: 0ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        transition-delay: 0ms !important;
+      }
+    `;
+    document.head.appendChild(style);
+  });
+  await page.waitForTimeout(200);
 
-  // Hide cursor; it would otherwise stamp a notch on every frame.
-  await page.evaluate(() => { document.body.style.cursor = 'none'; });
+  const totalH = await page.evaluate(
+    () => document.documentElement.scrollHeight,
+  );
+  const chunkCount = Math.max(1, Math.ceil(totalH / height));
 
-  // Auto-derive scroll duration from the page's height. Slower for
-  // longer surfaces so the per-section dwell time stays roughly
-  // constant. A standard hub page (~3 viewports tall) lands at ~16 s.
-  let scrollMs = opts.scrollMs;
-  if (scrollMs == null) {
-    const overflowPx = await page.evaluate(() => {
-      return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    });
-    // ~250 px per second — gives a reader time to scan each row.
-    const auto = Math.round(overflowPx / 250 * 1000);
-    scrollMs = Math.max(12_000, Math.min(30_000, auto));
-  }
-
-  // Some hubs canonicalise the URL after first paint (e.g. drop a
-  // default `?tab=` query, or redirect a deep-link to its parent).
-  // That destroys the JS execution context mid-evaluate. Catch the
-  // rejection so the recording still gets finalised — we'll capture
-  // whatever scrolling happened up to the navigation, plus the
-  // landing page after.
-  try {
-    await smoothScrollToBottom(page, scrollMs);
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.warn(`[capture-scroll] scroll interrupted (likely navigation): ${(e as Error).message}`);
-    // Re-run readiness in case a navigation happened.
-    await waitForSurfaceReady(page, { maxPlaceholders: opts.maxPlaceholders ?? 0 });
-    // Try the rest of the scroll on the new context.
-    try {
-      await smoothScrollToBottom(page, Math.min(scrollMs, 8_000));
-    } catch {
-      // Give up gracefully; the recording will hold the current state.
-    }
-  }
-
-  // Hold the bottom so the last section gets its full beat before
-  // the loop point.
-  await page.waitForTimeout(opts.holdBottomMs ?? 1_500);
-
-  // Snap back to top so the loop is seamless. Wrap in try/catch
-  // because a stale execution context here would otherwise kill the
-  // recording finalisation.
-  try {
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(300);
-  } catch {
-    // Recording still gets finalised below; the loop point may flicker.
-  }
-
-  // Finalise the WebM — Playwright closes the file when the page
-  // closes. We then copy it to the canonical docs path.
-  const videoHandle = page.video();
-  if (!videoHandle) {
-    throw new Error(
-      'No video recorded. Add `test.use({ video: { mode: "on", size: { width, height } } })` to the spec.',
-    );
-  }
-  const recordedPathPromise = videoHandle.path();
-  await page.close();
-  const recordedPath = await recordedPathPromise;
-
-  const outAbs = path.resolve(
+  const outDirAbs = path.resolve(
     process.cwd(),
     '..',
     'docs',
     '_screenshots',
-    opts.outRelative,
+    opts.outDir,
   );
-  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
-  fs.copyFileSync(recordedPath, outAbs);
-  // eslint-disable-next-line no-console
-  console.log(`[capture-scroll] ${opts.url} → ${path.relative(process.cwd(), outAbs)}`);
-  return outAbs;
+  fs.mkdirSync(outDirAbs, { recursive: true });
+
+  const written: string[] = [];
+  for (let i = 0; i < chunkCount; i++) {
+    const targetY = i * height;
+    await page.evaluate((y) => window.scrollTo(0, y), targetY);
+
+    // Re-run the readiness wait at every chunk position. Components
+    // below the fold are often lazy-mounted (IntersectionObserver-
+    // driven Sparkline geometry, Activity timeline bars, ranked-bar
+    // animations). A naive 400 ms settle catches them mid-paint with
+    // skeletons or warming-up text. The full readiness signal —
+    // skeletons + text placeholders + Sparkline empty-state +
+    // Loader2 + 2 s stable window — handles every loading state at
+    // each scroll position the same way it handled the initial
+    // landing.
+    await waitForSurfaceReady(page, {
+      maxPlaceholders: opts.maxPlaceholders ?? 0,
+      // No need for the full 30 s timeout per chunk — by this point
+      // the network is warm and lazy mounts resolve quickly.
+      timeoutMs: 12_000,
+      // Animations are already pinned via the CSS rule above; can
+      // skip the framer-motion settle.
+      settleMs: 200,
+    });
+
+    const filename = `${String(i + 1).padStart(2, '0')}.png`;
+    const outPath = path.join(outDirAbs, filename);
+    await page.screenshot({ path: outPath, fullPage: false });
+    written.push(outPath);
+    // eslint-disable-next-line no-console
+    console.log(`[capture-chunk] ${opts.url} #${i + 1}/${chunkCount} → ${path.relative(process.cwd(), outPath)}`);
+  }
+  return written;
 }
 
 /** Full capture flow — seed runtime, set viewport, navigate, wait,

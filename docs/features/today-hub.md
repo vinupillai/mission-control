@@ -6,9 +6,7 @@ loads_with: visualizations.md (chart primitives) · stat-box-format.md (KPI tile
 
 # Today hub (`/today`)
 
-<video src="../_screenshots/today/scroll.webm" autoplay muted loop playsinline width="1440">
-  <img src="../_screenshots/today/full.png" alt="Today hub — full landing view" />
-</video>
+![Today hub — full landing view](../_screenshots/today/full.png)
 
 The screen you open first thing. Single-takeaway page. Top-to-bottom narrative: "what changed since yesterday → what to act on → here's the data behind it."
 

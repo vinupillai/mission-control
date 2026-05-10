@@ -6,9 +6,7 @@ loads_with: visualizations.md (chart primitives)
 
 # Live hub (`/live`)
 
-<video src="../_screenshots/live/scroll.webm" autoplay muted loop playsinline width="1440">
-  <img src="../_screenshots/live/full.png" alt="Live hub — Now view with attention panel + per-session pulse" />
-</video>
+![Live hub — Now view with attention panel + per-session pulse](../_screenshots/live/full.png)
 
 The right-now mode. A single focused page (`Now`) — Signals + Decisions used to be separate tabs but were folded into the Now page's AttentionPanel because they were duplicate paradigms; the page reads as one coherent mission-control view instead of three half-empty siblings. `TabbedHubShape` auto-flattens hubs that have only one tab, so the page renders without a tab bar.
 
