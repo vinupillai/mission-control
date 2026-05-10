@@ -92,7 +92,6 @@ Apply paths from a tool row: write a wrapper skill, or install a usage hook.
 
 ![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/01.png)
 ![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/02.png)
-![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/03.png)
 
 `HarnessSkillsTab`. Skill autonomy ladder — promotion candidates surfaced from session telemetry, plus idle-skill insights (installed but un-invoked over the active range).
 
