@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
+  ArrowDown, ArrowRight, ArrowUp, Bot, Brain, Check, ChevronLeft, ChevronRight, Cog, Loader2, Pause, Play, Terminal, User, X,
 } from 'lucide-react';
 import { useIsLive, useSessionReplay, useSessions } from '@/hooks/useApi';
 import { SmartBack } from '@/components/shell/SmartBack';
@@ -700,27 +700,27 @@ function FillAndTimeline({
     el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' });
   }
 
-  // Track whether the "you are here" arrow (the down arrow above the
-  // last-seen marker) is in the visible part of the scroll strip. When
-  // it scrolls offscreen — typical on long timelines, e.g., user lands
-  // at event 0 but their last visit ended at event 3000 — we replace
-  // the down arrow with a directional pill at the relevant edge so the
-  // affordance never disappears. Click jumps the strip to the latest
-  // event; once the marker re-enters view, the down arrow takes back
-  // over and the pill vanishes.
-  const [markerHidden, setMarkerHidden] = useState<'left' | 'right' | null>(null);
+  // Show a "→ latest" pill at the right edge of the scroll strip when
+  // the user's last-seen marker (the down arrow) is offscreen AND the
+  // strip can still scroll right. The pill always points right because
+  // the latest event is always at the right end of the timeline; the
+  // direction never depends on which side of the viewport the marker
+  // sits on. We also hide the pill when the strip is already scrolled
+  // to the rightmost position — there's nothing to jump to.
+  const [showLatestPill, setShowLatestPill] = useState(false);
   useEffect(() => {
-    if (lastSeenIdx == null) { setMarkerHidden(null); return; }
+    if (lastSeenIdx == null) { setShowLatestPill(false); return; }
     const el = scrollRef.current;
     if (!el) return;
     function check() {
       const target = el!.querySelector<HTMLElement>(`[data-idx="${lastSeenIdx}"]`);
-      if (!target) { setMarkerHidden(null); return; }
+      if (!target) { setShowLatestPill(false); return; }
       const cr = el!.getBoundingClientRect();
       const mr = target.getBoundingClientRect();
-      if (mr.right < cr.left) setMarkerHidden('left');
-      else if (mr.left > cr.right) setMarkerHidden('right');
-      else setMarkerHidden(null);
+      const markerOffscreen = mr.right < cr.left || mr.left > cr.right;
+      // 1px slack covers fractional scroll positions on retina.
+      const atRightmost = el!.scrollLeft + el!.clientWidth >= el!.scrollWidth - 1;
+      setShowLatestPill(markerOffscreen && !atRightmost);
     }
     check();
     el.addEventListener('scroll', check, { passive: true });
@@ -730,7 +730,7 @@ function FillAndTimeline({
       el.removeEventListener('scroll', check);
       ro.disconnect();
     };
-  }, [lastSeenIdx, events.length]);
+  }, [lastSeenIdx, events.length, selectedIdx]);
 
   function jumpToLatest() {
     const el = scrollRef.current;
@@ -1058,23 +1058,20 @@ function FillAndTimeline({
               </div>
             </div>
 
-            {markerHidden && (
+            {showLatestPill && (
               <button
                 type="button"
                 onClick={jumpToLatest}
                 className={cn(
-                  'absolute top-0 z-30 inline-flex h-5 items-center gap-1 rounded-full',
+                  'absolute right-1 top-0 z-30 inline-flex h-5 items-center gap-1 rounded-full',
                   'border border-chart-2/50 bg-chart-2/15 px-2 text-[10px] font-medium text-chart-2',
                   'backdrop-blur transition-colors hover:bg-chart-2/25 hover:text-foreground',
                 )}
-                style={markerHidden === 'left' ? { left: 4 } : { right: 4 }}
                 aria-label="Jump to latest event"
                 title="Last-seen marker is offscreen — click to jump to latest"
               >
-                {markerHidden === 'left'
-                  ? <ArrowLeft className="h-3 w-3" aria-hidden />
-                  : <ArrowRight className="h-3 w-3" aria-hidden />}
                 <span>latest</span>
+                <ArrowRight className="h-3 w-3" aria-hidden />
               </button>
             )}
           </div>
