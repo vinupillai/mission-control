@@ -10,7 +10,7 @@ Mission Control isn't a passive observer — when a pattern detector fires (a to
 
 ## Action kinds
 
-| Kind | Writes to (Claude Code) | Writes to (Codex) |
+| Kind | Writes to (Claude Code) | Writes to (Codex — *planned*) |
 |---|---|---|
 | `create-skill` | `~/.claude/skills/{slug}/SKILL.md` | `~/.codex/prompts/{slug}.md` |
 | `add-hook` | `~/.claude/settings.json` (merged, backed up to `.bak.<ts>`) | `~/.codex/config.toml` |
@@ -18,6 +18,8 @@ Mission Control isn't a passive observer — when a pattern detector fires (a to
 | `create-command` | `~/.claude/commands/{slug}.md` | `null` |
 | `enrich-memory` | `~/.claude/projects/-Users-…/memory/{id}.md` | `null` |
 | `append-claude-md` | `<repo>/CLAUDE.md` (project) or `~/.claude/CLAUDE.md` (global) | `<repo>/AGENTS.md` or `~/.codex/AGENTS.md` |
+
+The Codex column shows the target action paths once Codex support ships; today only the Claude Code column is wired.
 
 When `action_paths.<kind>` is `null` for the active runtime, the UI hides the install affordance for that kind. → `12-runtime-adapter.md`.
 

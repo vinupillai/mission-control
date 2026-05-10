@@ -61,7 +61,7 @@ Use the UI: `/onboarding` → Remove. The DELETE endpoint is single-transaction 
 CLI equivalent:
 
 ```bash
-curl -X DELETE 'http://127.0.0.1:8765/api/runtimes/codex/data'
+curl -X DELETE 'http://127.0.0.1:8765/api/runtimes/claude_code/data'
 ```
 
 The session log files on disk are NOT touched — re-adding the runtime later rebuilds from JSONL. → `13-runtime-lifecycle.md`.
@@ -103,7 +103,6 @@ Interactive `claude` sessions in **other terminals** survive — the PID-marker 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Dashboard shows zeros | No active runtime | `/onboarding` → Add → Activate |
-| Codex sessions show 0 cost | Codex token-delta bug (cross-midnight) | Pending fix in `14-ingest.md#known-bugs` — workaround: ignore today's Codex cost until session ends |
 | 422 on every API call | Frontend forgot `?runtime=` | `withRuntime()` injection broke; check `lib/api.ts` |
 | Dispatcher not running | launchd plist points at wrong python | Re-run `./install.sh` to rewrite |
 | Replay page slow / blank | Session has > 3000 events; `max_events` cap hit | Reduce events or raise the URL `?max_events=` |

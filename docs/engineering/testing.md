@@ -25,7 +25,7 @@ Iterates `SURFACES × RUNTIMES`. Each visit:
   - **No React error boundary fallback** ("Something went wrong" / "reload" / "error boundary").
   - **No console errors** (excluding HMR, DevTools, favicon, expected 404 noise).
   - **No `undefined` / `NaN` / `[object Object]`** in rendered DOM text.
-  - **No cross-runtime vendor leaks** (Claude/Anthropic copy on Codex surfaces and vice versa, except System + Onboarding which intentionally name both).
+  - **No cross-runtime vendor leaks** — every brand label flows through `manifest.vocab`. Once a second runtime ships (Codex is planned), the same assertion catches Claude/Anthropic copy on Codex surfaces and vice versa; System + Onboarding intentionally name multiple runtimes.
 - Aggregates findings to `test-results/parity-findings.md`.
 
 To add a surface:
@@ -50,7 +50,7 @@ Top-level routes don't exercise per-session pages because their paths are runtim
   - `/session/<id>` and `/replay/<id>` pages render without error boundaries.
   - The role bars on `/replay/<id>` actually carry visible labels.
   - **Adapter manifest contract** — every registered runtime publishes a non-empty `vocab.runtime_brand`, `vocab.agent_pronoun`, `substrate.home`, and at least one capability.
-  - **Per-runtime cache by-model** doesn't leak gpt-* into Claude's view or claude-* into Codex's.
+  - **Per-runtime cache by-model** doesn't leak across runtimes (Claude's view stays Anthropic-only; once Codex support ships, Codex's view stays OpenAI-only).
 - Aggregates findings to `test-results/drill-in-findings.md`.
 
 ## `runtime-persistence.spec.ts` — workspace switch round-trip
@@ -73,7 +73,7 @@ If `preferences.ts` ever gets a new key without a corresponding `migrate()` clau
 |---|---|
 | Stale React Query cache after workspace switch | parity (no cross-runtime DOM bleed) |
 | Endpoint that 422s/500s on one runtime's data shape | parity (console errors) + drill-ins (status assertions) |
-| Component throws on Codex's sparse data | parity (no `undefined`/`NaN`) |
+| Component throws on a runtime's sparse data (the shape Codex is expected to land in) | parity (no `undefined`/`NaN`) |
 | Vendor copy leaks onto wrong runtime | parity (substring scan) |
 | Capability-gated tab whose URL deep-link bypasses gate | parity (URL navigation respects capabilities) |
 | Hooks-rule violations behind early returns | parity (re-renders after seeded state) |

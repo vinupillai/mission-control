@@ -66,15 +66,14 @@ from April prices at April's rate, not today's.
 ## Per-runtime scope filter
 
 The Current Rates table is scoped to the active runtime's provider —
-selecting Codex shows only OpenAI models, Claude Code shows only
-Anthropic models. The workspace switcher controls the scope; no
-cross-provider noise.
+Claude Code shows only Anthropic models. Once Codex support ships, that
+workspace will scope to OpenAI models only; the workspace switcher
+controls the scope and pools nothing across providers.
 
-A user with both runtimes active sees two distinct rate cards by flipping
-the switcher, never both pooled. This matters because Codex's "implicit
-cache" model has different cost shape from Anthropic's explicit
-`cache_create + cache_read` split, and pooling would produce nonsense
-totals.
+This separation matters because runtimes' cache concepts have different
+cost shapes — Anthropic's explicit `cache_create + cache_read` split
+versus the OpenAI-style implicit-cache single line item. Pooling them
+would produce nonsense totals.
 
 ## Refresh cadence
 

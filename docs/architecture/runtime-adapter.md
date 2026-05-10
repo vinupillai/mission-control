@@ -18,7 +18,7 @@ scripts/runtimes/
 ├── manifest.py    # RuntimeManifest, RuntimeVocab, RuntimeSubstrate, etc.
 ├── registry.py    # process-wide _RuntimeRegistry singleton
 ├── claude_code.py # adapter for Claude Code
-├── codex.py       # adapter for Codex
+├── codex.py       # scaffolded; full Codex adapter is a planned wave
 └── rates.py       # rate-card cache + cost calc (shared)
 ```
 
@@ -51,7 +51,9 @@ The single contract between the adapter and the rest of the system. Components r
 
 Every brand/file/command label that varies per runtime. Components read from `manifest.vocab.<field>`:
 
-| Field | Example (Claude Code) | Example (Codex) |
+The Codex column below shows the planned second adapter — useful for understanding the contract; the working runtime today is Claude Code.
+
+| Field | Example (Claude Code) | Example (Codex — *planned*) |
 |---|---|---|
 | `runtime_brand` | `"Claude Code"` | `"Codex"` |
 | `agent_pronoun` | `"agent"` | `"agent"` |
@@ -70,7 +72,7 @@ Every brand/file/command label that varies per runtime. Components read from `ma
 
 | Field | Purpose |
 |---|---|
-| `home` | Substrate root (`~/.claude` / `~/.codex`) |
+| `home` | Substrate root (`~/.claude` for Claude Code; `~/.codex` planned for Codex) |
 | `session_log_glob` | Documentation-style glob template for the Discovery preview (often overridden by `peek_substrate`) |
 | `settings_path` | Absolute path to the runtime's settings file |
 | `allowed_write_roots` | List of directory roots `_validate_action_path()` permits closing-loop writes under |
@@ -79,7 +81,7 @@ Every brand/file/command label that varies per runtime. Components read from `ma
 
 Per `action_kind`, a resolved write path or `null`. `null` = the action doesn't apply to this runtime; the UI hides the install affordance.
 
-| Action | Claude Code | Codex |
+| Action | Claude Code | Codex *(planned)* |
 |---|---|---|
 | `create_skill` | `~/.claude/skills/{slug}/SKILL.md` | `~/.codex/prompts/{slug}.md` |
 | `add_hook` | `~/.claude/settings.json` | `~/.codex/config.toml` |

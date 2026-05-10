@@ -15,7 +15,7 @@ Welcome. This is the documentation home — every screen, every feature, every a
 
 ## The story (read top-to-bottom)
 
-1. **What it is** — Mission Control observes AI coding runtimes — Claude Code today, any future runtime via the adapter pattern — running on your machine. Every session, every tool call, every cost flows into a local SQLite store. Five hubs render the data; closing-loop actions write back to your runtime substrate.
+1. **What it is** — Mission Control observes AI coding runtimes — Claude Code today, Codex and Gemini CLI planned — running on your machine. Every session, every tool call, every cost flows into a local SQLite store. Five hubs render the data; closing-loop actions write back to your runtime substrate.
 
 2. **How you use it** — workspace switcher in the sidebar pivots every screen onto the active runtime. Five hubs: **Today** (daily landing), **Live** (right-now), **Context** (how the model's working memory is being used), **Harness** (the engineering scaffolding around the model), **Library** (patterns, history, and closing-loop receipts). Plus **Engineer 360°** — opt-in ceremonial reports that read your past prompts back to you as a paged diary. Drill pages for every session, replay, tool, and project. → [Features](features/).
 

@@ -12,7 +12,7 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
 
 ```
                          ~/.claude/projects/<hash>/<sid>.jsonl
-                         ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+                         (Codex's ~/.codex/sessions/ lands here once support ships)
                                        │
                                        │ (every 10 s ingest)
                                        ▼
@@ -76,7 +76,7 @@ Loaded by launchd as `com.missioncontrol.server` (`RunAtLoad=true`,
 
 1. **Session log files** on disk:
    - Claude Code: `~/.claude/projects/<hash>/<sid>.jsonl` (one file per session).
-   - Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl`.
+   - Codex *(planned)*: `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl` once Codex support ships.
 
 2. **OTLP push** (reserved) — a real-time tool-event stream from Claude Code to `/v1/logs` and `/v1/metrics`. Documented in `otel-ingest.md` but not currently wired in `scripts/server.py`.
 
@@ -99,7 +99,7 @@ Every UI panel issues HTTP requests to `/api/*` endpoints. Each endpoint:
 
 - Is **runtime-scoped** (the active runtime is a mandatory query parameter).
 - Joins `sessions` whenever it touches `tool_calls` or `session_token_deltas` (those tables don't carry runtime — the FK inherits it).
-- Returns runtime-isolated numbers: switching workspaces never bleeds Claude data into a Codex view.
+- Returns runtime-isolated numbers: switching workspaces never bleeds one runtime's data into another's view (Claude Code today; Codex once it ships).
 
 The runtime-agnostic endpoints (health, runtimes registry, runtime manifest, sync trigger, decisions, actions) are explicitly enumerated in [`multi-runtime-seam.md`](multi-runtime-seam.md).
 
@@ -121,7 +121,7 @@ Each AI coding runtime is implemented as one self-contained file under `scripts/
 
 | Method | Purpose |
 |---|---|
-| `id` (property) | Stable id persisted in `sessions.runtime` (e.g. `"claude_code"`, `"codex"`). |
+| `id` (property) | Stable id persisted in `sessions.runtime` (e.g. `"claude_code"`; future runtimes such as `"codex"` slot in the same way). |
 | `label` (property) | Human-readable name shown in the workspace switcher. |
 | `detect()` | Cheap probe: returns `(present, version, last_activity_iso)`. |
 | `capabilities(version)` | Set of capability strings the runtime supports at this version. |
@@ -174,7 +174,7 @@ Five-layer protection so a tab that requires a capability the runtime doesn't ha
 4. **Command palette (⌘K)** — same filter.
 5. **Route component redirect** — the route component itself redirects to its hub when the capability is absent (deep-link protection).
 
-If you find yourself writing `if (runtime === 'codex')` in a component, you're doing it wrong — switch to a capability flag. → `15-multi-runtime-seam.md`.
+If you find yourself writing `if (runtime === '<some_id>')` in a component, you're doing it wrong — switch to a capability flag. → `15-multi-runtime-seam.md`.
 
 ## Polling cadence per surface
 
@@ -195,7 +195,7 @@ mission-control/
 │   │   ├── manifest.py    # the seam
 │   │   ├── registry.py    # process-wide registry
 │   │   ├── claude_code.py
-│   │   ├── codex.py
+│   │   ├── codex.py       # scaffolded; full Codex adapter is a planned wave
 │   │   └── rates.py       # rate-card cache + cost calc
 │   ├── intelligence.py    # patterns intelligence pipeline
 │   └── charter.py         # harness charter compute

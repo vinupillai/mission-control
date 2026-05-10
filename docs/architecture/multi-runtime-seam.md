@@ -6,7 +6,7 @@ loads_with: 12-runtime-adapter.md (adapter contract) · 91-playwright-harness.md
 
 # Multi-runtime seam
 
-Mission Control supports multiple AI coding runtimes side-by-side (Claude Code, Codex, future Gemini CLI). The architecture below makes runtime-specific failures structurally impossible — provided you stay inside the seam.
+Mission Control is built to support multiple AI coding runtimes side-by-side. Today the working runtime is Claude Code; Codex and Gemini CLI are planned. The architecture below makes runtime-specific failures structurally impossible — provided you stay inside the seam, the same constraints apply when the next adapter ships.
 
 ## The 6 non-negotiable invariants
 
@@ -123,8 +123,8 @@ Real regressions seen in this codebase that the harness now prevents:
 
 - **Stale React Query cache after workspace switch.** Cause: queryKey forgot to include runtime → `useRuntimeQuery` enforced by harness.
 - **Endpoint that 422s/500s on one runtime's data shape.** Cause: hardcoded Claude assumption in SQL → harness asserts both runtimes return non-error.
-- **Component throws on Codex's sparse data** (N=1 sessions, 0 patterns, 0 cache_create_tokens). Cause: division by zero / array indexing → harness checks for "no `undefined`/`NaN` in DOM".
-- **Vendor copy leaks onto the wrong runtime** (e.g. "Claude" appearing on Codex screens). Cause: hardcoded string instead of `vocab.runtime_brand` → grep gate.
+- **Component throws on a runtime's sparse data** (N=1 sessions, 0 patterns, 0 cache_create_tokens — e.g. the shape Codex is expected to land in). Cause: division by zero / array indexing → harness checks for "no `undefined`/`NaN` in DOM".
+- **Vendor copy leaks onto the wrong runtime** (e.g. "Claude" hardcoded on a screen meant to render under any runtime). Cause: hardcoded string instead of `vocab.runtime_brand` → grep gate.
 - **Capability-gated tab whose URL deep-link bypasses the gate.** Cause: route component didn't redirect → harness asserts URL navigation respects capabilities.
 - **Hooks-rule violations behind early returns.** Cause: `useRuntimeQuery` called after a conditional `return` → harness re-renders catch this.
 - **localStorage migration silently drops a field.** Cause: new prefs key added without copy in `migrate()` → `runtime-persistence.spec.ts` catches it on workspace-switch + reload.

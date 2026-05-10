@@ -49,9 +49,9 @@ The OTLP fast path was designed to consume Claude Code's telemetry stream (logs 
 
 Each adapter owns its parse path. The contract is `ingest(conn, force=False) → dict[str, Any]`. Implementation pattern:
 
-1. **Walk** the substrate (e.g. `~/.claude/projects/<hash>/<sid>.jsonl` or `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`).
+1. **Walk** the substrate (e.g. `~/.claude/projects/<hash>/<sid>.jsonl`; once Codex support ships, `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`).
 2. **Skip-if-unchanged** — stat each file; compare against `sync_state.(file_mtime, file_size)`. Files that haven't changed are skipped entirely.
-3. **Parse** changed files into an in-memory aggregate (`SessionAggregate` for Claude, `RolloutAggregate` for Codex).
+3. **Parse** changed files into an in-memory aggregate (`SessionAggregate` for Claude Code; the planned Codex adapter draft uses a `RolloutAggregate` of the same shape).
 4. **Write** rows: `INSERT … ON CONFLICT DO UPDATE` for the session row; `DELETE+INSERT` for tool_calls and session_token_deltas keyed by `session_id`.
 5. **Update `sync_state`** with the new `(mtime, size)`.
 
@@ -73,7 +73,9 @@ Per-turn handling:
 
 Key implementation detail: turn-by-turn deltas are bucketed by **local date** of `ts` (`_local_date(ts)`), so a session crossing midnight correctly attributes to two day-buckets.
 
-## Codex parser (`scripts/runtimes/codex.py:parse_rollout`)
+## Codex parser *(planned)* — `scripts/runtimes/codex.py:parse_rollout`
+
+The `codex.py` adapter is scaffolded but the full Codex parse path is a planned wave; the section below documents the contract it will implement so the work is captured in one place.
 
 Walks `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. Different envelope:
 
@@ -92,15 +94,9 @@ Record handling:
 
 Each `token_count` event is cumulative. The current implementation captures only the LAST event's totals and buckets them under the session's start date.
 
-## Known bug — Codex deltas across midnight
+## Known issue (planned Codex adapter) — deltas across midnight
 
-For a Codex session that starts yesterday and continues today, all of today's tokens get attributed to yesterday's date because the writer keys deltas by `agg.started_at` rather than per-event timestamp.
-
-Symptom: `today.cost_usd = 0` for Codex when the session crosses midnight, even though `tool_calls` for today exist.
-
-Fix path: capture every `token_count` event in `parse_rollout`, compute per-event deltas (current cumulative − previous cumulative), bucket each delta by `_local_date(event_timestamp)` and the model at that moment. Mirror Claude Code's per-turn pattern.
-
-The Codex rollout actually carries `event_msg.token_count.info.last_token_usage` — the per-event delta — so the fix doesn't need delta computation; it just needs to use `last_token_usage` instead of `total_token_usage` and bucket by the event's `ts`.
+In the scaffolded Codex draft, a session that starts yesterday and continues today attributes today's tokens to yesterday's date because the writer keys deltas by `agg.started_at` rather than per-event timestamp. To resolve before Codex ships, the writer needs to consume `event_msg.token_count.info.last_token_usage` (the per-event delta the rollout already carries) and bucket each delta by `_local_date(event_timestamp)` and the model at that moment — mirroring Claude Code's per-turn pattern.
 
 ## Sync state semantics
 

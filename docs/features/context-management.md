@@ -33,7 +33,7 @@ The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto
   - Payback: returned / invested. >1 = winning.
   - Reads-per-create: the leverage multiplier.
 
-  Codex doesn't expose separate cache_create cost, so `compute_amortization_summary()` returns `None` and the card hides.
+  Runtimes whose cache concept doesn't expose a separate cache_create cost (e.g. Codex once support ships — OpenAI's prompt cache surfaces a single `cached_input_tokens` figure) will return `None` from `compute_amortization_summary()` and the card hides.
 
 ### How to read
 

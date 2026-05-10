@@ -17,16 +17,16 @@ The header row for every observed AI coding session.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `session_id` | TEXT PK | Stable id from the runtime (Claude: JSONL filename; Codex: `session_meta.payload.id`) |
+| `session_id` | TEXT PK | Stable id from the runtime (Claude Code: JSONL filename; Codex *(planned)* will use `session_meta.payload.id`) |
 | `project` | TEXT | Basename of cwd — primary grouping key for the dashboard |
 | `cwd` | TEXT | Absolute working directory at session start |
-| `git_branch` | TEXT | Branch at session start (Claude only — Codex doesn't capture this) |
+| `git_branch` | TEXT | Branch at session start (Claude Code only — runtimes that don't surface this are NULL) |
 | `model` | TEXT | Model name. Latest observed model wins for multi-model sessions |
 | `started_at` | TEXT (ISO 8601) | First record timestamp |
 | `ended_at` | TEXT (ISO 8601) | Last record timestamp |
 | `input_tokens` | INTEGER | Cumulative fresh-input tokens |
 | `output_tokens` | INTEGER | Cumulative output tokens |
-| `cache_read_tokens` | INTEGER | Cumulative cache reads (Anthropic; Codex's `cached_input_tokens` maps here) |
+| `cache_read_tokens` | INTEGER | Cumulative cache reads (Anthropic; once Codex support ships, OpenAI's `cached_input_tokens` maps here) |
 | `cache_create_tokens` | INTEGER | Cumulative cache creates (Anthropic only) |
 | `total_tokens` | INTEGER | i + o + r + c |
 | `cost_usd` | REAL | Cost via `runtimes/rates.py:compute_cost()` |
@@ -38,7 +38,7 @@ The header row for every observed AI coding session.
 | `file_path` | TEXT | Absolute path to the source JSONL — drives Replay |
 | `file_mtime` | REAL | Stat-time check for incremental sync |
 | `synced_at` | TEXT | ISO timestamp of the last write |
-| `runtime` | TEXT NOT NULL DEFAULT 'claude_code' | One of `claude_code`, `codex`, `gemini_cli`, … |
+| `runtime` | TEXT NOT NULL DEFAULT 'claude_code' | The active runtime id (`claude_code` today; `codex` and `gemini_cli` planned) |
 | `runtime_version` | TEXT | Semver captured at write time |
 
 **Indices:**
@@ -54,7 +54,7 @@ Every individual tool invocation. Inherits `runtime` via `session_id` FK; no own
 | `tool_name` | TEXT NOT NULL | E.g. `Bash`, `Read`, `Edit`, or `mcp__<server>__<tool>` |
 | `ts` | TEXT NOT NULL | Tool-call start timestamp |
 | `duration_ms` | INTEGER | Capped at 10 min — anything longer is an orphan from a crashed session |
-| `error` | TEXT | Flag (`'tool_result.is_error'` for Claude, `'non_zero_exit'` for Codex) |
+| `error` | TEXT | Flag (`'tool_result.is_error'` for Claude Code; per-runtime values for future adapters — e.g. Codex will write `'non_zero_exit'` once support ships) |
 | `error_text` | TEXT | First ~4 KB of error output. Added via `_migrate_add_column` |
 
 **Indices:**
@@ -80,7 +80,7 @@ Per-session × date × model token usage. Reseeds `token_usage` on every sync wi
 
 **Primary key:** (session_id, date, model)
 
-Claude Code attributes turn-by-turn via `_local_date(ts)`. Codex currently buckets cumulative totals under the session's start date — see the open issue in `docs/14-ingest.md#known-bugs`.
+Claude Code attributes turn-by-turn via `_local_date(ts)`. The Codex adapter (planned wave) is expected to use the same per-event timestamp bucketing — the in-progress draft has an open known-bug around cross-midnight totals; see `docs/14-ingest.md#known-bugs`.
 
 ### `token_usage`
 Daily rollup. Reseeded as `SUM(...)` over `session_token_deltas` after every ingest pass.

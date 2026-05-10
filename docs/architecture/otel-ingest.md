@@ -8,7 +8,7 @@ loads_with: ingest-pipeline.md (the slow JSONL path) · setup.md (install)
 
 > **Status:** the OTLP fast path is documented as a design surface but is not currently wired. `scripts/server.py` does not register `POST /v1/logs` / `POST /v1/metrics` handlers, and there is no `scripts/setup_otel.py`. Live and Today derive from the 120-s JSONL ingest pass alone. The contract below remains the canonical reference for re-wiring the path.
 
-Claude Code can emit OpenTelemetry logs and metrics via HTTP. The original design accepted them at `/v1/logs` and `/v1/metrics` for the live tool-event fast path — no need to wait for session end. Codex doesn't emit OTLP; its data flows through the JSONL ingest pass.
+Claude Code can emit OpenTelemetry logs and metrics via HTTP. The original design accepted them at `/v1/logs` and `/v1/metrics` for the live tool-event fast path — no need to wait for session end. Runtimes that don't emit OTLP (Codex, planned) flow purely through the JSONL ingest pass.
 
 ## Wiring (design contract)
 

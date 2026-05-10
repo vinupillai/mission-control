@@ -138,7 +138,7 @@ The older `/api/library/catalogue` (fictional `_TECHNIQUE_SPECS`), `/api/library
 | `POST /api/actions/create-agent` | Apply an agent | agnostic |
 | `POST /api/actions/create-command` | Apply a slash command | agnostic |
 | `POST /api/actions/enrich-memory` | Append a memory entry | agnostic |
-| `POST /api/actions/append-claude-md` | Append to CLAUDE.md / AGENTS.md | agnostic |
+| `POST /api/actions/append-claude-md` | Append to the active runtime's memory file (CLAUDE.md today; future runtimes resolve their own memory file via `manifest.vocab.memory_file`) | agnostic |
 | `POST /api/actions/uninstall` | Reverse a previously applied action | agnostic |
 | `GET /api/actions/log?limit=` | Audit log | (runtime filter applied via query) |
 
@@ -227,12 +227,12 @@ curl -s 'http://127.0.0.1:8765/api/health'
 # Today summary for Claude
 curl -s 'http://127.0.0.1:8765/api/summary?range=today&runtime=claude_code' | jq .
 
-# Lifecycle: deactivate Codex
-curl -s -X POST 'http://127.0.0.1:8765/api/runtimes/codex/lifecycle?action=deactivate'
+# Lifecycle: deactivate the active runtime (replace `claude_code` with any registered id)
+curl -s -X POST 'http://127.0.0.1:8765/api/runtimes/claude_code/lifecycle?action=deactivate'
 
-# Force-rescan only Claude
+# Force-rescan only Claude Code
 curl -s -X POST 'http://127.0.0.1:8765/api/sync?force=true&runtime=claude_code'
 
 # Per-runtime preview before Add
-curl -s 'http://127.0.0.1:8765/api/runtimes/codex/preview' | jq .
+curl -s 'http://127.0.0.1:8765/api/runtimes/claude_code/preview' | jq .
 ```

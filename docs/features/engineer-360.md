@@ -94,12 +94,12 @@ Cost is bounded by the `--max-budget-usd` seatbelt (default $2). Overruns abort 
 
 Engineer 360 talks to the provider directly (rather than through the runtime CLI) so it can use prompt caching + tool-use schema enforcement. This means the hub needs the **provider's Python SDK** for the active runtime:
 
-| Active runtime  | SDK         | Install command                            |
-| :-------------- | :---------- | :----------------------------------------- |
-| Claude Code     | `anthropic` | `pip install 'anthropic>=0.40'`            |
-| Codex           | `openai`    | (Codex Engineer 360 is on the roadmap)     |
+| Active runtime         | SDK         | Install command                            |
+| :--------------------- | :---------- | :----------------------------------------- |
+| Claude Code            | `anthropic` | `pip install 'anthropic>=0.40'`            |
+| Codex *(planned)*      | `openai`    | Codex Engineer 360 is on the roadmap       |
 
-The SDKs are **NOT** in `scripts/requirements.txt` by default — Codex-only users shouldn't have to install Anthropic, and vice versa. Mission Control's other hubs (Today / Live / Context / Harness / Library) all work without these SDKs.
+The SDK is **NOT** in `scripts/requirements.txt` by default — users who don't run Engineer 360 reports shouldn't have to carry the provider SDK, and once Codex support ships the same separation will apply (Anthropic SDK won't be required of Codex-only users, and vice versa). Mission Control's other hubs (Today / Live / Context / Harness / Library) all work without these SDKs.
 
 When the SDK is missing, the hub renders a **SetupRequiredCard** with the package name, what it's used for, the exact `pip install` command, and two buttons:
 
@@ -175,4 +175,4 @@ A markdown export is also written to `~/dna/360-history/YYYY-MM-DD.md` — the r
 - **Hub with zero reports** — past-reports card renders an empty hint: "No reports yet. Pick a window above and generate your first one."
 - **Window with zero sessions** — the consent panel refuses with "no sessions in this period — pick a wider window".
 - **Estimate exceeds budget** — refuses with "estimate $X exceeds budget $Y. Narrow the window or raise the budget."
-- **Codex active runtime** — a `RuntimeUnsupportedCard` replaces the SetupRequiredCard with a pointer back to the workspace switcher.
+- **Unsupported active runtime** (Codex today, until Engineer 360 is wired up for it) — a `RuntimeUnsupportedCard` replaces the SetupRequiredCard with a pointer back to the workspace switcher.

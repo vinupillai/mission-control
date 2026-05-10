@@ -41,7 +41,7 @@ Global flags work on every command:
 | Flag           | Effect                                                                     |
 | :------------- | :------------------------------------------------------------------------- |
 | `--server URL` | Override `MC_SERVER`.                                                      |
-| `-r ID`        | Override `MC_RUNTIME` (e.g. `mc -r codex status`).                          |
+| `-r ID`        | Override `MC_RUNTIME` (e.g. `mc -r claude_code status`; future runtimes such as `codex` slot in the same way).                          |
 | `--json`       | Emit machine-readable JSON to stdout instead of human-readable tables.     |
 | `--no-color`   | Disable ANSI colour even when stdout is a TTY (also: `NO_COLOR=1`).         |
 | `-h` / `--help` | Print the inline help. Works at every level: `mc --help`, `mc service --help`. |
@@ -303,9 +303,9 @@ mc sessions --range today --limit 5
 mc session 8c1d23ac-9c01-4c0e-b3e4-e2b517ad0846
 mc replay 8c1d23ac-9c01-4c0e-b3e4-e2b517ad0846 --tail 30
 
-# Multi-runtime
-mc -r codex status
-mc -r codex sessions --range 7d
+# Multi-runtime (future runtimes will slot into `-r <id>` once registered)
+mc -r claude_code status
+mc -r claude_code sessions --range 7d
 
 # Scripting (JSON to jq)
 mc --json summary | jq .total_tokens
@@ -347,8 +347,9 @@ cases — the dashboard is the rich interactive surface. Notable gaps you
 won't find here:
 
 - **Closing-loop substrate writes** (`POST /api/actions/create-skill`, etc.)
-  — these mutate `~/.claude/` / `~/.codex/`; the dashboard guides them with
-  diff previews. `mc actions` is read-only, by design.
+  — these mutate `~/.claude/` (and the future `~/.codex/` once Codex
+  support ships); the dashboard guides them with diff previews. `mc
+  actions` is read-only, by design.
 - **Engineer 360°** report generation, the harness charter cell drill-ins,
   patterns-intelligence refresh — interactive, narrative, dashboard-native.
 - **Runtime lifecycle** mutations (`activate` / `pause` / `remove`) — they

@@ -13,7 +13,7 @@ Five-minute path from clone to populated dashboard.
 - macOS (Linux works for the FastAPI backend; the launchd auto-start plist needs porting to systemd or equivalent).
 - **Python ≥ 3.10**. Verify: `python3 --version`. macOS-shipped 3.9 won't work — use brew or pyenv.
 - **Node ≥ 22**. Pinned for macOS 11 compatibility — see [setup.md](setup.md) for the reasoning.
-- A supported runtime CLI installed: Claude Code (`npm i -g @anthropic-ai/claude-code`).
+- A supported runtime CLI installed: Claude Code (`npm i -g @anthropic-ai/claude-code`). Codex support is planned.
 
 ## Install
 

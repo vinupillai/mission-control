@@ -25,7 +25,7 @@ If you SSH-tunnel the port to another machine, you've just exposed an unauthenti
 
 `_validate_action_path()` in `server.py` is the central guard for every closing-loop write. The path must:
 
-1. Be inside one of `manifest.substrate.allowed_write_roots` for the active runtime, **or** inside the user's repo cwd (for `<repo>/CLAUDE.md` / `<repo>/AGENTS.md`).
+1. Be inside one of `manifest.substrate.allowed_write_roots` for the active runtime, **or** inside the user's repo cwd (for `<repo>/CLAUDE.md`; future runtimes' equivalents — e.g. `<repo>/AGENTS.md` for Codex — slot in the same way).
 2. Not contain `..`.
 3. Not be a symlink that escapes the allowed root.
 
@@ -59,7 +59,7 @@ mc service stop
 rm -rf ~/.mission-control/
 rm -f ~/Library/LaunchAgents/com.missioncontrol.server.plist
 
-# Substrate is preserved — Claude Code / Codex are untouched
+# Substrate is preserved — Claude Code (and future runtimes) are untouched
 ```
 
 ## Audit considerations

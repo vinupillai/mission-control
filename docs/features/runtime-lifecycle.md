@@ -134,7 +134,7 @@ The full set of user journeys lives at `25-screens-system.md`. The condensed ver
 
 4. **Pause** — user hits Pause on the Discovery card. Confirm sheet warns: "Mission Control will stop ingesting new sessions until you Resume. Existing data is preserved."
 
-5. **Remove** — type-to-confirm sheet ("Type **Codex** to confirm"). After remove, card returns to `discovered` (still on disk) and switcher pivots away if the removed runtime was active.
+5. **Remove** — type-to-confirm sheet ("Type **Claude Code** to confirm" — the runtime's `vocab.runtime_brand`). After remove, card returns to `discovered` (still on disk) and switcher pivots away if the removed runtime was active.
 
 6. **All inactive** — Today shows an empty-state banner: "No active runtimes. Mission Control isn't collecting data right now. Resume one from Discovery."
 
@@ -155,6 +155,6 @@ All lifecycle endpoints are runtime-agnostic with respect to the `withRuntime()`
 - **Activate on a not-detected runtime.** Allowed. Lifecycle is a user-state machine, not a disk-state machine. Ingest produces zero counts that pass.
 - **Add then Remove with no Activate.** Allowed. No data was ingested; Remove just deletes the lifecycle row.
 - **Switcher pivot on Remove.** When the user removes the currently-active workspace, the switcher's `useEffect` detects `activeId` no longer in `items`, picks the next-best (most recently active among remaining), and navigates to `/today`.
-- **Capability gating still applies.** If Codex is inactive, switching to it still respects its capability set — tabs that require capabilities Codex doesn't have stay hidden.
+- **Capability gating still applies.** If a future runtime (e.g. Codex once support ships) is inactive, switching to it still respects its capability set — tabs that require capabilities that runtime doesn't have stay hidden.
 - **OTLP from inactive runtimes.** Endpoints still return 200 (per the build spec — Claude Code does not retry on 200), but per-row writes are dropped (counted to stderr).
 - **`/api/health.sessions_indexed`.** Global count across all runtimes. The first-run gate (`sessions_indexed === 0`) is not runtime-scoped — that's intentional, so a new install with one active runtime correctly sees `sessions_indexed > 0` and skips Onboarding.

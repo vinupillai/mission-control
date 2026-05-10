@@ -10,7 +10,7 @@ Pillar 2 — harness engineering. The pillar's question: "How is the system *aro
 
 ## Tabs
 
-Seven tabs, in display order. The Sub-agents tab is capability-gated (`subagents_anthropic_style`); on Codex it's hidden because Codex models the same concept as "goals".
+Seven tabs, in display order. The Sub-agents tab is capability-gated (`subagents_anthropic_style`) — runtimes that don't carry that flag (Codex, when its support ships, models the equivalent concept as "goals") will see the tab hidden.
 
 | Tab | Component | Reads |
 |---|---|---|

@@ -70,7 +70,7 @@ The page is now strictly about **time-travel** — most users land here from a r
 - **EventDetail** — for the scrubbed turn, shows full role + content + token count + error text (when present). The first thing on screen for error-link landings.
 - **Playback controls** — play / step / speed selector (1× / 2× / 4× / 8× / per-second).
 
-`parse_replay()` is concept-shaped — Claude's per-line typed records and Codex's session_meta / turn_context / event_msg / response_item rollouts both produce the universal `{events, context_fill, truncated}` taxonomy. → `12-runtime-adapter.md`.
+`parse_replay()` is concept-shaped — Claude's per-line typed records produce the universal `{events, context_fill, truncated}` taxonomy. Future adapters (Codex's session_meta / turn_context / event_msg / response_item rollouts, and others) will land in the same shape via their own adapter's `parse_replay()`. → `12-runtime-adapter.md`.
 
 ## `/tool-detail/{tool}` — Per-tool drill
 
@@ -101,7 +101,7 @@ This is the drill the Today briefing routes to.
 
 ## `/projects/{slug}` — Project detail
 
-`ProjectPage`. Reads `/api/projects/{slug}` (runtime-scoped — Codex `lumen` and Claude `lumen` are separate work streams).
+`ProjectPage`. Reads `/api/projects/{slug}` (runtime-scoped — once a second runtime ships, the same project name under each runtime is treated as a separate work stream).
 
 ### Panels
 
