@@ -1,7 +1,7 @@
 ---
 purpose: the user-controlled state machine that gates ingest and workspace visibility
 canonical_for: lifecycle (Discover, Add, Activate, Pause, Remove, Rescan, Ingesting)
-loads_with: 12-runtime-adapter.md (the disk-detection layer beneath this) · 25-screens-system.md (Discovery UX)
+loads_with: runtime-adapter.md (the disk-detection layer beneath this) · system-surfaces.md (Discovery UX)
 ---
 
 # Runtime lifecycle
@@ -124,7 +124,7 @@ Polling cadence for this flag is 5 s — fast enough to catch the typical 3–8-
 
 ## UX flows
 
-The full set of user journeys lives at `25-screens-system.md`. The condensed version:
+The full set of user journeys lives at `system-surfaces.md`. The condensed version:
 
 1. **First launch with existing data on disk** — auto-redirect to `/onboarding`. Detected runtimes show as discovered with a substrate preview ("55 session files found in `~/.claude/projects/`, ~316 MB"). User clicks Add → Activate → ingest fires → Continue to Today.
 

@@ -1,7 +1,7 @@
 ---
 purpose: security posture — bind, write allowlist, path traversal, PID-marker stop
 canonical_for: security review
-loads_with: 40-closing-loop.md (substrate writes)
+loads_with: closing-loop-actions.md (substrate writes)
 ---
 
 # Permissions & security

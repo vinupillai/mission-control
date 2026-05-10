@@ -1,7 +1,7 @@
 ---
 purpose: chart-primitive grammar — every viz, the question it answers, when to use it
 canonical_for: visualisation choice
-loads_with: 31-stat-box-format.md (KPI tiles) · 32-card-rhythm.md (peer alignment)
+loads_with: stat-box-format.md (KPI tiles) · card-rhythm.md (peer alignment)
 ---
 
 # Visualisation grammar
@@ -77,7 +77,7 @@ Every numeric display uses the `.num` class or `data-numeric` attribute. This ap
 
 ## Card alignment
 
-Peer cards in horizontal grids share row tracks via subgrid. Every card's kicker, body, helper paragraph, and footer land on the same y-line across the row. → `32-card-rhythm.md`.
+Peer cards in horizontal grids share row tracks via subgrid. Every card's kicker, body, helper paragraph, and footer land on the same y-line across the row. → `card-rhythm.md`.
 
 ## Chart selection examples
 

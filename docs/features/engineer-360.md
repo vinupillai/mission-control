@@ -1,7 +1,7 @@
 ---
 purpose: Engineer 360° hub — what it is, how reports are generated, the diary view, the SDK install flow
 canonical_for: Engineer 360 hub
-loads_with: 30-visualizations.md (chart primitives) · setup.md (optional SDK install)
+loads_with: visualizations.md (chart primitives) · setup.md (optional SDK install)
 ---
 
 # Engineer 360° (`/engineer-360`)

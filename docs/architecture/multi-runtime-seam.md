@@ -1,7 +1,7 @@
 ---
 purpose: the architectural invariants that prevent cross-runtime data leaks
 canonical_for: multi-runtime seam, capability gating, parity harness
-loads_with: 12-runtime-adapter.md (adapter contract) · 91-playwright-harness.md (the test harness)
+loads_with: runtime-adapter.md (adapter contract) · testing.md (the test harness)
 ---
 
 # Multi-runtime seam
@@ -66,7 +66,7 @@ Examples:
 - `compute_amortization_summary` — returns `None` for runtimes without separate `cache_create` cost so the UI hides the AmortizationCard.
 - `parse_replay` — different JSONL envelopes per runtime; same universal output taxonomy.
 
-→ `12-runtime-adapter.md`.
+→ `runtime-adapter.md`.
 
 ### 6. Every chart primitive handles empty/sparse/null gracefully
 
@@ -101,7 +101,7 @@ Critical: **sidebar gating alone doesn't protect a deep link.** The route compon
 
 ## Adding a new runtime
 
-See `12-runtime-adapter.md#adding-a-new-runtime---the-seven-step-recipe`.
+See `runtime-adapter.md#adding-a-new-runtime---the-seven-step-recipe`.
 
 ## The grep gate
 

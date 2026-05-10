@@ -1,7 +1,7 @@
 ---
 purpose: peer-card alignment via subgrid (CLAUDE.md rule 20e)
 canonical_for: horizontal card grids
-loads_with: 30-visualizations.md · 31-stat-box-format.md
+loads_with: visualizations.md · stat-box-format.md
 ---
 
 # Card rhythm — peer alignment via subgrid

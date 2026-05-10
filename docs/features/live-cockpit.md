@@ -1,7 +1,7 @@
 ---
 purpose: every panel on /live, the right-now lens
 canonical_for: Live hub
-loads_with: 30-visualizations.md (chart primitives)
+loads_with: visualizations.md (chart primitives)
 ---
 
 # Live hub (`/live`)

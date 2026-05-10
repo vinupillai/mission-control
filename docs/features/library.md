@@ -1,7 +1,7 @@
 ---
 purpose: every panel on /library — patterns, history, closing-loop receipts
 canonical_for: Library hub
-loads_with: 30-visualizations.md · 40-closing-loop.md · 43-patterns-intelligence.md
+loads_with: visualizations.md · closing-loop-actions.md · patterns-intelligence.md
 ---
 
 # Library hub (`/library`)

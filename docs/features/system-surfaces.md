@@ -1,7 +1,7 @@
 ---
 purpose: every System surface — Discovery, Actions, Settings, Account, Onboarding
 canonical_for: system-tier screens
-loads_with: 13-runtime-lifecycle.md · 40-closing-loop.md · 60-setup.md · 62-permissions-and-security.md
+loads_with: runtime-lifecycle.md · closing-loop-actions.md · setup.md · security.md
 ---
 
 # System surfaces
@@ -33,7 +33,7 @@ Cards align via subgrid (CLAUDE.md rule 20e) — every kicker / capability row /
 
 Discovery card peeks the substrate via `/api/runtimes/{id}/preview` while the runtime is `discovered` — surfaces "55 session files found in `~/.claude/projects/`, ~316 MB". Once added, the helper paragraph swaps to the active-state copy.
 
-→ `13-runtime-lifecycle.md` for the full state machine + UX flows.
+→ `runtime-lifecycle.md` for the full state machine + UX flows.
 
 ### Ingest section
 
@@ -61,7 +61,7 @@ Filters: by kind, by status, by date range.
 
 Click a row → expand diff inline. Click "Uninstall" on an applied row → opens a confirm sheet that posts to `/api/actions/uninstall`.
 
-→ `40-closing-loop.md`.
+→ `closing-loop-actions.md`.
 
 ## `/settings` — system settings
 

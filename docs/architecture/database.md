@@ -1,7 +1,7 @@
 ---
 purpose: every SQLite table, column, index, and migration in one place
 canonical_for: database schema
-loads_with: 14-ingest.md (who writes each table) · 50-api-reference.md (who reads each table)
+loads_with: ingest-pipeline.md (who writes each table) · api.md (who reads each table)
 ---
 
 # Database schema
@@ -80,7 +80,7 @@ Per-session × date × model token usage. Reseeds `token_usage` on every sync wi
 
 **Primary key:** (session_id, date, model)
 
-Claude Code attributes turn-by-turn via `_local_date(ts)`. The Codex adapter (planned wave) is expected to use the same per-event timestamp bucketing — the in-progress draft has an open known-bug around cross-midnight totals; see `docs/14-ingest.md#known-bugs`.
+Claude Code attributes turn-by-turn via `_local_date(ts)`. The Codex adapter (planned wave) is expected to use the same per-event timestamp bucketing — the in-progress draft has an open known-bug around cross-midnight totals; see `docs/ingest-pipeline.md#known-bugs`.
 
 ### `token_usage`
 Daily rollup. Reseeded as `SUM(...)` over `session_token_deltas` after every ingest pass.
@@ -154,7 +154,7 @@ The user-controlled lifecycle state machine layered on top of disk detection.
 
 **Migration:** on first run after the lifecycle layer landed, any runtime with existing `sessions` rows is auto-activated with `added_at = MIN(started_at)`. So existing users don't face a blank dashboard. Idempotent via `INSERT OR IGNORE`.
 
-→ `13-runtime-lifecycle.md` for the full state machine.
+→ `runtime-lifecycle.md` for the full state machine.
 
 ### `rate_history`
 Append-only per-date model rate cards. Source of truth for every cost computation; `RateHistoryCache.cost(provider, model, on_date, …)` queries this table at lookup time so a session from April prices at April's rate.

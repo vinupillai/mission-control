@@ -1,7 +1,7 @@
 ---
 purpose: every panel on /context — Pillar 1, context-management
 canonical_for: Context hub
-loads_with: 30-visualizations.md · 12-runtime-adapter.md (concept-shaped cache math)
+loads_with: visualizations.md · runtime-adapter.md (concept-shaped cache math)
 ---
 
 # Context hub (`/context`)

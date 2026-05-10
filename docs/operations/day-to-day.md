@@ -1,7 +1,7 @@
 ---
 purpose: day-to-day operations — backup, restart, logs, ratecache reset, e-stop
 canonical_for: ops
-loads_with: 60-setup.md (install) · 62-permissions-and-security.md (security)
+loads_with: setup.md (install) · security.md (security)
 ---
 
 # Operations
@@ -64,7 +64,7 @@ CLI equivalent:
 curl -X DELETE 'http://127.0.0.1:8765/api/runtimes/claude_code/data'
 ```
 
-The session log files on disk are NOT touched — re-adding the runtime later rebuilds from JSONL. → `13-runtime-lifecycle.md`.
+The session log files on disk are NOT touched — re-adding the runtime later rebuilds from JSONL. → `runtime-lifecycle.md`.
 
 ## Rates cache
 
@@ -96,7 +96,7 @@ mc -r claude_code sync --force --scope-runtime
 Force-rescan clears that runtime's `sync_state` rows, then re-parses every session log file end-to-end. Takes 3–8 s for typical workspaces (50 sessions, ~300 MB JSONL).
 
 
-Interactive `claude` sessions in **other terminals** survive — the PID-marker mechanism means only dispatched children are reachable. → `62-permissions-and-security.md`.
+Interactive `claude` sessions in **other terminals** survive — the PID-marker mechanism means only dispatched children are reachable. → `security.md`.
 
 ## Common debugging
 
@@ -110,7 +110,7 @@ Interactive `claude` sessions in **other terminals** survive — the PID-marker 
 
 ## Performance
 
-- DB grows ~1-2 MB per session-day; 1 year heavy = ~500 MB. No automatic retention; manually trim. → `11-database-schema.md#retention`.
+- DB grows ~1-2 MB per session-day; 1 year heavy = ~500 MB. No automatic retention; manually trim. → `database.md#retention`.
 - `/api/patterns/intelligence` is server-side cached for 5 min — don't poll faster.
 - `/api/sessions/{id}/replay` is the heaviest endpoint; cap at `max_events=3000` for the UI.
 - `useRuntimes` polls every 5 s — cheap (a few stat calls) but fast enough to catch the `ingesting` flag flip.

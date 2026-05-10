@@ -1,7 +1,7 @@
 ---
 purpose: how live cards update without polling — SSE push from server to React Query cache
 canonical_for: event stream / live updates / real-time UI
-loads_with: 14-ingest.md (the sync loop that fires the publish) · features/live-cockpit.md
+loads_with: ingest-pipeline.md (the sync loop that fires the publish) · features/live-cockpit.md
 ---
 
 # Event stream

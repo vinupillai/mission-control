@@ -1,7 +1,7 @@
 ---
 purpose: every HTTP endpoint, namespace, mandatory runtime parameter, response shape
 canonical_for: API integration
-loads_with: 11-database-schema.md (response columns) · 15-multi-runtime-seam.md (runtime param contract)
+loads_with: database.md (response columns) · multi-runtime-seam.md (runtime param contract)
 ---
 
 # API reference
@@ -28,7 +28,7 @@ Bind: `127.0.0.1:8765`. No auth. CORS allows `127.0.0.1:5173` (Vite dev) and `12
 | `POST /api/runtimes/{id}/lifecycle?action=add\|activate\|deactivate` | State transitions | path param |
 | `DELETE /api/runtimes/{id}/data` | Wipe + return to discovered | path param |
 
-→ `13-runtime-lifecycle.md`.
+→ `runtime-lifecycle.md`.
 
 ## Sync
 
@@ -185,7 +185,7 @@ All endpoints take `runtime`. → `engineer-360.md`.
 
 ## OTLP ingest
 
-The OTLP fast path (`POST /v1/logs`, `POST /v1/metrics`) is referenced in the architecture overview and the SystemPage data-sources card, but no handlers are presently registered in `scripts/server.py` and there is no `setup_otel.py`. Treat OTLP as a documented design surface that is not currently wired — Live and Today derive from the JSONL sync loop. → `51-otel-ingest.md` for the original contract.
+The OTLP fast path (`POST /v1/logs`, `POST /v1/metrics`) is referenced in the architecture overview and the SystemPage data-sources card, but no handlers are presently registered in `scripts/server.py` and there is no `setup_otel.py`. Treat OTLP as a documented design surface that is not currently wired — Live and Today derive from the JSONL sync loop. → `otel-ingest.md` for the original contract.
 
 ## Runtime-agnostic endpoints (no `runtime` parameter)
 
@@ -216,7 +216,7 @@ Every response is JSON with `Content-Type: application/json`. List endpoints car
 
 ## Polling cadences
 
-The frontend `useRuntimeQuery` enforces per-surface cadences. → `30-visualizations.md` for the table.
+The frontend `useRuntimeQuery` enforces per-surface cadences. → `visualizations.md` for the table.
 
 ## Curl snippets
 

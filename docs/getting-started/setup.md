@@ -1,12 +1,12 @@
 ---
 purpose: comprehensive install + dependencies + first-run + macOS quirks
 canonical_for: setup
-loads_with: 01-quickstart.md (5-minute path) · 61-operations.md (day-to-day) · 62-permissions-and-security.md (security review)
+loads_with: quickstart.md (5-minute path) · day-to-day.md (day-to-day) · security.md (security review)
 ---
 
 # Setup
 
-Comprehensive walk-through. The 5-minute path is at `01-quickstart.md`; this is the deeper reference.
+Comprehensive walk-through. The 5-minute path is at `quickstart.md`; this is the deeper reference.
 
 ## System requirements
 
@@ -133,7 +133,7 @@ chmod 600 .env
 
 ## First-run flow
 
-If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, the app redirects to `/onboarding`. → `13-runtime-lifecycle.md` for the full lifecycle UX.
+If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, the app redirects to `/onboarding`. → `runtime-lifecycle.md` for the full lifecycle UX.
 
 ## File system layout
 
@@ -172,4 +172,4 @@ Empty values are treated as unset (the dashboard uses `or` rather than `.get(def
 
 ## Operations & permissions
 
-→ `61-operations.md` and `62-permissions-and-security.md`.
+→ `day-to-day.md` and `security.md`.

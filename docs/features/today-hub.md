@@ -1,7 +1,7 @@
 ---
 purpose: every panel on /today, what it shows, how to read it, what to do with it
 canonical_for: Today hub
-loads_with: 30-visualizations.md (chart primitives) · 31-stat-box-format.md (KPI tiles)
+loads_with: visualizations.md (chart primitives) · stat-box-format.md (KPI tiles)
 ---
 
 # Today hub (`/today`)

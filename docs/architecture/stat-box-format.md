@@ -1,7 +1,7 @@
 ---
 purpose: <StatBox> slots, tones, formatters; the canonical KPI atom
 canonical_for: KPI rendering, number formatting
-loads_with: 30-visualizations.md (chart selection) · 32-card-rhythm.md (peer alignment)
+loads_with: visualizations.md (chart selection) · card-rhythm.md (peer alignment)
 ---
 
 # `<StatBox>` and number formatting

@@ -1,7 +1,7 @@
 ---
 purpose: the Playwright parity harness — three specs, what they assert, how to extend
 canonical_for: end-to-end testing
-loads_with: 15-multi-runtime-seam.md (invariants the harness enforces) · 90-coding-rules.md
+loads_with: multi-runtime-seam.md (invariants the harness enforces) · coding-rules.md
 ---
 
 # Playwright harness

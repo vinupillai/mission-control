@@ -1,7 +1,7 @@
 ---
 purpose: drill-in pages — Session, Replay, Tool, Cost, Project, Decision, Compose, Scan, Seal, E-stop
 canonical_for: detail surfaces
-loads_with: 30-visualizations.md · 12-runtime-adapter.md (parse_replay)
+loads_with: visualizations.md · runtime-adapter.md (parse_replay)
 ---
 
 # Drill-in pages
@@ -70,7 +70,7 @@ The page is now strictly about **time-travel** — most users land here from a r
 - **EventDetail** — for the scrubbed turn, shows full role + content + token count + error text (when present). The first thing on screen for error-link landings.
 - **Playback controls** — play / step / speed selector (1× / 2× / 4× / 8× / per-second).
 
-`parse_replay()` is concept-shaped — Claude's per-line typed records produce the universal `{events, context_fill, truncated}` taxonomy. Future adapters (Codex's session_meta / turn_context / event_msg / response_item rollouts, and others) will land in the same shape via their own adapter's `parse_replay()`. → `12-runtime-adapter.md`.
+`parse_replay()` is concept-shaped — Claude's per-line typed records produce the universal `{events, context_fill, truncated}` taxonomy. Future adapters (Codex's session_meta / turn_context / event_msg / response_item rollouts, and others) will land in the same shape via their own adapter's `parse_replay()`. → `runtime-adapter.md`.
 
 ## `/tool-detail/{tool}` — Per-tool drill
 
@@ -123,7 +123,7 @@ The promotion flow for a candidate technique. Confirm sheet that flips a candida
 
 Wax-coloured danger-zone confirmation. Kills only dispatched children — interactive `claude` sessions in other terminals survive (PID-marker file mechanism, since macOS 12+ blocks env-disclosure at user privilege).
 
-→ `62-permissions-and-security.md` for the PID-marker design.
+→ `security.md` for the PID-marker design.
 
 ## `/author`
 

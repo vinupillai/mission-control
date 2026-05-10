@@ -1,7 +1,7 @@
 ---
 purpose: closing-loop actions — apply, audit, uninstall, the substrate-write contract
 canonical_for: applies, audit log, action confirm sheet
-loads_with: 12-runtime-adapter.md (action_paths) · 62-permissions-and-security.md (write allowlist)
+loads_with: runtime-adapter.md (action_paths) · security.md (write allowlist)
 ---
 
 # Closing-loop actions
@@ -21,7 +21,7 @@ Mission Control isn't a passive observer — when a pattern detector fires (a to
 
 The Codex column shows the target action paths once Codex support ships; today only the Claude Code column is wired.
 
-When `action_paths.<kind>` is `null` for the active runtime, the UI hides the install affordance for that kind. → `12-runtime-adapter.md`.
+When `action_paths.<kind>` is `null` for the active runtime, the UI hides the install affordance for that kind. → `runtime-adapter.md`.
 
 ## The flow
 

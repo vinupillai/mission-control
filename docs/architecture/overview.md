@@ -1,7 +1,7 @@
 ---
 purpose: system shape — how Mission Control's processes, storage, and data flow fit together
 canonical_for: high-level architecture
-loads_with: 11-database-schema.md (tables) · 14-ingest.md (data flow detail) · 15-multi-runtime-seam.md (cross-runtime invariants)
+loads_with: database.md (tables) · ingest-pipeline.md (data flow detail) · multi-runtime-seam.md (cross-runtime invariants)
 ---
 
 # Architecture
@@ -89,7 +89,7 @@ The 120-s lifespan loop walks every active runtime's adapter and calls `adapter.
 3. For changed files: parse → in-memory `RolloutAggregate` / `SessionAggregate` → write rows to `sessions`, `tool_calls`, `session_token_deltas`.
 4. Update `sync_state` with the new `(mtime, size)`.
 
-Only runtimes with `lifecycle_status='active'` participate. A runtime in `inactive`, `discovered`, or `not_detected` is skipped silently. → `13-runtime-lifecycle.md`.
+Only runtimes with `lifecycle_status='active'` participate. A runtime in `inactive`, `discovered`, or `not_detected` is skipped silently. → `runtime-lifecycle.md`.
 
 `force=True` (the per-runtime Rescan button) clears that runtime's `sync_state` rows first, then re-parses every file end-to-end.
 
@@ -113,7 +113,7 @@ The runtime-agnostic endpoints (health, runtimes registry, runtime manifest, syn
 
 WAL mode lets readers proceed without blocking writers — important because the FastAPI handlers may be reading mid-ingest.
 
-Schema details: [`11-database-schema.md`](11-database-schema.md).
+Schema details: [`database.md`](database.md).
 
 ## Runtime adapter pattern
 
@@ -133,7 +133,7 @@ Each AI coding runtime is implemented as one self-contained file under `scripts/
 | `compute_cache_summary(totals, rates)` | Cache-leak summary; concept-shaped. Default = Anthropic style. |
 | `compute_amortization_summary(totals, rates)` | Cache-payback ratio; returns `None` for runtimes without separate cache_create cost. |
 
-Full contract + how to add a new runtime: [`12-runtime-adapter.md`](12-runtime-adapter.md).
+Full contract + how to add a new runtime: [`runtime-adapter.md`](runtime-adapter.md).
 
 ## The manifest seam
 
@@ -174,7 +174,7 @@ Five-layer protection so a tab that requires a capability the runtime doesn't ha
 4. **Command palette (⌘K)** — same filter.
 5. **Route component redirect** — the route component itself redirects to its hub when the capability is absent (deep-link protection).
 
-If you find yourself writing `if (runtime === '<some_id>')` in a component, you're doing it wrong — switch to a capability flag. → `15-multi-runtime-seam.md`.
+If you find yourself writing `if (runtime === '<some_id>')` in a component, you're doing it wrong — switch to a capability flag. → `multi-runtime-seam.md`.
 
 ## Polling cadence per surface
 
@@ -230,4 +230,4 @@ Three Playwright specs assert the multi-runtime invariants on every change:
 
 Run: `cd ui && npx playwright test`.
 
-What each test asserts and how to extend: [`91-playwright-harness.md`](91-playwright-harness.md).
+What each test asserts and how to extend: [`engineering/testing.md`](../engineering/testing.md).

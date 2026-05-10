@@ -1,7 +1,7 @@
 ---
 purpose: the RuntimeAdapter contract and how to add a new runtime
 canonical_for: adapter authoring
-loads_with: 13-runtime-lifecycle.md (user-state layer) · 14-ingest.md (parse + write) · 15-multi-runtime-seam.md (UI invariants)
+loads_with: runtime-lifecycle.md (user-state layer) · ingest-pipeline.md (parse + write) · multi-runtime-seam.md (UI invariants)
 ---
 
 # Runtime adapter contract

@@ -1,7 +1,7 @@
 ---
 purpose: every panel on /harness — Pillar 2, the engineering compounding lens
 canonical_for: Harness hub
-loads_with: 30-visualizations.md · 40-closing-loop.md (apply CTAs)
+loads_with: visualizations.md · closing-loop-actions.md (apply CTAs)
 ---
 
 # Harness hub (`/harness`)

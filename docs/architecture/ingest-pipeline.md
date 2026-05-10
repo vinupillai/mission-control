@@ -1,7 +1,7 @@
 ---
 purpose: how runtime session logs become rows in the Mission Control DB
 canonical_for: ingest pipeline, JSONL parsers, sync_state cursor, OTLP fast path
-loads_with: 11-database-schema.md (target tables) · 12-runtime-adapter.md (per-runtime parsers)
+loads_with: database.md (target tables) · runtime-adapter.md (per-runtime parsers)
 ---
 
 # Ingest pipeline

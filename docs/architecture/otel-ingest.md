@@ -42,7 +42,7 @@ Per the build spec:
 1. **Always return 200.** Even if the entire batch is corrupt. Reason: Claude Code does not retry on 200; any non-200 creates infinite-retry loops.
 2. **Per-row try/except inside the batch.** One bad row drops; the rest persist.
 3. **Drops counted to stderr.** So a regression that's silently dropping all rows is visible from logs.
-4. **Inactive runtimes get rows dropped.** Per `13-runtime-lifecycle.md` — when Claude Code is `inactive`, OTLP rows for it are still 200'd but not persisted.
+4. **Inactive runtimes get rows dropped.** Per `runtime-lifecycle.md` — when Claude Code is `inactive`, OTLP rows for it are still 200'd but not persisted.
 
 ## MCP tool identity
 
