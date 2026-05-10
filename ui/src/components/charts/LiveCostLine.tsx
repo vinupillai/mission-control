@@ -85,27 +85,35 @@ export function LiveCostLine({
   const w = responsive && measuredW > 0 ? measuredW : width;
 
   const { linePath, areaPath, lastX, lastY, latest, peak, peakX, peakY, startTs, endTs } = useMemo(() => {
-    if (!points || points.length === 0) {
+    // Defensive: drop any malformed entries (cost_usd undefined / NaN /
+    // negative — the d3 scale.linear produces NaN coords for those, and
+    // SVG attrs serialise NaN as the literal string "undefined" or
+    // "NaN", tripping the browser's path-parser. Mid-update churn from
+    // SSE poll can momentarily land here.
+    const valid = (points ?? []).filter(
+      (p) => p && typeof p.cost_usd === 'number' && Number.isFinite(p.cost_usd),
+    );
+    if (valid.length === 0) {
       return {
         linePath: '', areaPath: '', lastX: 0, lastY: height, latest: 0,
         peak: 0, peakX: 0, peakY: 0, startTs: '', endTs: '',
       };
     }
-    if (points.length === 1) {
+    if (valid.length === 1) {
       const x = w / 2;
       const y = height / 2;
       return {
         linePath: `M${x},${y} L${x + 0.01},${y}`,
         areaPath: `M0,${height} L${w},${height} Z`,
-        lastX: x, lastY: y, latest: points[0].cost_usd,
-        peak: points[0].cost_usd, peakX: x, peakY: y,
-        startTs: points[0].ts, endTs: points[0].ts,
+        lastX: x, lastY: y, latest: valid[0].cost_usd,
+        peak: valid[0].cost_usd, peakX: x, peakY: y,
+        startTs: valid[0].ts, endTs: valid[0].ts,
       };
     }
-    const maxCost = Math.max(...points.map((p) => p.cost_usd));
-    const minCost = Math.min(...points.map((p) => p.cost_usd));
+    const maxCost = Math.max(...valid.map((p) => p.cost_usd));
+    const minCost = Math.min(...valid.map((p) => p.cost_usd));
     const span = maxCost - minCost || maxCost || 1;
-    const x = scaleLinear().domain([0, points.length - 1]).range([0, w]);
+    const x = scaleLinear().domain([0, valid.length - 1]).range([0, w]);
     const y = scaleLinear()
       .domain([Math.max(0, minCost - span * 0.05), maxCost + span * 0.05])
       .range([height, 0]);
@@ -120,26 +128,29 @@ export function LiveCostLine({
       .y1((d) => y(d.cost_usd))
       .curve(curveCatmullRom.alpha(0.5));
 
-    const last = points[points.length - 1];
+    const last = valid[valid.length - 1];
     let peakIdx = 0;
-    for (let i = 1; i < points.length; i++) {
-      if (points[i].cost_usd > points[peakIdx].cost_usd) peakIdx = i;
+    for (let i = 1; i < valid.length; i++) {
+      if (valid[i].cost_usd > valid[peakIdx].cost_usd) peakIdx = i;
     }
     return {
-      linePath: line(points) ?? '',
-      areaPath: area(points) ?? '',
-      lastX: x(points.length - 1),
+      linePath: line(valid) ?? '',
+      areaPath: area(valid) ?? '',
+      lastX: x(valid.length - 1),
       lastY: y(last.cost_usd),
       latest: last.cost_usd,
-      peak: points[peakIdx].cost_usd,
+      peak: valid[peakIdx].cost_usd,
       peakX: x(peakIdx),
-      peakY: y(points[peakIdx].cost_usd),
-      startTs: points[0].ts,
+      peakY: y(valid[peakIdx].cost_usd),
+      startTs: valid[0].ts,
       endTs: last.ts,
     };
   }, [points, w, height]);
 
-  if (!points || points.length === 0) {
+  // Empty state — driven by the same validity filter the geometry uses,
+  // so any all-malformed input also falls through to "warming up…"
+  // rather than reaching the SVG with empty path strings.
+  if (!linePath) {
     return (
       <div
         ref={wrapRef}

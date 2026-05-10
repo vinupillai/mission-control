@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "test:parity": "playwright test tests/runtime-parity.spec.ts",
+    "test:responsive": "playwright test tests/runtime-responsive.spec.ts",
     "test:report": "playwright show-report"
   },
   "dependencies": {

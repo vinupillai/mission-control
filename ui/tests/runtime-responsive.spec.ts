@@ -199,6 +199,12 @@ for (const vp of VIEWPORTS) {
           document.body.querySelectorAll('*').forEach((parent) => {
             const cs = window.getComputedStyle(parent);
             if (cs.overflowX !== 'hidden') return;
+            // Skip `truncate`-style elements — Tailwind's `truncate` sets
+            // `text-overflow: ellipsis` + `white-space: nowrap` +
+            // `overflow: hidden`. The clip is intentional (the ellipsis
+            // tells the user the text was abbreviated). It would otherwise
+            // produce a flood of false positives on every name column.
+            if (cs.textOverflow === 'ellipsis') return;
             if (parent.scrollWidth <= parent.clientWidth + 1) return;
             // Find the offending child
             const parentRight = parent.getBoundingClientRect().right;

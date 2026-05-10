@@ -206,12 +206,22 @@ function PrimitiveChip({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
-          type="button"
+        {/* div + role="button" rather than <button> because the card embeds
+            an Install <Button> for a separate action. Nesting <button>
+            inside <button> is invalid HTML (validateDOMNesting warning). */}
+        <div
+          role="button"
+          tabIndex={0}
           onClick={onClick}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onClick();
+            }
+          }}
           className={cn(
-            'group flex w-[220px] flex-shrink-0 flex-col gap-1.5 rounded-md border bg-card p-2.5 text-left',
-            'transition-all hover:border-foreground/30',
+            'group flex w-[220px] flex-shrink-0 cursor-pointer flex-col gap-1.5 rounded-md border bg-card p-2.5 text-left',
+            'transition-all hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
             tone.border,
             tone.background,
           )}
@@ -276,7 +286,7 @@ function PrimitiveChip({
               </Button>
             )}
           </div>
-        </button>
+        </div>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-xs">
         <div className="space-y-1 text-[11px]">

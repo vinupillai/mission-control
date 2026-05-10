@@ -6,10 +6,13 @@ loads_with: multi-runtime-seam.md (invariants the harness enforces) · coding-ru
 
 # Playwright harness
 
-Three spec files under `ui/tests/`. Together they enforce the multi-runtime invariants on every change.
+Four spec files under `ui/tests/`. Together they enforce the multi-runtime + responsive invariants on every change.
 
 ```bash
-cd ui && npx playwright test
+cd ui && npm test                   # all four specs
+cd ui && npm run test:parity        # runtime-parity.spec.ts only
+cd ui && npm run test:responsive    # runtime-responsive.spec.ts only
+cd ui && npm run test:report        # open the HTML report
 ```
 
 Uses the user's installed Chrome (`channel: 'chrome'` in `playwright.config.ts`) — the bundled chromium-headless-shell needs macOS 12+; this codebase is macOS-11 compatible.
@@ -66,6 +69,21 @@ The earlier specs seed localStorage via `addInitScript` BEFORE the page module l
 - Asserts the brand AND localStorage still match the chosen runtime.
 
 If `preferences.ts` ever gets a new key without a corresponding `migrate()` clause, this test catches it on the next switcher-driven reload.
+
+## `runtime-responsive.spec.ts` — three-viewport layout sweep
+
+Visits every top-level surface at three viewports — mobile (375×812), tablet (768×1024), desktop (1440×900) — and runs four checks. The dashboard was built desktop-first; this spec is the evidence-gathering pass that tells us which screens break at each width and what kind of breakage it is.
+
+For each surface × viewport (19 × 3 = 57 screens):
+
+- **horizontal-overflow** — `documentElement.scrollWidth > clientWidth` is the smoking gun for "the page horizontally scrolls". Walks the DOM to surface the widest offenders so the report names which components broke containment, deduped by tag+class signature.
+- **content-clipped** — content trapped inside an `overflow-x: hidden` parent that's wider than the parent. Covers the failure mode `horizontal-overflow` misses because `AppShell.tsx` carries `overflow-x-hidden` on the main container, suppressing page-level scroll even when interior content would otherwise overflow. Walks every `overflow-x: hidden` element, checks if any direct child's right edge exceeds the parent's, and reports the overflow in pixels. Excludes `overflow-x: auto`/`scroll` containers — those are intentional scroll lanes (the marker strip in Replay, the Charter primitive rows in `DoctrinePrimitives.tsx`).
+- **no-sidebar-toggle** (mobile only) — verifies that at 375px width the desktop `<Sidebar>` collapses and a mobile trigger button is visible. Catches custom shells that bypassed shadcn's mobile sheet.
+- **error-boundary** / **console-error** — same checks the desktop parity harness applies, repeated at each viewport. Catches components that throw at smaller widths (e.g. a ResizeObserver that divides by zero below a threshold).
+
+Findings collected across the full sweep and written to `test-results/responsive-findings.md` as a markdown report with a per-viewport breakdown grouped by finding kind, a cross-viewport summary table (which surfaces break at which widths), and a "How to read" key explaining each finding type.
+
+Screenshots at `test-results/responsive/<viewport>/<surface>.png` are the gold-standard source of truth for visual review.
 
 ## Bug classes the harness catches
 

@@ -32,16 +32,22 @@ export function Sparkline({
   fill = false,
 }: Props) {
   const { line, fillPath, lastX, lastY } = useMemo(() => {
-    if (values.length === 0) return { line: '', fillPath: '', lastX: 0, lastY: 0 };
-    const max = Math.max(...values, 1);
-    const min = Math.min(...values, 0);
+    // Defensive: drop non-finite entries (undefined / NaN / Infinity).
+    // SSE updates and stale-data states can momentarily land here, and
+    // the d3-style `Math.max(...[NaN])` produces NaN coords that
+    // serialise into the SVG path attribute as "NaN" / "undefined" —
+    // the browser flags the path as invalid (`<path d="undefined">`).
+    const valid = (values ?? []).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    if (valid.length === 0) return { line: '', fillPath: '', lastX: 0, lastY: 0 };
+    const max = Math.max(...valid, 1);
+    const min = Math.min(...valid, 0);
     const span = max - min || 1;
-    const stepX = values.length > 1 ? width / (values.length - 1) : 0;
+    const stepX = valid.length > 1 ? width / (valid.length - 1) : 0;
 
     let line = '';
     let lastX = 0;
     let lastY = 0;
-    values.forEach((v, i) => {
+    valid.forEach((v, i) => {
       const x = i * stepX;
       const y = height - ((v - min) / span) * height;
       line += i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)}` : ` L${x.toFixed(1)},${y.toFixed(1)}`;
@@ -55,7 +61,10 @@ export function Sparkline({
     return { line, fillPath, lastX, lastY };
   }, [values, width, height]);
 
-  if (values.length === 0) {
+  // Empty state — driven by the validity-filtered output, so an
+  // all-malformed input also falls through to the placeholder rather
+  // than reaching the SVG with empty path strings.
+  if (!line) {
     return (
       <div
         className={cn(

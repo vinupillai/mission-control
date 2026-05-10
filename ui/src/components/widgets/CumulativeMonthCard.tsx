@@ -155,12 +155,20 @@ function ProjectionChart({ data }: { data: CumulativeResponse }) {
     const buildPath = (
       pts: { x: number; y: number }[],
       yShift = 0,
-    ) => pts.length === 0 ? '' : pts.reduce(
-      (acc, p, i) => acc + (i === 0
-        ? `M${p.x.toFixed(1)},${(p.y + yShift).toFixed(1)}`
-        : ` L${p.x.toFixed(1)},${(p.y + yShift).toFixed(1)}`),
-      '',
-    );
+    ) => {
+      // Defensive: drop any NaN/Infinity coords. Mid-data-load races
+      // can briefly produce undefined cum_cost / day_offset; serialising
+      // those to the d attribute yields invalid SVG ("undefined" /
+      // "NaN") and the browser flags the path.
+      const valid = pts.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (valid.length === 0) return '';
+      return valid.reduce(
+        (acc, p, i) => acc + (i === 0
+          ? `M${p.x.toFixed(1)},${(p.y + yShift).toFixed(1)}`
+          : ` L${p.x.toFixed(1)},${(p.y + yShift).toFixed(1)}`),
+        '',
+      );
+    };
 
     const pastPts = data.past.map((d) => ({ x: xAt(d.day_offset), y: toY(d.cum_cost) }));
     const todayPtsRaw = data.forecast.today_rate.path.map((p) => ({ x: xAt(p.day_offset), y: toY(p.cum_cost) }));
