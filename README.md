@@ -21,7 +21,11 @@
 
 <div align="center">
 
-![Mission Control — Today hub at desktop width, populated, dark mode](docs/_screenshots/hero/dashboard-full.png)
+![Mission Control — Today hub, chunk 1: hero, KPI tiles, suggested actions](docs/_screenshots/hero/01.png)
+![Mission Control — Today hub, chunk 2: KPI strip + Activity heatmap + 60-day trajectory](docs/_screenshots/hero/02.png)
+![Mission Control — Today hub, chunk 3: Live session + cache strategy + Model fit](docs/_screenshots/hero/03.png)
+![Mission Control — Today hub, chunk 4: Where tokens went + Patterns from today](docs/_screenshots/hero/04.png)
+![Mission Control — Today hub, chunk 5: Activity timeline + Recent sessions](docs/_screenshots/hero/05.png)
 
 </div>
 

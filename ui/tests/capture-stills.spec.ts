@@ -16,6 +16,20 @@ import { captureViewportChunks } from './_capture-utils';
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
+// ─── Hero ───────────────────────────────────────────────────────────
+
+test('hero', async ({ page }) => {
+  // README flagship — same /today URL, separate output dir so the
+  // README's chunk references stay decoupled from the in-doc Today
+  // hub stills (different cropping intent in the future is possible
+  // without re-touching the README).
+  await captureViewportChunks(page, {
+    url: '/today',
+    outDir: 'hero',
+    maxPlaceholders: 0,
+  });
+});
+
 // ─── Hub overviews ──────────────────────────────────────────────────
 
 test('today', async ({ page }) => {
