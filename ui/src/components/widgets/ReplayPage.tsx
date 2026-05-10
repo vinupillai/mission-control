@@ -146,102 +146,48 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
   // the structural parent — is the right destination.
   const backFallback = () => { navigate({ to: `/session/${id}` }); };
 
-  // "Events since last seen" — per-session counter for new events.
-  //
-  // Two behaviours overlay:
-  //   - On mount / on tab refocus: badge shows "events arrived while you
-  //     were away" (cross-visit / cross-focus delta).
-  //   - While the user is on the screen and SSE delivers a fresh batch:
-  //     badge shows "events that arrived in this refresh" (per-update
-  //     delta from the previous SSE tick).
+  // "Last seen" arrow — visual marker on the event timeline at the index
+  // of the last event the user saw on their previous visit. Replaces the
+  // earlier numeric counter, which was hard to interpret. The arrow is
+  // a fixed reference point: events to the LEFT are ones the user has
+  // already seen; events to the RIGHT are new since their last visit.
   //
   // Mechanics:
-  //   - `lastIndexRef` is the anchor — the events.length value at the
-  //     last "refresh" (mount / SSE update / focus return). The badge
-  //     always shows `current - lastIndexRef`.
-  //   - On every data update while VISIBLE, the anchor advances to the
-  //     new latest (per the spec: "the index keeps resetting to latest")
-  //     and localStorage is updated so cross-visit reads stay correct.
-  //   - While the tab is HIDDEN, the anchor is frozen so the absence
-  //     delta is accurate when the user returns. Browsers throttle SSE
-  //     in background tabs, but events that DO arrive get accumulated
-  //     against the frozen anchor — without freezing, the badge would
-  //     only show the most recent batch's size on return.
+  //   - On mount, read the stored count from localStorage. lastSeenIdx
+  //     is `stored - 1` (the index of the last event they saw). Stays
+  //     frozen for the duration of this visit.
+  //   - On unmount or visibility HIDDEN, write the current events.length
+  //     to localStorage so the next visit's arrow lands on the right
+  //     event (the last one this visit saw).
+  //   - First-ever visit: lastSeenIdx is null; no arrow rendered.
   const SEEN_KEY = `mc:replay-seen:${id}`;
-  const [eventsSinceLastSeen, setEventsSinceLastSeen] = useState<number | null>(null);
   const eventsLengthRef = useRef(0);
-  const lastIndexRef = useRef<number | null>(null);
-  const isVisibleRef = useRef(
-    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true,
-  );
   useEffect(() => { if (data) eventsLengthRef.current = data.events.length; }, [data?.events.length]);
 
-  const dataReady = data != null;
-  // First-paint: read stored anchor, compute initial absence delta, then
-  // advance the anchor (and storage) to the current latest.
-  useEffect(() => {
-    if (!dataReady || lastIndexRef.current != null) return;
-    const current = eventsLengthRef.current;
+  const [lastSeenIdx] = useState<number | null>(() => {
     try {
-      const stored = localStorage.getItem(SEEN_KEY);
-      if (stored == null) {
-        setEventsSinceLastSeen(null);  // first-ever visit — suppress badge
-      } else {
-        const lastSeen = parseInt(stored, 10) || 0;
-        const delta = Math.max(0, current - lastSeen);
-        setEventsSinceLastSeen(delta > 0 ? delta : null);
-      }
-      lastIndexRef.current = current;
-      localStorage.setItem(SEEN_KEY, String(current));
+      const v = localStorage.getItem(SEEN_KEY);
+      if (v == null) return null;
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) && n > 0 ? n - 1 : null;
     } catch {
-      lastIndexRef.current = current;
-      setEventsSinceLastSeen(null);
+      return null;
     }
-  }, [SEEN_KEY, dataReady]);
+  });
 
-  // Per-update delta. Fires on every data refresh (SSE tick); shows the
-  // events that arrived since the previous refresh; advances the anchor.
-  // Frozen while the tab is hidden so the absence delta works on return.
+  // Persist current count when the user leaves (unmount or tab hidden)
+  // so the next visit's arrow shows where they were now.
   useEffect(() => {
-    if (!dataReady) return;
-    if (lastIndexRef.current == null) return;
-    if (!isVisibleRef.current) return;
-    const current = eventsLengthRef.current;
-    if (current === lastIndexRef.current) return;
-    const delta = Math.max(0, current - lastIndexRef.current);
-    if (delta > 0) {
-      setEventsSinceLastSeen(delta);
-      lastIndexRef.current = current;
-      try { localStorage.setItem(SEEN_KEY, String(current)); } catch {}
+    function persist() {
+      try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
     }
-  }, [data?.events.length, dataReady]);
-
-  // Visibility: gate the anchor-advance while hidden so cumulative
-  // absence events are counted correctly on return. On HIDDEN→VISIBLE,
-  // run one synthetic delta-pass against the frozen anchor.
-  useEffect(() => {
     function onVis() {
-      const becameVisible = document.visibilityState === 'visible';
-      if (becameVisible && !isVisibleRef.current && lastIndexRef.current != null) {
-        const current = eventsLengthRef.current;
-        const delta = Math.max(0, current - lastIndexRef.current);
-        if (delta > 0) {
-          setEventsSinceLastSeen(delta);
-          lastIndexRef.current = current;
-          try { localStorage.setItem(SEEN_KEY, String(current)); } catch {}
-        }
-      }
-      isVisibleRef.current = becameVisible;
+      if (document.visibilityState === 'hidden') persist();
     }
     document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [SEEN_KEY]);
-
-  // Unmount: persist the current count so the next visit (after
-  // navigation away) computes the absence delta correctly.
-  useEffect(() => {
     return () => {
-      try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
+      document.removeEventListener('visibilitychange', onVis);
+      persist();
     };
   }, [SEEN_KEY]);
 
@@ -257,7 +203,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
       hoverIdx={hoverIdx}
       onHover={setHoverIdx}
       filter={filter}
-      eventsSinceLastSeen={eventsSinceLastSeen}
+      lastSeenIdx={lastSeenIdx}
       onToggleFilter={(k) => {
         setFilter((cur) => {
           const next = new Set(cur);
@@ -282,7 +228,7 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
 function ReplayBody({
   data, selectedIdx, onSelect, hoverIdx, onHover, filter, onToggleFilter,
   playing, onTogglePlay, speed, onSpeed, evt, backFallback,
-  maxEvents, onMaxEventsChange, loading, eventsSinceLastSeen,
+  maxEvents, onMaxEventsChange, loading, lastSeenIdx,
 }: {
   data: SessionReplay;
   selectedIdx: number;
@@ -300,7 +246,7 @@ function ReplayBody({
   maxEvents: MaxEventsOption;
   onMaxEventsChange: (n: MaxEventsOption) => void;
   loading: boolean;
-  eventsSinceLastSeen: number | null;
+  lastSeenIdx: number | null;
 }) {
   // Composition is precomputed once per session — O(N) build → O(1) reads.
   // This is THE hot path during play / scrub. Without this, every tick
@@ -333,7 +279,7 @@ function ReplayBody({
         onTogglePlay={onTogglePlay}
         speed={speed}
         onSpeed={onSpeed}
-        eventsSinceLastSeen={eventsSinceLastSeen}
+        lastSeenIdx={lastSeenIdx}
       />
       {evt && <EventDetail evt={evt} index={selectedIdx} total={data.events.length} />}
     </div>
@@ -717,7 +663,7 @@ function buildCompositionTable(events: ReplayEvent[]): CompositionRow[][] {
 
 function FillAndTimeline({
   data, insights, compositionTable, selectedIdx, onSelect, hoverIdx, onHover, filter, onToggleFilter,
-  playing, onTogglePlay, speed, onSpeed, eventsSinceLastSeen,
+  playing, onTogglePlay, speed, onSpeed, lastSeenIdx,
 }: {
   data: SessionReplay;
   insights: MarkerInsight[];
@@ -732,7 +678,7 @@ function FillAndTimeline({
   onTogglePlay: () => void;
   speed: number;
   onSpeed: (n: number) => void;
-  eventsSinceLastSeen: number | null;
+  lastSeenIdx: number | null;
 }) {
   const events = data.events;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1052,10 +998,10 @@ function FillAndTimeline({
 
             <div
               ref={scrollRef}
-              className="overflow-x-auto overflow-y-hidden"
+              className="overflow-x-auto overflow-y-visible"
               onMouseLeave={() => onHover(null)}
             >
-              <div className="flex gap-px pb-1">
+              <div className="flex gap-px pt-4 pb-1">
                 {events.map((e, i) => (
                   <EventMarker
                     key={i}
@@ -1066,6 +1012,7 @@ function FillAndTimeline({
                     selected={i === selectedIdx}
                     hovered={i === hoverIdx}
                     dimmed={!filter.has(e.kind)}
+                    lastSeen={lastSeenIdx != null && i === lastSeenIdx}
                     onSelect={onSelect}
                     onHover={onHover}
                   />
@@ -1078,13 +1025,8 @@ function FillAndTimeline({
             <span className="num">
               event {selectedIdx + 1} / {formatCount(events.length)}
             </span>
-            <span className="num inline-flex items-baseline gap-2">
+            <span className="num">
               {events[selectedIdx] ? new Date(events[selectedIdx].ts).toLocaleString() : ''}
-              {eventsSinceLastSeen != null && eventsSinceLastSeen > 0 && (
-                <span className="text-chart-2/90">
-                  (Events since last seen: {formatCount(eventsSinceLastSeen)})
-                </span>
-              )}
             </span>
             <span className="num">
               {Math.round(((selectedIdx + 1) / events.length) * 100)}%
@@ -1486,7 +1428,7 @@ function FillChart({
 // `selected`/`hovered`/`dimmed` props change actually re-render.
 const EventMarker = memo(_EventMarker);
 function _EventMarker({
-  evt, idx, selected, hovered, dimmed, onSelect, onHover,
+  evt, idx, selected, hovered, dimmed, lastSeen, onSelect, onHover,
 }: {
   evt: ReplayEvent;
   idx: number;
@@ -1495,6 +1437,7 @@ function _EventMarker({
   selected: boolean;
   hovered: boolean;
   dimmed: boolean;
+  lastSeen?: boolean;
   onSelect: (idx: number) => void;
   onHover: (idx: number | null) => void;
 }) {
@@ -1506,23 +1449,31 @@ function _EventMarker({
   // used to surface. Hovering still updates `focusIdx` (see onMouseEnter)
   // so the chart panel reflects this event's instant.
   return (
-    <button
-      type="button"
-      data-idx={idx}
-      onClick={() => onSelect(idx)}
-      onMouseEnter={() => onHover(idx)}
-      onFocus={() => onHover(idx)}
-      aria-label={`Event ${idx + 1} · ${evt.kind}`}
-      className={cn(
-        'shrink-0 transition-all',
-        'h-9 w-1.5 rounded-sm',
-        isError ? 'bg-destructive' : meta.bg,
-        selected && 'ring-2 ring-offset-2 ring-offset-background ring-foreground/60 h-12',
-        !selected && hovered && 'ring-1 ring-foreground/40 h-10',
-        dimmed && !selected && 'opacity-15',
-        !selected && !dimmed && 'opacity-80 hover:opacity-100 hover:scale-y-110',
+    <span className="relative shrink-0">
+      {lastSeen && (
+        <ArrowDown
+          aria-label="Last seen on previous visit"
+          className="pointer-events-none absolute left-1/2 -top-3.5 h-3 w-3 -translate-x-1/2 text-chart-2 drop-shadow-[0_0_3px_hsl(var(--background))]"
+        />
       )}
-    />
+      <button
+        type="button"
+        data-idx={idx}
+        onClick={() => onSelect(idx)}
+        onMouseEnter={() => onHover(idx)}
+        onFocus={() => onHover(idx)}
+        aria-label={`Event ${idx + 1} · ${evt.kind}`}
+        className={cn(
+          'block transition-all',
+          'h-9 w-1.5 rounded-sm',
+          isError ? 'bg-destructive' : meta.bg,
+          selected && 'ring-2 ring-offset-2 ring-offset-background ring-foreground/60 h-12',
+          !selected && hovered && 'ring-1 ring-foreground/40 h-10',
+          dimmed && !selected && 'opacity-15',
+          !selected && !dimmed && 'opacity-80 hover:opacity-100 hover:scale-y-110',
+        )}
+      />
+    </span>
   );
 }
 
