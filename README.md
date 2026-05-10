@@ -1,115 +1,273 @@
+<div align="center">
+
 # Mission Control
 
-A local-only dashboard that observes AI coding runtimes — **Claude Code**, **Codex**, and any future adapter — running on your machine. Two-process system, single SQLite file, no cloud, no auth, no network egress.
+**Local-first observability for AI coding runtimes.**
 
-> **First time?** `./install.sh && mc serve`. Open `http://127.0.0.1:8765/`. The first-run flow walks you through adding a runtime. → [docs/getting-started/](docs/getting-started/) for details.
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Endpoints](https://img.shields.io/badge/API_Endpoints-85-blue)](docs/reference/api.md)
+[![Routes](https://img.shields.io/badge/UI_Routes-24-purple)](docs/features/)
+[![Runtimes](https://img.shields.io/badge/Runtimes-Claude_Code_·_Codex-orange)](docs/architecture/runtime-adapter.md)
+[![License](https://img.shields.io/badge/License-Personal-red)](#license)
 
----
+*The dashboard your AI coding agent runs against — running on your laptop, not someone's cloud.*
+*One SQLite file. Zero egress. Two adapters today, any number tomorrow.*
 
-## Documentation
-
-| Section                                                | What it covers                                                                                                |
-| :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| [Documentation home →](docs/)                          | The story; links to every section                                                                             |
-| [Getting started →](docs/getting-started/)             | Install, first run, OTLP wiring                                                                               |
-| [Features →](docs/features/)                           | Every hub, every screen, every widget — what it shows and how to read it                                      |
-| [Architecture →](docs/architecture/)                   | System shape, runtime adapter, database, ingest pipeline, visualisation grammar                               |
-| [Reference →](docs/reference/)                         | API endpoint catalogue, glossary                                                                              |
-| [Operations →](docs/operations/)                       | Day-to-day commands, the [`mc` CLI](docs/operations/cli.md), security posture                                 |
-| [Engineering →](docs/engineering/)                     | Coding rules, Playwright test harness                                                                         |
-
-Every screen, every feature, every endpoint is reachable in **at most 2 clicks** — root README → section → doc.
+</div>
 
 ---
 
-## CLI cheat sheet
+## The Problem
 
-`./install.sh` symlinks `mc` into `~/.local/bin/` and registers a launchd
-plist so the server is already running. Common commands:
+Every commercial AI observability vendor asks for the same thing: send us your prompts, your completions, your token counts, your costs — every request, in real time. They give you dashboards.
 
-```bash
-mc service status       # is the launchd-managed server up + responding?
-mc service logs -f      # tail /tmp/mission-control-server.{log,err}
-mc service restart      # cycle the running server (after `git pull`)
-mc doctor               # 7 health checks; exits non-zero on red
-mc status               # server + sync + runtimes overview
-mc summary --range 7d   # KPIs for the active runtime
-mc -r codex sessions    # observe a different runtime
-mc --json doctor | jq   # everything supports --json for scripting
-```
+For a hobbyist, that's fine. For a developer paying $50–$500/month in LLM bills who wants to *understand* the bill, it's a black box behind someone else's auth. For a regulated team, it's a third-party processor problem the compliance review will catch eventually.
 
-Full reference: [docs/operations/cli.md](docs/operations/cli.md).
+Mission Control is the architectural inverse: a single-process FastAPI runtime, a single SQLite file on your filesystem, a UI bundle served from the same port. It reads the JSONL session logs your AI runtime already writes. It produces the dashboard you wish your AI runtime had.
 
----
+## What is Mission Control?
 
-## What it does (one screen)
+A local-only observability dashboard for AI coding runtimes. Reads `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) and `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (Codex) every 10 seconds. Aggregates into a single SQLite database. Renders five hubs of analysis. Writes back into your runtime substrate when you want it to.
 
-```
-                    ┌─── Today      daily landing — "what changed, what to act on"
-                    │
-                    ├─── Live       right-now — in-flight session pulse + attention
-                    │
-   workspace ──────┼─── Context    Pillar 1 — context-window health, decay, cache
-   switcher        │
-                    ├─── Harness    Pillar 2 — engineering scaffolding (7 components)
-                    │
-                    └─── Library    sealed knowledge + patterns + history
+- **Local-first by construction** — single process on `127.0.0.1:8765`, single SQLite file at `~/.mission-control/mission-control.db`, no telemetry, no external dependencies, no network egress
+- **Multi-runtime by design** — Claude Code and Codex today; Gemini CLI or any future runtime is one new adapter file in `scripts/runtimes/` plus one line in `registry.py`
+- **Closing-loop actions** — write skills, hooks, sub-agents, slash commands, and CLAUDE.md / AGENTS.md from inside the dashboard, with an audit log
 
-   Plus: Engineer 360° (opt-in monthly diary-style reports), closing-loop actions
-   (write skills/hooks/agents/memory/CLAUDE.md from the dashboard), and the
-   Discovery surface for adding/removing runtimes.
-```
-
-Workspace switcher pivots every screen onto the active runtime. Codex's tool-cost numbers don't pool with Claude's. Each runtime is a single adapter file under `scripts/runtimes/`.
-
----
-
-## Quick start
+## Quick Start
 
 ```bash
 git clone <repo> mission-control
 cd mission-control
 ./install.sh
-mc serve
+```
 
-# In another terminal
+```
+  Mission Control · install
+  ✓ Python 3.13 detected
+  ✓ Data dir created at ~/.mission-control/
+  ✓ pip install -r requirements.txt
+  ✓ npm install + vite build → ui/dist (1.3 MB)
+  ✓ Symlinked mc → ~/.local/bin/mc
+  ✓ Loaded com.missioncontrol.server (launchd)
+  ✓ Server is up at http://127.0.0.1:8765/
+```
+
+```bash
 open http://127.0.0.1:8765/
 ```
 
-`./install.sh` is idempotent — Python deps, npm build, `mc` symlink, optional launchd plist. `mc serve` starts uvicorn and serves the dashboard at the same port; auto-builds `ui/dist/` on first run.
+That's it. The launchd plist keeps the server alive across reboots; `mc service stop` if you want it off. For dev mode (separate Vite HMR server), see [Quickstart](docs/getting-started/quickstart.md).
 
-First-run flow + dev mode (separate Vite HMR): → [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md).
+## Where Do I Start?
 
----
+| I want to... | Go to |
+|---|---|
+| Get running in 5 minutes | [Quickstart](docs/getting-started/quickstart.md) |
+| Understand what every screen shows | [Features](docs/features/) |
+| Look up a specific CLI command | [`mc` CLI reference](docs/operations/cli.md) |
+| Look up an API endpoint | [API reference](docs/reference/api.md) |
+| Understand the runtime adapter pattern | [Runtime adapter](docs/architecture/runtime-adapter.md) |
+| Wire OTEL ingest from Claude Code | [OTLP ingest](docs/architecture/otel-ingest.md) |
+| Add a new runtime (Gemini CLI etc.) | [Multi-runtime seam](docs/architecture/multi-runtime-seam.md) |
+| Write skills / hooks / agents from the UI | [Closing-loop actions](docs/features/closing-loop-actions.md) |
+| See per-session model recommendations | [Model fit](docs/features/model-fit.md) |
+| Run a what-if cost simulation | [Rates](docs/features/rates.md) |
+| Generate a monthly behavioural report | [Engineer 360°](docs/features/engineer-360.md) |
+| Read the SQL schema | [Database](docs/architecture/database.md) |
+| Understand the SSE push pipeline | [Event stream](docs/architecture/event-stream.md) |
+| Run the parity test harness | [Engineering · testing](docs/engineering/testing.md) |
+| Back up / wipe the database | [Day-to-day operations](docs/operations/day-to-day.md) |
+
+## Key Features
+
+| Feature | Description |
+|---------|-------------|
+| **5 hubs** | Today (daily landing) · Live (right-now) · Context (Pillar 1 — context-window health) · Harness (Pillar 2 — engineering scaffolding) · Library (patterns + history + receipts) |
+| **24 routes, 50 widgets** | Hub tabs, drill-pages (session, replay, tool, project, cost), system surfaces, ceremonial reports |
+| **85 API endpoints** | One FastAPI app, raw SQL only, mandatory `?runtime=` query parameter on every data endpoint |
+| **2 runtime adapters** | Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`); registered in `runtimes/registry.py` |
+| **Manifest-driven UI** | `RuntimeManifest` carries `vocab`, `substrate`, `action_paths`, `capabilities` — components never inspect runtime ids |
+| **JSONL ingest** | 10s polling loop, mtime-aware incremental parse, per-row try/except (no batch poisoning) |
+| **OTLP/HTTP ingest** | `POST /v1/logs` and `POST /v1/metrics` accept Claude Code's OTEL stream; always returns 200 |
+| **SSE push pipeline** | 22 event types stream from server to UI; React Query cache patches via `setQueryData` |
+| **Replay scrubber** | Per-session event timeline with composition stack, cost line, burn ribbon, "you are here" arrow + edge pill |
+| **Model fit** | Per-session tier classifier (rule cascade or trained) + retro-savings rollup at day-of rates + calibration toggle |
+| **What-if simulator** | Pick a model, pick a date range, see cost delta against history — counterfactuals in seconds |
+| **Patterns intelligence** | Forensic detector pipeline — extract candidates, cluster, score, present in Library |
+| **Closing-loop actions** | Apply / Audit / Uninstall — write skills, hooks, sub-agents, commands, memory files into your runtime substrate |
+| **Engineer 360°** | Opt-in monthly report — paged diary view, map-reduce LLM pipeline, one-click SDK install |
+| **Rate cards** | LiteLLM + vendor + manual override; per-runtime scope, change log, vendor URL backed |
+| **`mc` CLI** | 17 subcommands, stdlib-only, `--json` everywhere, scripts against the same FastAPI server |
+| **launchd-managed server** | `KeepAlive=true` plist registered at install; `mc service status / restart / logs` to control |
+| **Parity harness** | 4 Playwright specs walk every surface × every runtime; catches vendor leaks, capability gates, persistence bugs |
+| **Charts as design** | One paradigm per question — number, sparkline, donut, ranked bar, heatmap, streamgraph, bubble, waterfall, timeline |
+| **Number discipline** | `lib/format.ts` auto-tiers currency above $10K, 2-dp duration, locale grouping; never inline `toFixed` |
+
+## Construction Waves
+
+Mission Control was built in deliberate construction phases. Each wave shipped working code — no stubs, no "coming soon."
+
+| Wave | Theme | What it Delivered |
+|------|-------|-------------------|
+| **0** | Foundation | Repo bootstrap, four-table SQLite schema (sessions, events, tool_calls, daily_token_rollup), append-only events trigger, WAL-mode connection opener |
+| **1** | Sync pipeline | Claude Code JSONL discoverer + parser, watermarked sync runner, single-flight 120s scheduler (later tightened to 10s) |
+| **2** | API + UI shell | Pattern-matching HTTP router, `/api/sessions` + detail endpoints, dark-themed React shell, sessions table + token chart |
+| **3** | OTLP ingest | Schema v2 (deadletter, cost_ledger_daily, model_pricing), JSON OTLP parser, namespace router with per-row failure isolation, always-200 fault tolerance |
+| **4** | Runtime adapter | `RuntimeAdapter` base class, registry, manifest seam, Claude Code adapter promoted from inline parsing |
+| **5** | Multi-runtime | Codex adapter, capability flags, vocab-driven labels, mandatory `runtime=` query parameter on every endpoint, parity Playwright harness |
+| **6** | Harness hub | Component-aligned IA — Charter / Loop / Tools / MCP / Skills / Sub-agents / Persistence / Context tabs, leverage-scoring YAML loader |
+| **7** | Replay redesign | Composition stack, stacked context-fill chart, phase strip, cost overlay, diagnostics, scrubber, last-seen arrow + offscreen pill |
+| **8** | Rates + simulator | `/rates` page with LiteLLM + vendor + manual sources, manual override scope filter, what-if cost simulator on Today |
+| **9** | Model fit | Per-session tier classifier (rule cascade, trained option), retro-savings rollup at day-of rates, calibration toggle, signal expansion |
+| **10** | Closing-loop | Apply / Audit / Uninstall sheet, substrate-write allowlist, write paths from `manifest.action_paths`, audit log surfacing receipts |
+| **11** | Engineer 360° | Opt-in monthly behavioural reports, paged diary view, map-reduce LLM synthesis pipeline, one-click SDK install |
+| **12** | SSE push | 22 event types streamed live; React Query cache-patcher via `setQueryData`; LiveChip gains No Activity idle state; replaces poll-only cadence |
+| **13** | Polish + install | launchd plist, `mc` CLI (17 subcommands, stdlib-only), idempotent `install.sh`, `mc doctor` health checks, formatCost auto-tier, sidebar live pulse |
+
+Every wave has its own commits (132 `feat:` commits across 240 total) and its own docs section. The dashboard is hand-crafted, not LLM-generated — see [coding rules](docs/engineering/coding-rules.md).
+
+## Architecture
+
+```
+                        ~/.claude/projects/<hash>/<sid>.jsonl   ←── runtime writes
+                        ~/.codex/sessions/YYYY/MM/DD/*.jsonl    ←── runtime writes
+                                       │
+                                       ▼
+                         ┌─────────────────────────────┐
+                         │  Runtime adapters           │   one file per runtime
+                         │  scripts/runtimes/*.py      │   self-register in registry.py
+                         └──────────────┬──────────────┘
+                                        │  parse → ingest
+                                        ▼
+        ┌────────────────────────────────────────────────────────────┐
+        │  FastAPI · 127.0.0.1:8765 · scripts/server.py              │
+        │                                                            │
+        │  • JSONL sync loop (10s)                                   │
+        │  • OTLP ingest /v1/logs /v1/metrics  (always 200)         │
+        │  • 85 /api/* endpoints — raw SQL on SQLite WAL            │
+        │  • SSE /api/events stream — 22 event types                │
+        │  • Static mount of ui/dist/ with SPA fallback             │
+        └─────────────┬───────────────────────────────┬──────────────┘
+                      │                               │
+                      ▼                               ▼
+        ┌─────────────────────────┐    ┌──────────────────────────────┐
+        │  ~/.mission-control/    │    │  React 18 + TanStack Router  │
+        │  mission-control.db     │    │  React Query + Tailwind      │
+        │  (single SQLite file)   │    │  Framer Motion + lucide-react│
+        └─────────────────────────┘    │                              │
+                                       │  5 hubs · 24 routes · 50 wgts│
+                                       │  useRuntimeQuery (per-rt)    │
+                                       │  api.* (auto runtime= injct) │
+                                       └──────────────────────────────┘
+```
+
+The seam is the **runtime manifest**. Each adapter returns a `RuntimeManifest` describing vocab (every brand label), substrate (paths and write roots), action paths (per `action_kind`: skill / hook / agent / command / memory), and capabilities (granular concept flags). Components branch on capabilities and read text from vocab — they never inspect runtime ids. Adding Gemini CLI is one new file.
+
+→ [Architecture overview](docs/architecture/overview.md) · [Runtime adapter](docs/architecture/runtime-adapter.md) · [Multi-runtime seam](docs/architecture/multi-runtime-seam.md)
+
+## A Live Session in 8 Steps
+
+```bash
+./install.sh                              # idempotent — pip + npm + symlink + launchd
+mc service status                         # ✓ loaded, responding on 127.0.0.1:8765
+mc doctor                                 # 7 health checks, exits 0
+mc summary --range 7d                     # KPIs for the active runtime
+mc sessions --limit 10                    # recent sessions, latest first
+mc replay <session-id> | jq .events       # replay events as structured JSON
+mc rates --json | jq .sources             # see where rate cards come from
+open http://127.0.0.1:8765/replay/<id>    # the rich UI for the same session
+```
+
+Eight commands. From cold install to hand-off into the dashboard. No setup wizard, no auth, no telemetry. The Python and JS run entirely on `127.0.0.1` and read only files your AI runtime has already written.
 
 ## Stack
 
-- **Backend:** Python 3.10+, FastAPI, SQLite WAL, raw SQL only.
-- **Frontend:** Vite + React 18 + TS + Tailwind + TanStack Router + React Query + Framer Motion + lucide-react.
-- **Storage:** Single `~/.mission-control/mission-control.db`.
-- **Bind:** `127.0.0.1:8765` (FastAPI serves both API + built UI; Vite dev on `:5173` only when hacking the UI).
+- **Backend**: Python 3.10+, FastAPI, uvicorn, SQLite WAL, raw SQL only — no ORM. ~19,700 LOC across 22 files.
+- **Frontend**: Vite + React 18 + TS strict + Tailwind + TanStack Router (file-based) + React Query (per-runtime cache lanes) + Framer Motion + lucide-react. ~49,500 LOC across 192 files.
+- **Storage**: Single `~/.mission-control/mission-control.db`. Idempotent migrations via `_migrate_add_column`.
+- **Bind**: `127.0.0.1:8765`. FastAPI mounts `ui/dist/` with SPA fallback; `/api/*` and `/v1/*` are carved out and 404 cleanly.
+- **Process**: launchd-managed (`com.missioncontrol.server`), `KeepAlive=true`, auto-starts at login.
+- **Tests**: 4 Playwright specs (parity, drill-ins, persistence, recovery walk) — every surface × every runtime.
 
-Detailed prerequisites + version pins: → [docs/getting-started/setup.md](docs/getting-started/setup.md).
+→ [Setup + version pins](docs/getting-started/setup.md)
 
----
+## Multi-Runtime by Design
 
-## Multi-runtime by design
+Mission Control supports any number of registered runtimes side-by-side. The architectural invariants that make this safe:
 
-Mission Control supports any number of registered runtimes side-by-side. Adding a new one is **one new file** under `scripts/runtimes/` plus a single line in `registry.py`. The architectural invariants that make this safe:
-
-1. `useRuntimeQuery` is the only data hook — per-runtime React Query cache lanes.
+1. `useRuntimeQuery` is the **only** data hook — direct `useQuery` imports forbidden in components; per-runtime React Query cache lanes are automatic.
 2. All HTTP goes through `api.*` — `withRuntime()` injects the active runtime id into every request.
-3. Components never inspect runtime ids — they read labels and capabilities off the manifest.
-4. Every endpoint requires a mandatory `runtime` query parameter.
-5. Concept-shaped algorithms (cache amortization, replay parsing) live in the adapter, not the endpoint.
-6. Every chart primitive handles empty / sparse / null gracefully.
+3. Components never inspect runtime ids — they read labels off `manifest.vocab` and gate features on `manifest.capabilities`.
+4. Every endpoint requires a mandatory `runtime: str = Query(...)` parameter — missing → 422.
+5. Concept-shaped algorithms (cache amortization, replay parsing) live in the adapter's methods, not the endpoint.
+6. Every chart primitive handles empty / sparse / null gracefully — `Sparkline` for `[]` / `[N]` / all-zero, `Donut` for `total === 0`, etc.
 
-Verified by a Playwright parity harness with three specs — every surface × every runtime, every drill-in page, and workspace persistence after reload.
+A grep gate (`rg -nE '\b(Claude|Anthropic|Codex|OpenAI|~/\.claude|~/\.codex|/compact|CLAUDE\.md|AGENTS\.md)\b'`) catches vendor-name leakage outside the adapter files. The Playwright parity harness walks every surface × every runtime on every change.
 
-→ [docs/architecture/multi-runtime-seam.md](docs/architecture/multi-runtime-seam.md).
+→ [Multi-runtime seam](docs/architecture/multi-runtime-seam.md)
 
----
+## Documentation
+
+Mission Control ships with 30+ documentation files organised into six sections. Every screen, every feature, every endpoint is reachable in **at most 2 clicks** — root README → section → doc.
+
+| Section | What it covers |
+| :--- | :--- |
+| [Documentation home →](docs/) | The story; links to every section |
+| [Getting started →](docs/getting-started/) | Install, first run, OTLP wiring |
+| [Features →](docs/features/) | Every hub, every screen, every widget — what it shows and how to read it |
+| [Architecture →](docs/architecture/) | System shape, runtime adapter, database, ingest pipeline, visualisation grammar |
+| [Reference →](docs/reference/) | API endpoint catalogue (85), glossary |
+| [Operations →](docs/operations/) | Day-to-day commands, the [`mc` CLI](docs/operations/cli.md), security posture |
+| [Engineering →](docs/engineering/) | Coding rules, Playwright test harness |
+
+If you can't find something in 2 clicks, that's a doc bug — please flag it.
+
+## Built For
+
+- **Solo developers** spending $50–$500/month on AI coding agents who want to *understand* the bill rather than just see it
+- **Engineers in regulated industries** (banking, insurance, healthcare, defence) who can't ship telemetry to a vendor cloud and need a local-first observability path
+- **Platform teams** evaluating AI tooling against compliance frameworks (GDPR Article 28, MAS TRM, BAFIN BAIT, EU AI Act)
+- **Researchers and authors** who want a reference implementation of "AI cost discipline at production scale" they can install in a sandbox, audit, fork, and write about
+- **Anyone** who finds it healthy that the dashboard observing their AI agent runs on the same machine as the agent
+
+## Coding DNA
+
+Every change in this repo earns its presence. The dashboard is artisan, not generated:
+
+- **Single responsibility per module / function**, pure where possible, side-effects at the edges
+- **Raw SQL only** — schema is small, queries are owned, the query plan is visible
+- **Tokens, not hex** — every colour flows through `--primary`, `--chart-{1..5}`, `--destructive`; light + dark must both render correctly
+- **`cn()` for class merging, `cva()` for variants** — no string concatenation
+- **Memo the hot path** — `React.memo` with custom comparator on widgets that re-render at sub-second cadence (timeline bars)
+- **No premature abstraction** — three similar lines beats one wrong abstraction
+- **YAGNI** — no config knobs, fallback branches, or compatibility shims for cases that don't exist
+- **Number formatting via `lib/format.ts`** — currency auto-tiers above $10K, 2-dp durations, locale grouping
+- **One canonical `<StatBox>`** — every "kicker · big number · sub" pill goes through the same component
+- **Charts: one paradigm per question** — sparkline for trend, donut for composition, ranked bar for ranking, heatmap for 2D distribution. Default-to-sparkline is lazy; default-to-donut is lazier.
+- **Subgrid for peer cards** — horizontally-arranged peers must align all four edges via CSS subgrid
+- **No dead code, no unused exports, no commented-out blocks** — git remembers
+- **UI/UX feedback is rule-level** — when the user flags a defect on one surface, scan every surface for the same pattern and fix all of them
+
+→ [Full coding rules](docs/engineering/coding-rules.md)
+
+## Acknowledgments
+
+Mission Control stands on the shoulders of [FastAPI](https://fastapi.tiangolo.com/), [SQLite](https://www.sqlite.org/), [React](https://react.dev/), [Vite](https://vitejs.dev/), [Tailwind CSS](https://tailwindcss.com/), [TanStack Router](https://tanstack.com/router) + [Query](https://tanstack.com/query), [Framer Motion](https://www.framer.com/motion/), [lucide-react](https://lucide.dev/), [shadcn/ui](https://ui.shadcn.com/), [Playwright](https://playwright.dev/), and the [LiteLLM](https://github.com/BerriAI/litellm) rate-card project. The local-first thesis is grounded in [Ink & Switch's 2019 essay](https://www.inkandswitch.com/local-first/).
 
 ## License
 
 Personal project, no license declared. Don't redistribute.
+
+---
+
+<div align="center">
+
+**The dashboard your AI coding agent runs against — running on your laptop, not someone's cloud.**
+
+[Quickstart](docs/getting-started/quickstart.md) · [Documentation](docs/) · [CLI](docs/operations/cli.md) · [API](docs/reference/api.md) · [Architecture](docs/architecture/) · [Engineering](docs/engineering/)
+
+</div>
