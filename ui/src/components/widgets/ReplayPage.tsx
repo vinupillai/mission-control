@@ -146,73 +146,99 @@ export function ReplayPage({ id, initialEventId }: { id: string; initialEventId?
   // the structural parent — is the right destination.
   const backFallback = () => { navigate({ to: `/session/${id}` }); };
 
-  // "Events since last seen" — counts events that arrived while the user
-  // was AWAY from this view (different tab, minimised window, navigated
-  // to a different page). The count freezes at whatever it was when the
-  // user returned to this view; new events arriving while they're
-  // currently focused do NOT tick the count up. The next time they
-  // leave and return, the count refreshes to reflect the new absence.
+  // "Events since last seen" — per-session counter for new events.
   //
-  // Trigger points (only places `eventsSinceLastSeen` updates):
-  //   - On mount, after data first arrives → compute against the
-  //     stored snapshot from a prior visit (if any).
-  //   - On `visibilitychange` HIDDEN→VISIBLE → recompute against the
-  //     snapshot stored on the previous HIDDEN transition.
+  // Two behaviours overlay:
+  //   - On mount / on tab refocus: badge shows "events arrived while you
+  //     were away" (cross-visit / cross-focus delta).
+  //   - While the user is on the screen and SSE delivers a fresh batch:
+  //     badge shows "events that arrived in this refresh" (per-update
+  //     delta from the previous SSE tick).
   //
-  // "Reset" points (where the snapshot is captured):
-  //   - On `visibilitychange` VISIBLE→HIDDEN → save current count.
-  //   - On unmount (route change) → save current count.
+  // Mechanics:
+  //   - `lastIndexRef` is the anchor — the events.length value at the
+  //     last "refresh" (mount / SSE update / focus return). The badge
+  //     always shows `current - lastIndexRef`.
+  //   - On every data update while VISIBLE, the anchor advances to the
+  //     new latest (per the spec: "the index keeps resetting to latest")
+  //     and localStorage is updated so cross-visit reads stay correct.
+  //   - While the tab is HIDDEN, the anchor is frozen so the absence
+  //     delta is accurate when the user returns. Browsers throttle SSE
+  //     in background tabs, but events that DO arrive get accumulated
+  //     against the frozen anchor — without freezing, the badge would
+  //     only show the most recent batch's size on return.
   const SEEN_KEY = `mc:replay-seen:${id}`;
   const [eventsSinceLastSeen, setEventsSinceLastSeen] = useState<number | null>(null);
-  // eventsLengthRef tracks the live count for use inside event handlers
-  // and unmount cleanup (the data closure inside those would be stale).
   const eventsLengthRef = useRef(0);
+  const lastIndexRef = useRef<number | null>(null);
+  const isVisibleRef = useRef(
+    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true,
+  );
   useEffect(() => { if (data) eventsLengthRef.current = data.events.length; }, [data?.events.length]);
 
-  // First-paint compute: read prior-visit snapshot, set the frozen delta.
-  // Runs once when `data` becomes non-null (the `dataReady` gate).
   const dataReady = data != null;
+  // First-paint: read stored anchor, compute initial absence delta, then
+  // advance the anchor (and storage) to the current latest.
   useEffect(() => {
-    if (!dataReady) return;
+    if (!dataReady || lastIndexRef.current != null) return;
+    const current = eventsLengthRef.current;
     try {
       const stored = localStorage.getItem(SEEN_KEY);
       if (stored == null) {
         setEventsSinceLastSeen(null);  // first-ever visit — suppress badge
       } else {
         const lastSeen = parseInt(stored, 10) || 0;
-        const delta = Math.max(0, eventsLengthRef.current - lastSeen);
+        const delta = Math.max(0, current - lastSeen);
         setEventsSinceLastSeen(delta > 0 ? delta : null);
       }
+      lastIndexRef.current = current;
+      localStorage.setItem(SEEN_KEY, String(current));
     } catch {
+      lastIndexRef.current = current;
       setEventsSinceLastSeen(null);
     }
   }, [SEEN_KEY, dataReady]);
 
-  // Visibility transitions: HIDDEN→VISIBLE recomputes delta against the
-  // snapshot saved on the previous HIDDEN transition. VISIBLE→HIDDEN
-  // saves the current count and resets the displayed delta to null.
+  // Per-update delta. Fires on every data refresh (SSE tick); shows the
+  // events that arrived since the previous refresh; advances the anchor.
+  // Frozen while the tab is hidden so the absence delta works on return.
   useEffect(() => {
-    function onVisibility() {
-      if (document.visibilityState === 'hidden') {
-        try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
-        setEventsSinceLastSeen(null);  // resets while hidden — no display anyway
-      } else if (document.visibilityState === 'visible') {
-        try {
-          const stored = localStorage.getItem(SEEN_KEY);
-          if (stored != null) {
-            const lastSeen = parseInt(stored, 10) || 0;
-            const delta = Math.max(0, eventsLengthRef.current - lastSeen);
-            setEventsSinceLastSeen(delta > 0 ? delta : null);
-          }
-        } catch {}
-      }
+    if (!dataReady) return;
+    if (lastIndexRef.current == null) return;
+    if (!isVisibleRef.current) return;
+    const current = eventsLengthRef.current;
+    if (current === lastIndexRef.current) return;
+    const delta = Math.max(0, current - lastIndexRef.current);
+    if (delta > 0) {
+      setEventsSinceLastSeen(delta);
+      lastIndexRef.current = current;
+      try { localStorage.setItem(SEEN_KEY, String(current)); } catch {}
     }
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [data?.events.length, dataReady]);
+
+  // Visibility: gate the anchor-advance while hidden so cumulative
+  // absence events are counted correctly on return. On HIDDEN→VISIBLE,
+  // run one synthetic delta-pass against the frozen anchor.
+  useEffect(() => {
+    function onVis() {
+      const becameVisible = document.visibilityState === 'visible';
+      if (becameVisible && !isVisibleRef.current && lastIndexRef.current != null) {
+        const current = eventsLengthRef.current;
+        const delta = Math.max(0, current - lastIndexRef.current);
+        if (delta > 0) {
+          setEventsSinceLastSeen(delta);
+          lastIndexRef.current = current;
+          try { localStorage.setItem(SEEN_KEY, String(current)); } catch {}
+        }
+      }
+      isVisibleRef.current = becameVisible;
+    }
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [SEEN_KEY]);
 
-  // Route-change unmount: persist the current count so the next visit
-  // can compute the gap.
+  // Unmount: persist the current count so the next visit (after
+  // navigation away) computes the absence delta correctly.
   useEffect(() => {
     return () => {
       try { localStorage.setItem(SEEN_KEY, String(eventsLengthRef.current)); } catch {}
