@@ -7,9 +7,6 @@ loads_with: visualizations.md · runtime-adapter.md (concept-shaped cache math)
 # Context hub (`/context`)
 
 ![Context hub — Health tab](../_screenshots/context/health/01.png)
-![Context hub — Health tab](../_screenshots/context/health/02.png)
-![Context hub — Health tab](../_screenshots/context/health/03.png)
-![Context hub — Health tab](../_screenshots/context/health/04.png)
 ![Context hub — Health tab](../_screenshots/context/health/05.png)
 
 Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cache**.
@@ -21,9 +18,6 @@ The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto
 ## `Health` tab
 
 ![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/01.png)
-![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/02.png)
-![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/03.png)
-![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/04.png)
 ![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/05.png)
 
 `ContextHealthTab`. Reads `/api/context/health`.
