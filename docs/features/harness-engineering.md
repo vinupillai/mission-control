@@ -98,7 +98,6 @@ Apply paths from a tool row: write a wrapper skill, or install a usage hook.
 ## `Sub-agents` tab
 
 ![Harness · Sub-agents — project × agent-type pairs, dispatch counts, durations](../_screenshots/harness/subagents/01.png)
-![Harness · Sub-agents — project × agent-type pairs, dispatch counts, durations](../_screenshots/harness/subagents/02.png)
 
 `HarnessSubagentsTab`. Reads `/api/harness/subagents`.
 
