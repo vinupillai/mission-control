@@ -8,9 +8,6 @@ loads_with: visualizations.md (chart primitives) · stat-box-format.md (KPI tile
 
 ![Today hub — full landing view](../_screenshots/today/01.png)
 ![Today hub — full landing view](../_screenshots/today/02.png)
-![Today hub — full landing view](../_screenshots/today/03.png)
-![Today hub — full landing view](../_screenshots/today/04.png)
-![Today hub — full landing view](../_screenshots/today/05.png)
 
 The screen you open first thing. Single-takeaway page. Top-to-bottom narrative: "what changed since yesterday → what to act on → here's the data behind it."
 
