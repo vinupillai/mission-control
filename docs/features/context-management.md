@@ -74,7 +74,6 @@ The decay curve tells you **at what fill % to compact**. The cocktail table tell
 ## `Cache` tab
 
 ![Context · Cache tab — hit rate KPI, by-model breakdown, breakpoint advisor](../_screenshots/context/cache/01.png)
-![Context · Cache tab — hit rate KPI, by-model breakdown, breakpoint advisor](../_screenshots/context/cache/02.png)
 
 `ContextCacheTab`. Reads `/api/cache/insights`.
 
