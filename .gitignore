@@ -53,6 +53,11 @@ docs/*
 !docs/reference/
 !docs/operations/
 !docs/engineering/
+!docs/_screenshots/
+
+# Screenshots: track the capture-task tracker; the PNGs land here once
+# captured and SHOULD be committed (they're the documentation visuals).
+# Until then, the tracker is the source of truth for what to capture.
 
 # Git worktrees for isolated implementation work
 .worktrees/

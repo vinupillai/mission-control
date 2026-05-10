@@ -6,6 +6,8 @@ loads_with: runtime-adapter.md (action_paths) · security.md (write allowlist)
 
 # Closing-loop actions
 
+![&lt;ActionConfirmSheet&gt; — full preview with diff, blast-radius, source provenance, effort, Apply CTA](../_screenshots/actions/confirm-sheet.png)
+
 Mission Control isn't a passive observer — when a pattern detector fires (a tool-call timeout, a missed-cache opportunity, a permission gap, a memory-anchor candidate), it surfaces a one-click **action** that mutates the active runtime's substrate.
 
 ## Action kinds
@@ -59,11 +61,15 @@ The confirmation primitive. Shape:
 - **Source card** — caller-supplied "Charter primitive · agent-loop" or "Pattern detector · skill_emergence" provenance + rationale.
 - **Effort card** — caller-supplied install minutes.
 - **Diff section** — collapsible unified diff.
+
+  ![Diff preview — the unified diff section of the confirm sheet, expanded](../_screenshots/actions/diff-preview.png)
 - **Footer** — Cancel + Apply.
 
 The "preamble pattern" (CLAUDE.md rule 29) — every action carries identity + behaviour + blast + rollback + source + effort. Without source / rationale the user sees what will happen but not why; that fails the trust test for a one-click install.
 
 ## Audit log (`actions_log`)
+
+![&#x60;/actions&#x60; — rolling audit log of every closing-loop write](../_screenshots/actions/audit-log.png)
 
 Append-only. Status transitions:
 

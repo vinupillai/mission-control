@@ -16,6 +16,8 @@ drill into.
 
 Lives on the **Today hub**, between Live cockpit and the timeline strip.
 
+![ModelFitCard — full card at default 30d range](../_screenshots/model-fit/card-default.png)
+
 ## Anatomy
 
 ```
@@ -67,6 +69,9 @@ P30, 2 tools").
 
 ## Calibration modes
 
+![Calibration toggle — static / percentile mode chip](../_screenshots/model-fit/calibration-toggle.png)
+
+
 Two ways to derive the tier thresholds:
 
 **Percentile (default).** Thresholds derive from *this user's own*
@@ -86,6 +91,9 @@ thresholds because percentile of a 3-sample distribution is noise.
 
 ## Range selector
 
+![Range chips — 7d / 30d / All](../_screenshots/model-fit/range-selector.png)
+
+
 `7d / 30d / All` tabs. Default: **30d**. The 7d default was too tight
 for typical users — it returned ≤10 sessions, which forced the
 percentile classifier into the static fallback. 30d delivers ~5×
@@ -97,6 +105,9 @@ Query cache lane. The SSE publisher pushes only the default
 safety-net poll.
 
 ## Retro savings methodology
+
+![Retro-savings rollup — historical re-pricing at the recommended tier](../_screenshots/model-fit/retro-savings.png)
+
 
 Every recommendation gets re-priced to compute "if you'd used the
 recommended tier instead, what would this session have cost?":

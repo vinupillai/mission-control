@@ -1,5 +1,7 @@
 # Mission Control documentation
 
+![The five hubs at a glance — Today / Live / Context / Harness / Library](_screenshots/hero/five-hubs-collage.png)
+
 Welcome. This is the documentation home — every screen, every feature, every architectural decision lives in one of the six sections below. Read top-to-bottom for a story; jump straight to a section when you know what you're after.
 
 | Section                                | What it covers                                                                                | Read this when                                                                              |

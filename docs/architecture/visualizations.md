@@ -6,6 +6,8 @@ loads_with: stat-box-format.md (KPI tiles) · card-rhythm.md (peer alignment)
 
 # Visualisation grammar
 
+![Chart primitives at a glance — Sparkline / Donut / HourMatrix / Streamgraph / RankList / Heatmap / TimelineStrip / RoleCompositionBar](../_screenshots/chart-grammar/sparkline.png)
+
 CLAUDE.md rule 20c: **the chart is the design**. Pick the primitive that answers the question fastest.
 
 CLAUDE.md rule 20d: **no homogeneous surfaces**. When two cards on a single surface use the same chart type, the user can't navigate by glance — everything blurs. Mix paradigms.
@@ -24,6 +26,26 @@ CLAUDE.md rule 20d: **no homogeneous surfaces**. When two cards on a single surf
 | **`<TimelineStrip>`** | "What happened in N buckets across the last hour?" | `charts/TimelineStrip.tsx` | Activity strip, session timeline |
 | **Single number** | "Current status / hero figure" | `<StatBox>` directly | Today's hero KPI, leak hero |
 | **Gauge** | "Progress against a target" | `widgets/PlateauGauge.tsx`, `widgets/CumulativeMonthCard.tsx` | Cumulative-month, context fill |
+
+Per-primitive examples:
+
+![&lt;Sparkline&gt; — line + last-point dot, fill area at 12% opacity](../_screenshots/chart-grammar/sparkline.png)
+
+![&lt;Donut&gt; — composition (3–7 slices) with on-rim legend](../_screenshots/chart-grammar/donut.png)
+
+![&lt;HourMatrix&gt; — weekday × hour heatmap, brightest cell = peak](../_screenshots/chart-grammar/hour-matrix.png)
+
+![&lt;Streamgraph&gt; — composition flow over time across 3+ series](../_screenshots/chart-grammar/streamgraph.png)
+
+![&lt;RankList&gt; — ranked horizontal bars](../_screenshots/chart-grammar/ranked-bar.png)
+
+![&lt;CalendarHeatmap&gt; — 14-day daily-density heatmap](../_screenshots/chart-grammar/heatmap.png)
+
+![&lt;TimelineStrip&gt; — N-bucket activity strip](../_screenshots/chart-grammar/timeline-strip.png)
+
+![&lt;RoleCompositionBar&gt; — stacked role mix at a single instant](../_screenshots/chart-grammar/role-composition-bar.png)
+
+![&lt;ChartLegend&gt; — series / threshold / target / now legend kinds](../_screenshots/chart-grammar/legend-pattern.png)
 
 ## Default-to-X is lazy
 

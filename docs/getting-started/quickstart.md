@@ -17,6 +17,9 @@ Five-minute path from clone to populated dashboard.
 
 ## Install
 
+![&#x60;./install.sh&#x60; output — prerequisite check, plist install, server-up confirmation](../_screenshots/quickstart/install-output.png)
+
+
 ```bash
 git clone <repo-url> mission-control
 cd mission-control
@@ -64,12 +67,16 @@ mc serve --reload      # auto-restart on Python file changes (backend dev)
 
 ## First-run flow
 
+![&#x60;/onboarding&#x60; — first detected runtime ready to Add + Activate](../_screenshots/quickstart/onboarding-first-run.png)
+
 If no runtimes have ever been ingested, the app redirects to `/onboarding` (the Discovery page). You'll see one card per registered runtime:
 
 - **Detected** — Claude Code at `~/.claude/projects/`. Click **Add** → card flips to *paused*. Click **Resume** → ingest fires immediately. The card pulses `chart-1` while ingesting (3–8 s for typical workspaces), then settles to `chart-2` (tracking).
 - **Not installed** — dashed-border card with an `npm i -g …` install hint. Run the command, then click "Refresh detection".
 
 After at least one runtime is active, navigate to `/today`. The KPI strip populates within one ingest cycle.
+
+![&#x60;/today&#x60; — populated landing view after the first ingest pass](../_screenshots/quickstart/today-populated.png)
 
 Full lifecycle semantics + every UX flow: [Runtime lifecycle](../features/runtime-lifecycle.md).
 

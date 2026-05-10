@@ -19,6 +19,8 @@
 
 </div>
 
+![Mission Control — Today hub at desktop width, populated, dark mode](docs/_screenshots/hero/dashboard-full.png)
+
 ---
 
 ## The Problem

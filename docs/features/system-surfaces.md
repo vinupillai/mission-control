@@ -65,6 +65,10 @@ Click a row → expand diff inline. Click "Uninstall" on an applied row → open
 
 ## `/settings` — system settings
 
+![&#x60;/system&#x60; — server status, runtimes, last ingest pass, data sources, danger zone](../_screenshots/system/system-page.png)
+
+![&#x60;/settings&#x60; — workspace + system-level configuration](../_screenshots/system/settings.png)
+
 `<SystemPage variant="settings">`. Reads `/api/health`. Renders:
 
 - **Server status row** — KPI tiles: Server up/down, Uptime, Sessions indexed, Days of data.
@@ -76,6 +80,8 @@ Click a row → expand diff inline. Click "Uninstall" on an applied row → open
 The `Account` variant (`/account`) renders the same shell with a different kicker plus a **Profile** card (run mode, auth, no-cloud reminder).
 
 ## `/account` — account & workspace
+
+![&#x60;/account&#x60; — same shell as Settings + Profile card](../_screenshots/system/account.png)
 
 `<SystemPage variant="account">`. Same panels as Settings plus the Profile card. The split exists for IA reasons — Settings is "system-level config", Account is "your local profile". Both are read-only today (Mission Control is local-only and has no real account).
 

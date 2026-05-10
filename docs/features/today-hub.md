@@ -6,6 +6,8 @@ loads_with: visualizations.md (chart primitives) · stat-box-format.md (KPI tile
 
 # Today hub (`/today`)
 
+![Today hub — full landing view](../_screenshots/today/full.png)
+
 The screen you open first thing. Single-takeaway page. Top-to-bottom narrative: "what changed since yesterday → what to act on → here's the data behind it."
 
 ## Vertical anatomy
@@ -32,6 +34,9 @@ Hub kicker + label + one-line blurb. Same component on every hub — drives the 
 
 ### `DailyBriefingCard` (prescription)
 
+![DailyBriefingCard — hero number, day-of-week kicker, inline burn sparkline](../_screenshots/today/hero-strip.png)
+
+
 The narrative card at the top. Reads `/api/summary?range=today`, `/api/usage/baseline`, `/api/cache/insights`, `/api/sessions/live`, `/api/sessions/by-project`, `/api/tools/by-count`, `/api/usage/cumulative` and emits 1–4 ranked **signals**:
 
 - **Ingest-lag signal** — sessions or tool calls happened today but `today.cost_usd === 0`. The hero shows the cost number + weekday delta + drill, so the briefing only adds value when it says something the hero can't (a $0 hero with active sessions would otherwise read as "quiet day"). The signal labels the gap as "Activity recorded but spend not yet attributed" with the session + tool counts and a CTA to `/cost-detail`.
@@ -54,6 +59,9 @@ Reads `/api/attention`. Shows up when there's a sharp anomaly — "session X has
 Lightweight strip showing the projects with sessions today. Each project pill carries session count + total tokens. Click → `/projects/{slug}`.
 
 ### KPI tile strip — 4 tiles via `<KpiTile>` + live cost line
+
+![KPI tile strip — Tokens / Cost / Cache hit / Sessions today, each with a 14-day sparkline](../_screenshots/today/kpi-strip.png)
+
 
 Each tile is a `<KpiTile>` (which composes `<StatBox>` + `<Sparkline>`).
 
@@ -82,6 +90,10 @@ How to read: **delta colours are tone signals**. Green = trending in the right d
 
 ### 4-card grid (CLAUDE.md rule 20d — paradigms mixed)
 
+![CumulativeMonthCard — 60-day cost trajectory + dashed forecast lines](../_screenshots/today/cumulative-month.png)
+
+![WhereTokensWent — per-project ranked list of today's token spend](../_screenshots/today/where-tokens-went.png)
+
 | Card | Paradigm | Question it answers |
 |---|---|---|
 | `<CumulativeMonthCard>` | Gauge + ForecastSummary panel | "Where am I against month-to-date budget?" + a single forecast panel showing daily rate vs 30-day average and the next-30-day range. (The two homogeneous forecast tiles that used to live alongside the gauge were folded into this single panel — rule 20d, no two cards using the same paradigm side-by-side.) |
@@ -106,6 +118,8 @@ How to read: **the fill bar is the cardiac signal**. When it's filling fast or s
 
 ### `<ModelFitCard>`
 
+![ModelFitCard — per-session tier recommendations + retro-savings rollup](../_screenshots/today/model-fit-card.png)
+
 Per-session model-tier recommendation + retro-savings rollup. Heuristic
 classifier on observable signals (output tokens, distinct tools, errors,
 thinking, cache hit, tool mix). Range selector (7d / 30d / All) +
@@ -113,6 +127,8 @@ calibration toggle (percentile / static). Disclaimer-footer makes the
 upper-bound nature of the savings figure visible.
 
 → [model-fit.md](model-fit.md) for the classifier, calibration modes, and re-pricing methodology.
+
+![What-if simulator — re-price today on a different model in seconds](../_screenshots/today/what-if-simulator.png)
 
 ### Recent sessions strip
 

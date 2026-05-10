@@ -62,6 +62,12 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
    └──────────────────────────────────────────────────────┘
 ```
 
+![App shell — sidebar in expanded state with workspace switcher visible](../_screenshots/architecture/sidebar-shell.png)
+
+![Workspace switcher — dropdown open showing per-runtime entries](../_screenshots/architecture/workspace-switcher.png)
+
+![⌘K command palette — open with search results](../_screenshots/architecture/command-palette.png)
+
 ## Single process
 
 `server.py` is the entire backend. Read-only with respect to runtime

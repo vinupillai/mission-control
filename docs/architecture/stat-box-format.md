@@ -28,6 +28,8 @@ The `.num` class applies `font-feature-settings: "tnum"` so digits align by colu
 
 ## Tones
 
+![All five &lt;StatBox&gt; tones side-by-side — default / primary / positive / destructive / muted](../_screenshots/chart-grammar/statbox-tones.png)
+
 | Tone | Use |
 |---|---|
 | (default) | Standard tile |

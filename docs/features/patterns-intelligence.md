@@ -59,12 +59,19 @@ Each cluster is scored on a composite that combines:
 
 ## 4. Rendering
 
+![Case row — single pattern card with headline, evidence, audit pulse, Apply CTA](../_screenshots/patterns/case-row.png)
+
 For each cluster passing a minimum score:
 
 - **Headline narrative** — a sentence.  Example: "You retried `Bash` 11 times in this session before succeeding — typical for the TDD-test-then-fix flow."
 - **Evidence rows** — top 5 tool calls / sessions / metrics that ground the narrative.
 - **Audit pulse** — frequency over time (drives the `<AuditPulse>` viz).
+
+  ![&lt;AuditPulse&gt; — frequency-over-time strip with last-fired marker](../_screenshots/patterns/audit-pulse.png)
+
 - **Apply CTA** — kind + payload + meta for the `<ActionConfirmSheet>`.
+
+![SkillEmergenceView — per-section detail drill](../_screenshots/patterns/skill-emergence-view.png)
 
 ## 5. Cache
 
