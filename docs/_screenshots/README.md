@@ -1,14 +1,36 @@
 # Screenshots — capture tracker
 
-Every documentation visual is referenced by a placeholder of the form:
+Two media types in use:
 
-```markdown
-![<alt text — what the shot shows>](_screenshots/<doc-slug>/<screen-id>.png)
-```
+1. **Scroll-through WebM videos** (Tier 1 hubs + hero) — viewport-sized
+   1440×900 recordings of the page scrolling top → bottom over
+   12–25 s with smooth ease-in-out. Replaces the per-card detail
+   stills the original tracker called for: a scroll video shows
+   every panel in context as the reader sees it, and the doc text
+   already explains each panel — the visuals don't have to be
+   isolated cards. GitHub renders WebM inline via `<video>`.
 
-The PNGs land here under sub-folders that match the section they
-illustrate. Until a shot is captured, the markdown link 404s and renders
-as a broken-image icon — the doc still reads correctly without it.
+   Embedded as:
+
+   ```html
+   <video src="<path>.webm" autoplay muted loop playsinline width="1440">
+     <img src="<fallback>.png" alt="..." />
+   </video>
+   ```
+
+2. **PNG stills** (drill pages, sheets, individual chart primitives)
+   — used where a single-frame focus is more useful than a scroll
+   (e.g. `<ActionConfirmSheet>` opened, the offscreen-pill on the
+   replay timeline, a single `<StatBox>` tone gallery).
+
+   ```markdown
+   ![<alt text>](_screenshots/<doc-slug>/<screen-id>.png)
+   ```
+
+Files land here under sub-folders that match the section they
+illustrate. Until a shot is captured, the markdown link / video
+src 404s and the alt-text or fallback image is shown — the doc still
+reads correctly.
 
 ## Capture conventions
 
@@ -33,7 +55,7 @@ first, then per-card detail shots.
 
 #### Today (`/today`) — `today/`
 
-- [ ] `today/full.png` — full-page landing view, scrolled to the top.
+- [x] `today/scroll.webm` — viewport-sized scroll-through (replaces `today/full.png`).
 - [ ] `today/hero-strip.png` — DailyBriefingCard with the hero number, day-of-week kicker, and inline burn sparkline.
 - [ ] `today/kpi-strip.png` — the four KPI tiles row (Tokens / Cost / Cache hit / Sessions today) with sparklines visible.
 - [ ] `today/where-tokens-went.png` — WhereTokensWent panel (per-project ranked list).
@@ -43,14 +65,14 @@ first, then per-card detail shots.
 
 #### Live (`/live?tab=now`) — `live/`
 
-- [ ] `live/full.png` — full-page Now view with attention panel + per-session pulse.
+- [x] `live/scroll.webm` — viewport-sized scroll-through (replaces `live/full.png`).
 - [ ] `live/now-pulse.png` — NowPulse single card showing 60-s window stats.
 - [ ] `live/per-session-cockpit.png` — LiveCockpitChart for one in-flight session.
 - [ ] `live/no-activity-state.png` — empty state when nothing's running.
 
 #### Context (`/context`) — `context/`
 
-- [ ] `context/health-tab.png` — full Health tab (`?tab=health`).
+- [x] `context/scroll.webm` — viewport-sized scroll-through covering all three tabs (replaces `context/health-tab.png` + `context/degradation-tab.png` + `context/cache-tab.png`).
 - [ ] `context/leak-hero.png` — `<LeakHero>` panel.
 - [ ] `context/composition-stream.png` — streamgraph of token-category share over time.
 - [ ] `context/session-leak-tape.png` — per-session composition tape with calm/warn/loud tinting.
@@ -63,7 +85,7 @@ first, then per-card detail shots.
 
 #### Harness (`/harness`) — `harness/`
 
-- [ ] `harness/overview-tab.png` — full Overview tab.
+- [x] `harness/scroll.webm` — viewport-sized scroll-through covering all seven tabs (replaces `harness/overview-tab.png` + the other 6 tab stills).
 - [ ] `harness/charter-tab.png` — full Charter tab (doctrine matrix).
 - [ ] `harness/charter-cell-drill.png` — `<CellSheet>` opened from a Charter cell.
 - [ ] `harness/loop-tab.png` — Loop tab with iteration buckets.
@@ -74,7 +96,7 @@ first, then per-card detail shots.
 
 #### Library (`/library`) — `library/`
 
-- [ ] `library/patterns-tab.png` — Patterns tab list of forensic case files.
+- [x] `library/scroll.webm` — viewport-sized scroll-through covering all three tabs (replaces `library/patterns-tab.png` + `library/history-tab.png` + `library/outcomes-tab.png`).
 - [ ] `library/patterns-detail.png` — `/patterns/<id>` detail view.
 - [ ] `library/history-tab.png` — History tab session list with filters.
 - [ ] `library/outcomes-tab.png` — Outcomes tab — closing-loop receipts.
@@ -202,7 +224,8 @@ first, then per-card detail shots.
 
 ### Tier 5 — Hero shots (README & docs home)
 
-- [ ] `hero/dashboard-full.png` — flagship marketing shot for `README.md`. Today hub at desktop width, populated, dark mode, no skeletons.
+- [x] `hero/dashboard-scroll.webm` — flagship scroll-through for `README.md` (replaces `hero/dashboard-full.png` as the primary embed; the still remains as the fallback inside the `<video>` tag).
+- [x] `hero/dashboard-full.png` — fallback still inside the `<video>` tag for renderers without HTML support.
 - [ ] `hero/today-clean.png` — alternate marketing shot, slightly different crop or composition.
 - [ ] `hero/five-hubs-collage.png` — optional 2×3 montage showing each of the five hubs side-by-side. Goes on `docs/README.md`.
 
@@ -218,6 +241,20 @@ first, then per-card detail shots.
 
 ## Total
 
-Roughly **95 shots across 30 documentation files**. Capturing all of
-them is ~6–7 hours of focused work — start with Tier 5 (hero shot for
-the README), then Tier 1 (the five hubs).
+Original plan: ~95 shots across 30 docs. Revised total with scroll
+videos absorbing per-card detail at the hub level: **~60–65 visuals**.
+
+Captured so far:
+
+- ✅ Hero scroll (`hero/dashboard-scroll.webm`)
+- ✅ Hero still fallback (`hero/dashboard-full.png`)
+- ✅ Today scroll (`today/scroll.webm`)
+- ✅ Live scroll (`live/scroll.webm`)
+- ✅ Context scroll (`context/scroll.webm`)
+- ✅ Harness scroll (`harness/scroll.webm`)
+- ✅ Library scroll (`library/scroll.webm`)
+
+Remaining work is mostly Tier 2 stills (drill pages, sheets, dialog
+flows where a single frame beats a scroll) and Tier 3 chart-grammar
+mini-shots. Tier 4 workflow stills (terminal output etc.) and Tier 5
+hero are done or not applicable.

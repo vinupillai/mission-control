@@ -121,6 +121,124 @@ export async function waitForSurfaceReady(
   await page.waitForTimeout(settleMs);
 }
 
+/** Smooth-scroll the page from top to bottom over `durationMs`,
+ *  using `requestAnimationFrame` + ease-in-out timing so the motion
+ *  feels organic. Resolves once the bottom is reached. */
+export async function smoothScrollToBottom(page: Page, durationMs = 20_000) {
+  await page.evaluate(async (totalMs) => {
+    return new Promise<void>((resolve) => {
+      const startedAt = performance.now();
+      const startY = 0;
+      const endY = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      // Ease-in-out cubic — accelerate from rest, cruise, decelerate.
+      // Constant speed feels mechanical; this matches how a reader
+      // actually scans long docs.
+      function tick(now: number) {
+        const t = Math.min(1, (now - startedAt) / totalMs);
+        const eased = t < 0.5
+          ? 4 * t * t * t
+          : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        window.scrollTo({
+          top: startY + (endY - startY) * eased,
+          behavior: 'instant',
+        });
+        if (t < 1) requestAnimationFrame(tick);
+        else resolve();
+      }
+      requestAnimationFrame(tick);
+    });
+  }, durationMs);
+}
+
+/** Full scroll-video capture flow — navigate, wait for ready, smooth
+ *  scroll top→bottom, hold the bottom, snap back to top, finalise the
+ *  WebM. The page MUST be created from a context configured with
+ *  `recordVideo` (i.e. `test.use({ video: { mode: 'on', size: ... } })`
+ *  in the spec) — otherwise `page.video()` returns `undefined` and
+ *  the function throws.
+ *
+ *  The scroll duration scales with the page's intrinsic length: 1
+ *  second per ~250 px of below-the-fold content, clamped to
+ *  [12 s, 30 s]. So a 3000 px page scrolls in ~12 s, a 6000 px page
+ *  in ~24 s — short pages don't drag, long pages still get a frame
+ *  per section. */
+export async function captureScroll(
+  page: Page,
+  opts: {
+    /** Surface URL relative to the dev server. */
+    url: string;
+    /** Output WebM path RELATIVE to `docs/_screenshots/`. */
+    outRelative: string;
+    runtimeId?: string;
+    maxPlaceholders?: number;
+    /** Override the auto-derived scroll duration. */
+    scrollMs?: number;
+    /** Extra ms to hold the bottom before the loop snap. Default
+     *  1500 — enough for the eye to register the last section. */
+    holdBottomMs?: number;
+  },
+): Promise<string> {
+  await seedActiveRuntime(page, opts.runtimeId);
+  await page.goto(`http://127.0.0.1:5173${opts.url}`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await waitForSurfaceReady(page, { maxPlaceholders: opts.maxPlaceholders ?? 0 });
+
+  // Hide cursor; it would otherwise stamp a notch on every frame.
+  await page.evaluate(() => { document.body.style.cursor = 'none'; });
+
+  // Auto-derive scroll duration from the page's height. Slower for
+  // longer surfaces so the per-section dwell time stays roughly
+  // constant. A standard hub page (~3 viewports tall) lands at ~16 s.
+  let scrollMs = opts.scrollMs;
+  if (scrollMs == null) {
+    const overflowPx = await page.evaluate(() => {
+      return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    });
+    // ~250 px per second — gives a reader time to scan each row.
+    const auto = Math.round(overflowPx / 250 * 1000);
+    scrollMs = Math.max(12_000, Math.min(30_000, auto));
+  }
+
+  await smoothScrollToBottom(page, scrollMs);
+
+  // Hold the bottom so the last section gets its full beat before
+  // the loop point.
+  await page.waitForTimeout(opts.holdBottomMs ?? 1_500);
+
+  // Snap back to top so the loop is seamless.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(300);
+
+  // Finalise the WebM — Playwright closes the file when the page
+  // closes. We then copy it to the canonical docs path.
+  const videoHandle = page.video();
+  if (!videoHandle) {
+    throw new Error(
+      'No video recorded. Add `test.use({ video: { mode: "on", size: { width, height } } })` to the spec.',
+    );
+  }
+  const recordedPathPromise = videoHandle.path();
+  await page.close();
+  const recordedPath = await recordedPathPromise;
+
+  const outAbs = path.resolve(
+    process.cwd(),
+    '..',
+    'docs',
+    '_screenshots',
+    opts.outRelative,
+  );
+  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+  fs.copyFileSync(recordedPath, outAbs);
+  // eslint-disable-next-line no-console
+  console.log(`[capture-scroll] ${opts.url} → ${path.relative(process.cwd(), outAbs)}`);
+  return outAbs;
+}
+
 /** Full capture flow — seed runtime, set viewport, navigate, wait,
  *  screenshot, verify. Returns the absolute path the file was
  *  written to. */

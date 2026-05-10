@@ -6,6 +6,10 @@ loads_with: visualizations.md · closing-loop-actions.md (apply CTAs)
 
 # Harness hub (`/harness`)
 
+<video src="../_screenshots/harness/scroll.webm" autoplay muted loop playsinline width="1440">
+  <img src="../_screenshots/harness/overview-tab.png" alt="Harness hub — Overview tab scroll-through" />
+</video>
+
 Pillar 2 — harness engineering. The pillar's question: "How is the system *around* the model evolving, and which surfaces deserve more investment?"
 
 ## Tabs

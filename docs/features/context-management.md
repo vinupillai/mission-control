@@ -6,6 +6,10 @@ loads_with: visualizations.md · runtime-adapter.md (concept-shaped cache math)
 
 # Context hub (`/context`)
 
+<video src="../_screenshots/context/scroll.webm" autoplay muted loop playsinline width="1440">
+  <img src="../_screenshots/context/health-tab.png" alt="Context hub — Health tab scroll-through" />
+</video>
+
 Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cache**.
 
 The pillar's question: "How is the model's working memory being used, and where is it leaking?"
