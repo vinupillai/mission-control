@@ -6,7 +6,11 @@ loads_with: visualizations.md · runtime-adapter.md (concept-shaped cache math)
 
 # Context hub (`/context`)
 
-![Context hub — Health tab](../_screenshots/context/health-tab.png)
+![Context hub — Health tab](../_screenshots/context/health/01.png)
+![Context hub — Health tab](../_screenshots/context/health/02.png)
+![Context hub — Health tab](../_screenshots/context/health/03.png)
+![Context hub — Health tab](../_screenshots/context/health/04.png)
+![Context hub — Health tab](../_screenshots/context/health/05.png)
 
 Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cache**.
 
@@ -16,19 +20,15 @@ The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto
 
 ## `Health` tab
 
-![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health-tab.png)
+![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/01.png)
+![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/02.png)
+![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/03.png)
+![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/04.png)
+![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/05.png)
 
 `ContextHealthTab`. Reads `/api/context/health`.
 
 ### Panels
-
-![&lt;LeakHero&gt; — single-number leak hero with the actual-vs-counterfactual gap](../_screenshots/context/leak-hero.png)
-
-![&lt;CompositionStream&gt; — streamgraph of token-category share over time](../_screenshots/context/composition-stream.png)
-
-![&lt;SessionLeakTape&gt; — per-session composition rows tinted calm/warn/loud](../_screenshots/context/session-leak-tape.png)
-
-![&lt;AmortizationCard&gt; — cache invested vs returned, payback ratio](../_screenshots/context/amortization-card.png)
 
 
 - **`<LeakHero>`** — single-number hero. The leak figure is the actual_cost minus the would_have_cost-if-all-cache-hit, expressed in dollars. "You spent $X on fresh-input tokens this week that could have been cache reads."
@@ -54,15 +54,11 @@ The `Learned` tab and its `/api/context/patterns` endpoint were retired — auto
 
 ## `Degradation` tab
 
-![Context · Degradation tab — system-side decay + tool-cocktail coefficients](../_screenshots/context/degradation-tab.png)
+![Context · Degradation tab — system-side decay + tool-cocktail coefficients](../_screenshots/context/degradation/01.png)
 
 `ContextDegradationTab`. Reads `/api/context/decay`, `/api/context/degradation`, `/api/personal-envelope`, `/api/cockpit-baseline`.
 
 ### Panels
-
-![Decay curve — accuracy at each fill-percentile bucket, drawn from your personal data](../_screenshots/context/decay-curve.png)
-
-![Tool-cocktail coefficients — pairs of tools whose co-occurrence correlates with degradation](../_screenshots/context/cocktail-coefficients.png)
 
 
 - **System-side decay curve** — accuracy at each fill-percentile bucket. As context fills past 60–70%, accuracy drops (more wandering, more retries). The curve shows YOUR personal data, not a vendor benchmark.
@@ -77,13 +73,12 @@ The decay curve tells you **at what fill % to compact**. The cocktail table tell
 
 ## `Cache` tab
 
-![Context · Cache tab — hit rate KPI, by-model breakdown, breakpoint advisor](../_screenshots/context/cache-tab.png)
+![Context · Cache tab — hit rate KPI, by-model breakdown, breakpoint advisor](../_screenshots/context/cache/01.png)
+![Context · Cache tab — hit rate KPI, by-model breakdown, breakpoint advisor](../_screenshots/context/cache/02.png)
 
 `ContextCacheTab`. Reads `/api/cache/insights`.
 
 ### Panels
-
-![Breakpoint advisor — when to add a `cache_control` breakpoint](../_screenshots/context/breakpoint-advisor.png)
 
 
 - **Hit rate KPI** — current hit rate vs your 30-day median. Streak counter: "X consecutive days at ≥95%."

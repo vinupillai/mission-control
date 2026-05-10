@@ -6,7 +6,8 @@ loads_with: visualizations.md (chart primitives)
 
 # Live hub (`/live`)
 
-![Live hub — Now view with attention panel + per-session pulse](../_screenshots/live/full.png)
+![Live hub — Now view with attention panel + per-session pulse](../_screenshots/live/01.png)
+![Live hub — Now view with attention panel + per-session pulse](../_screenshots/live/02.png)
 
 The right-now mode. A single focused page (`Now`) — Signals + Decisions used to be separate tabs but were folded into the Now page's AttentionPanel because they were duplicate paradigms; the page reads as one coherent mission-control view instead of three half-empty siblings. `TabbedHubShape` auto-flattens hubs that have only one tab, so the page renders without a tab bar.
 
@@ -25,9 +26,6 @@ The right-now mode. A single focused page (`Now`) — Signals + Decisions used t
 
 ## Now Pulse `<LiveCockpitChart>`
 
-![NowPulse — single-card 60-s window stats](../_screenshots/live/now-pulse.png)
-
-![LiveCockpitChart — per-session rolling efficiency curve overlaid on the 30-day envelope](../_screenshots/live/per-session-cockpit.png)
 
 The central viz. Two paradigms layered:
 
@@ -59,7 +57,6 @@ See [architecture/event-stream.md](../architecture/event-stream.md) for the pipe
 
 ## Empty states
 
-![Empty state — "Nothing live right now"](../_screenshots/live/no-activity-state.png)
 
 - **No active session** — Now tab shows "Nothing live right now. The strip will populate when you start a `claude` session in another terminal."
 - **AttentionPanel quiet** — collapses to "All quiet." instead of taking vertical space.

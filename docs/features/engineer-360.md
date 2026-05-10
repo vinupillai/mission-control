@@ -18,7 +18,7 @@ Engineer 360 is **opt-in and on-demand**. No background generation, no polling o
 
 ## Vertical anatomy
 
-![&#x60;/engineer-360&#x60; — empty hub before any report has been generated](../_screenshots/engineer-360/hub-empty.png)
+![&#x60;/engineer-360&#x60; — empty hub before any report has been generated](../_screenshots/engineer-360/hub/01.png)
 
 
 ```
@@ -31,15 +31,9 @@ PastReports        ← grouped by window, each group's iterations expanded inlin
 
 When a generation is running in the background, an "In progress · N" card sits at the top of the past-reports area with a Stop button on retry iterations. The hub stays usable; you can pick another window or navigate away — the sidebar lights up when a report finishes.
 
-![In-progress card — "In progress · N" with Stop on retry iterations](../_screenshots/engineer-360/in-progress-card.png)
 
 ## The report itself
 
-![Diary cover page — period title + decorative monogram](../_screenshots/engineer-360/diary-cover.png)
-
-![Diary chapters page — narrative arc broken into kicker / title / body](../_screenshots/engineer-360/diary-chapters.png)
-
-![Spread mode — book-style two-page layout](../_screenshots/engineer-360/diary-spread-mode.png)
 
 Three layouts, one data set:
 
@@ -99,13 +93,11 @@ Three presets, resolved against the **live rate cache** (never hardcoded):
 
 The estimate panel shows per-preset breakdowns — input / output tokens, model names, total cost — so you can switch presets in the consent panel before clicking Generate. Retry is the same picker again; you can rebuild a Balanced report as Premium without changing the window.
 
-![Consent panel — per-preset breakdown after Estimate, before Confirm](../_screenshots/engineer-360/consent-panel.png)
 
 Cost is bounded by the `--max-budget-usd` seatbelt (default $2). Overruns abort the call rather than continue billing.
 
 ## The optional SDK install flow
 
-![SetupRequiredCard — one-click Install now, capture log inline](../_screenshots/engineer-360/setup-required-card.png)
 
 Engineer 360 talks to the provider directly (rather than through the runtime CLI) so it can use prompt caching + tool-use schema enforcement. This means the hub needs the **provider's Python SDK** for the active runtime:
 

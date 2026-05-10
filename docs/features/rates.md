@@ -16,7 +16,10 @@ detail drill page.
 
 ## Anatomy
 
-![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page-full.png)
+![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/01.png)
+![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/02.png)
+![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/03.png)
+![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/04.png)
 
 
 ```
@@ -42,8 +45,6 @@ detail drill page.
 ```
 
 ## Sources
-
-![Current Rates table — per-runtime scoped, source attribution per row](../_screenshots/rates/source-table.png)
 
 
 Three layers, evaluated in priority order at lookup time:
@@ -93,8 +94,6 @@ restart never re-fetches gratuitously.
 
 ## Manual override flow
 
-![Manual-override sheet — new effective_from rate with optional sunset](../_screenshots/rates/manual-override-sheet.png)
-
 
 When LiteLLM and the vendor disagree (or you negotiated an enterprise
 rate), pin the vendor's number:
@@ -110,8 +109,6 @@ change so you can audit what happened when.
 
 ## Change log
 
-![Change log — every effective_from rate change, who set it, when](../_screenshots/rates/change-log.png)
-
 
 Append-only `rate_history` table. Every new rate (LiteLLM refresh,
 manual override, or seed) gets a row with `(provider, model,
@@ -121,8 +118,6 @@ last 30 entries with source attribution and inline diff vs the
 previous row for the same (provider, model).
 
 ## What-if simulator
-
-![What-if simulator — re-price today on a different model in seconds](../_screenshots/rates/what-if-simulator.png)
 
 
 Folded into the Today hub's cost tile (click to expand). Lets you

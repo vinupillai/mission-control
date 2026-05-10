@@ -6,7 +6,11 @@ loads_with: visualizations.md (chart primitives) · stat-box-format.md (KPI tile
 
 # Today hub (`/today`)
 
-![Today hub — full landing view](../_screenshots/today/full.png)
+![Today hub — full landing view](../_screenshots/today/01.png)
+![Today hub — full landing view](../_screenshots/today/02.png)
+![Today hub — full landing view](../_screenshots/today/03.png)
+![Today hub — full landing view](../_screenshots/today/04.png)
+![Today hub — full landing view](../_screenshots/today/05.png)
 
 The screen you open first thing. Single-takeaway page. Top-to-bottom narrative: "what changed since yesterday → what to act on → here's the data behind it."
 
@@ -34,8 +38,6 @@ Hub kicker + label + one-line blurb. Same component on every hub — drives the 
 
 ### `DailyBriefingCard` (prescription)
 
-![DailyBriefingCard — hero number, day-of-week kicker, inline burn sparkline](../_screenshots/today/hero-strip.png)
-
 
 The narrative card at the top. Reads `/api/summary?range=today`, `/api/usage/baseline`, `/api/cache/insights`, `/api/sessions/live`, `/api/sessions/by-project`, `/api/tools/by-count`, `/api/usage/cumulative` and emits 1–4 ranked **signals**:
 
@@ -59,8 +61,6 @@ Reads `/api/attention`. Shows up when there's a sharp anomaly — "session X has
 Lightweight strip showing the projects with sessions today. Each project pill carries session count + total tokens. Click → `/projects/{slug}`.
 
 ### KPI tile strip — 4 tiles via `<KpiTile>` + live cost line
-
-![KPI tile strip — Tokens / Cost / Cache hit / Sessions today, each with a 14-day sparkline](../_screenshots/today/kpi-strip.png)
 
 
 Each tile is a `<KpiTile>` (which composes `<StatBox>` + `<Sparkline>`).
@@ -90,9 +90,6 @@ How to read: **delta colours are tone signals**. Green = trending in the right d
 
 ### 4-card grid (CLAUDE.md rule 20d — paradigms mixed)
 
-![CumulativeMonthCard — 60-day cost trajectory + dashed forecast lines](../_screenshots/today/cumulative-month.png)
-
-![WhereTokensWent — per-project ranked list of today's token spend](../_screenshots/today/where-tokens-went.png)
 
 | Card | Paradigm | Question it answers |
 |---|---|---|
@@ -118,7 +115,6 @@ How to read: **the fill bar is the cardiac signal**. When it's filling fast or s
 
 ### `<ModelFitCard>`
 
-![ModelFitCard — per-session tier recommendations + retro-savings rollup](../_screenshots/today/model-fit-card.png)
 
 Per-session model-tier recommendation + retro-savings rollup. Heuristic
 classifier on observable signals (output tokens, distinct tools, errors,
@@ -128,7 +124,6 @@ upper-bound nature of the savings figure visible.
 
 → [model-fit.md](model-fit.md) for the classifier, calibration modes, and re-pricing methodology.
 
-![What-if simulator — re-price today on a different model in seconds](../_screenshots/today/what-if-simulator.png)
 
 ### Recent sessions strip
 

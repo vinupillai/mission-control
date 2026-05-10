@@ -10,8 +10,6 @@ Day-to-day commands for running Mission Control.
 
 ## Server
 
-![&#x60;mc service logs -f&#x60; — tailing &#x60;/tmp/mission-control-server.{log,err}&#x60;](../_screenshots/ops/service-logs.png)
-
 
 `./install.sh` registers `com.missioncontrol.server` (RunAtLoad + KeepAlive)
 so the FastAPI app is always running. Manage it with `mc service`:
@@ -59,8 +57,6 @@ mc service start                 # init_schema() rebuilds; next ingest pass repo
 
 ## Per-runtime data wipe
 
-![Type-to-confirm sheet for the per-runtime data wipe](../_screenshots/ops/data-wipe-confirm.png)
-
 
 Use the UI: `/onboarding` → Remove. The DELETE endpoint is single-transaction across `sessions`, `tool_calls`, `session_token_deltas`, `actions_log`, `sync_state`, and `runtime_lifecycle`.
 
@@ -87,7 +83,6 @@ Auto-refreshes every 24 h. The cache lives in `~/.mission-control/rates-cache.js
 
 ## Force-rescan
 
-![Discovery card — per-runtime Rescan button hover state](../_screenshots/ops/rescan-button.png)
 
 Use the UI: `/onboarding` → per-runtime Rescan, or "Rescan all runtimes" button.
 

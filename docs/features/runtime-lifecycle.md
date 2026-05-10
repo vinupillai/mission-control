@@ -6,7 +6,8 @@ loads_with: runtime-adapter.md (the disk-detection layer beneath this) · system
 
 # Runtime lifecycle
 
-![&#x60;/onboarding&#x60; — first-run flow with detected runtimes](../_screenshots/lifecycle/onboarding-page.png)
+![&#x60;/onboarding&#x60; — first-run flow with detected runtimes](../_screenshots/lifecycle/onboarding/01.png)
+![&#x60;/onboarding&#x60; — first-run flow with detected runtimes](../_screenshots/lifecycle/onboarding/02.png)
 
 A four-state user-controlled state machine layered on top of disk detection. The lifecycle is what determines whether Mission Control collects data for a runtime, not whether the runtime is installed.
 
@@ -57,9 +58,6 @@ So existing users (who were collecting data before the lifecycle layer existed) 
 
 ## The verbs
 
-![Discovery card — &#x60;discovered&#x60; state with the Add button](../_screenshots/lifecycle/discovery-card-detected.png)
-
-![Discovery card — &#x60;inactive&#x60; state with Resume](../_screenshots/lifecycle/discovery-card-paused.png)
 
 ### Add (`POST /api/runtimes/{id}/lifecycle?action=add`)
 
@@ -96,7 +94,6 @@ The session log files on disk are **not** touched — re-adding the runtime late
 
 UX gate: a type-to-confirm sheet (`<RemoveRuntimeSheet>` in `OnboardingPage.tsx`). The user types the runtime label exactly to enable the destructive button.
 
-![&lt;RemoveRuntimeSheet&gt; — type-to-confirm gate before destructive wipe](../_screenshots/lifecycle/remove-confirm-sheet.png)
 
 ### Rescan (`POST /api/sync?runtime=<id>&force=true`)
 
@@ -106,7 +103,6 @@ Surfaces as a per-card Rescan button on the Discovery page; behind the scenes al
 
 ## Ingesting state
 
-![Ingesting overlay — pulsating chart-1 dot + spinning Loader2 while ingest is mid-run](../_screenshots/lifecycle/ingesting-overlay.png)
 
 A transient flag set on a runtime while its `adapter.ingest()` is mid-call. Module-level set in `server.py:INGESTING_RUNTIMES`. Wrapped around each ingest call:
 

@@ -6,7 +6,8 @@ loads_with: visualizations.md · closing-loop-actions.md (apply CTAs)
 
 # Harness hub (`/harness`)
 
-![Harness hub — Overview tab](../_screenshots/harness/overview-tab.png)
+![Harness hub — Overview tab](../_screenshots/harness/overview/01.png)
+![Harness hub — Overview tab](../_screenshots/harness/overview/02.png)
 
 Pillar 2 — harness engineering. The pillar's question: "How is the system *around* the model evolving, and which surfaces deserve more investment?"
 
@@ -37,7 +38,8 @@ A range toggle (7d / 30d / All) lives on every tab except Charter. State is pers
 
 ## `Overview` tab
 
-![Harness · Overview — vitals row, anomaly board, narrative chart, investment backlog](../_screenshots/harness/overview-tab.png)
+![Harness · Overview — vitals row, anomaly board, narrative chart, investment backlog](../_screenshots/harness/overview/01.png)
+![Harness · Overview — vitals row, anomaly board, narrative chart, investment backlog](../_screenshots/harness/overview/02.png)
 
 `HarnessOverviewTab`. The default landing tab and the daily-return surface. Section order:
 
@@ -51,14 +53,14 @@ Every section ends in a Takeaway line. One-click installs route through `<Action
 
 ## `Charter` tab
 
-![Harness · Charter — doctrine matrix with primitive cards grouped by component](../_screenshots/harness/charter-tab.png)
+![Harness · Charter — doctrine matrix with primitive cards grouped by component](../_screenshots/harness/charter/01.png)
+![Harness · Charter — doctrine matrix with primitive cards grouped by component](../_screenshots/harness/charter/02.png)
 
 `HarnessCharterTab`. The doctrine matrix — 7 charter components × 2 lenses (control / extension). Header carries an integrated stat strip (Coverage / Top recommendations / Active signal / Recommendations).
 
 - Doctrine chips per cell — sealed primitives applicable to this cell.
 - Click a cell → `<CellSheet>` drill. Plain-English friendly labels via `Component meta` / `Control-type meta` / `Extension-tier meta` lookup tables in `ui/src/components/widgets/charter/CellSheet.tsx` and `HeroStrip.tsx`. DNA jargon (Axiom N · X / Component N · X / Improvement #N) is stripped from user-facing copy.
 
-![&lt;CellSheet&gt; — Charter cell drill with primitive list, history, and Apply CTA](../_screenshots/harness/charter-cell-drill.png)
 
 Endpoints: `/api/harness/charter` for the matrix; `/api/harness/charter/cell?component=…&lens=…` for a specific cell drill.
 
@@ -66,13 +68,15 @@ Range-agnostic by design.
 
 ## `Loop` tab
 
-![Harness · Loop — iteration buckets, premature-wrap rate, long-loop sessions](../_screenshots/harness/loop-tab.png)
+![Harness · Loop — iteration buckets, premature-wrap rate, long-loop sessions](../_screenshots/harness/loop/01.png)
 
 Agent-loop iteration health. `HarnessLoopTab`. Iteration buckets (0 / 1–5 / 6–15 / 16–40 / 41–100 / 100+) classify sessions by tool-call count; the tab surfaces premature-wrap rate and long-loop sessions. The two long-loop insights were collapsed into one richer card with telemetry-grounded "why" pulled from `byTool`.
 
 ## `Tools` tab
 
-![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools-tab.png)
+![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/01.png)
+![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/02.png)
+![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/03.png)
 
 Tool execution surface. `HarnessToolsTab`. Reads `/api/tools/by-count`, ranks tools by use, shows p50 / p95 / p99 latency ribbons, error rates, MCP-tool breakdown.
 
@@ -80,19 +84,22 @@ Apply paths from a tool row: write a wrapper skill, or install a usage hook.
 
 ## `MCP` tab
 
-![Harness · MCP — per-server latency violins, percentiles, idle-server insights](../_screenshots/harness/mcp-tab.png)
+![Harness · MCP — per-server latency violins, percentiles, idle-server insights](../_screenshots/harness/mcp/01.png)
 
 `HarnessMcpTab`. Latency violins per server, percentiles, and idle-server insights (servers connected but receiving no calls in the active range).
 
 ## `Skills` tab
 
-![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills-tab.png)
+![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/01.png)
+![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/02.png)
+![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/03.png)
 
 `HarnessSkillsTab`. Skill autonomy ladder — promotion candidates surfaced from session telemetry, plus idle-skill insights (installed but un-invoked over the active range).
 
 ## `Sub-agents` tab
 
-![Harness · Sub-agents — project × agent-type pairs, dispatch counts, durations](../_screenshots/harness/subagents-tab.png)
+![Harness · Sub-agents — project × agent-type pairs, dispatch counts, durations](../_screenshots/harness/subagents/01.png)
+![Harness · Sub-agents — project × agent-type pairs, dispatch counts, durations](../_screenshots/harness/subagents/02.png)
 
 `HarnessSubagentsTab`. Reads `/api/harness/subagents`.
 

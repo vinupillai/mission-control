@@ -10,7 +10,6 @@ Reached by clicking a row in a hub panel. Each drill uses the project's "return-
 
 ## `/session/{id}` — Session detail
 
-![Session detail — full page with KPI strip, composition card, errors, tools used, cost composition](../_screenshots/drills/session-detail.png)
 
 `SessionDetailPage`. Reads `/api/sessions/{id}` plus `/api/sessions/{id}/composition` (runtime-scoped — both return 404 when the active workspace doesn't own this session id).
 
@@ -29,11 +28,8 @@ The page is ordered by what arrival paths actually need answered, in order. Erro
 | 7 | DailyBreakdown | "Day-by-day audit?" — often degenerate for single-day sessions |
 | 8 | Identifiers | Debug metadata (session_id, cwd, git_branch, file paths) |
 
-![SessionCompositionCard — stacked role-event bar (User / Assistant / Thinking / Tool Use / Tool Result / System)](../_screenshots/drills/session-composition-card.png)
 
 ### Cost composition — the donut + sparkline + footer
-
-![Cost composition — decomposition donut + cache-savings donut + burn sparkline](../_screenshots/drills/cost-composition-donut.png)
 
 
 Replaces the older single-donut view. Three layers, vertically stacked inside the card:
@@ -59,7 +55,6 @@ The shared `<ErrorBadge errors={n} sessionId={id} toolName={t}>` component:
 
 ## `/replay/{id}` — Time-travel replay
 
-![Replay page — fill chart, cost overlay, event timeline, EventDetail](../_screenshots/drills/replay-page.png)
 
 `ReplayPage`. Reads `/api/sessions/{id}/replay`.
 
@@ -74,9 +69,6 @@ The page is now strictly about **time-travel** — most users land here from a r
 - **Fill + timeline card** — input tokens at each assistant turn, with the event-kind timeline strip aligned to the same x-axis. Phase strip below shows "exploration" / "execution" / "consolidation" bands inferred from role mix.
 - **"You are here" marker** — small ↓ arrow above the event-bar at the user's last-seen index from the previous visit (read once from `localStorage["mc:replay-seen:<id>"]` on mount, frozen for the visit, persisted on visibility-hidden / unmount). Events left of it are already-seen; events right of it are new. When the marker scrolls offscreen, a chart-2 pill ("← latest" / "latest →") docks at the relevant edge of the strip; clicking jumps the strip to the latest event. The pill vanishes once the marker re-enters view.
 
-  ![Replay event timeline — "you are here" ↓ marker above the last-seen event index](../_screenshots/drills/replay-event-timeline.png)
-
-  ![Offscreen-pill — the "latest →" affordance when the marker is scrolled offscreen](../_screenshots/drills/replay-offscreen-pill.png)
 
 - **Live tail** — for sessions still in `useLiveSessions()`, the strip auto-advances `selectedIdx` to the newest event when the user is at the tail; max-events truncation keeps the most recent N rather than the first.
 - **Cost overlay** — toggleable line over the fill chart. Cumulative cost so you can see where the spend went without leaving the page.
@@ -88,7 +80,6 @@ The page is now strictly about **time-travel** — most users land here from a r
 
 ## `/tool-detail/{tool}` — Per-tool drill
 
-![Tool detail — lifetime totals + 14-day trend + top projects + recent errors](../_screenshots/drills/tool-detail.png)
 
 `ToolDetailPage`. Reads `/api/tools/{tool_name}` (runtime-scoped).
 
@@ -103,7 +94,8 @@ How to read: the `p99 - p50` gap is the **stability number**. A wide gap means a
 
 ## `/cost-detail` — Tokenizer-aware cost
 
-![Cost detail — today's spend hero + per-model waterfall + stop-token efficiency](../_screenshots/drills/cost-detail.png)
+![Cost detail — today's spend hero + per-model waterfall + stop-token efficiency](../_screenshots/drills/cost-detail/01.png)
+![Cost detail — today's spend hero + per-model waterfall + stop-token efficiency](../_screenshots/drills/cost-detail/02.png)
 
 `CostDetailPage`. Reads cost-related endpoints (no path-param session id).
 
@@ -119,7 +111,6 @@ This is the drill the Today briefing routes to.
 
 ## `/projects/{slug}` — Project detail
 
-![Project detail — per-project drill with sessions, tools, daily roll-up](../_screenshots/drills/project-page.png)
 
 `ProjectPage`. Reads `/api/projects/{slug}` (runtime-scoped — once a second runtime ships, the same project name under each runtime is treated as a separate work stream).
 

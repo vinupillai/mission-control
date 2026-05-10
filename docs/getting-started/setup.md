@@ -22,8 +22,6 @@ Pinned for macOS 11 compatibility. Vite 5+ pulls in esbuild ≥ 0.21 whose darwi
 
 ## Install steps
 
-![&#x60;mc service status&#x60; — launchd-managed server up, responding on 8765](../_screenshots/setup/launchd-status.png)
-
 
 ```bash
 git clone <repo> mission-control
@@ -114,8 +112,6 @@ This honours `MC_PORT` (default 8765) and runs without `--reload`.
 
 ## Engineer 360° SDK (optional)
 
-![SetupRequiredCard — Install now button + capture log inline](../_screenshots/setup/sdk-install-flow.png)
-
 
 The Engineer 360 hub talks to the provider directly — not through the runtime CLI — so it can use prompt caching + tool-use schema enforcement. That means it needs the **provider's Python SDK** for whichever runtime you'll generate reports against:
 
@@ -138,8 +134,6 @@ chmod 600 .env
 `mission-control/.env` is read on every Engineer 360 run via `mc_secrets.py`. The `chmod 600` is enforced — the server warns to stderr if the file is world-readable.
 
 ## First-run flow
-
-![Discovery page with all detected runtimes listed](../_screenshots/setup/discovery-detected.png)
 
 
 If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, the app redirects to `/onboarding`. → `runtime-lifecycle.md` for the full lifecycle UX.

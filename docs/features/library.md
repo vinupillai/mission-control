@@ -6,7 +6,8 @@ loads_with: visualizations.md · closing-loop-actions.md · patterns-intelligenc
 
 # Library hub (`/library`)
 
-![Library hub — Patterns tab](../_screenshots/library/patterns-tab.png)
+![Library hub — Patterns tab](../_screenshots/library/patterns/01.png)
+![Library hub — Patterns tab](../_screenshots/library/patterns/02.png)
 
 Knowledge record. Three tabs: **Patterns**, **History**, **Outcomes** (URL slug `catalogue` for stability).
 
@@ -14,7 +15,8 @@ The four older tabs — Catalogue (the fictional 12-technique surface), Aggregat
 
 ## `Patterns` tab
 
-![Library · Patterns — forensic case files with audit pulse and Apply CTA](../_screenshots/library/patterns-tab.png)
+![Library · Patterns — forensic case files with audit pulse and Apply CTA](../_screenshots/library/patterns/01.png)
+![Library · Patterns — forensic case files with audit pulse and Apply CTA](../_screenshots/library/patterns/02.png)
 
 `LibraryPatternsBriefing` (re-exported from `./PatternsBriefing`). The forensic intelligence surface. Reads `/api/patterns/intelligence` (5-min server-side cache).
 
@@ -27,11 +29,12 @@ Single-card layout: range tabs (7d / 30d / all) on the right; group tab strip (H
 
 Per-section views live in `widgets/PatternsBriefing/{CacheBustView,StuckLoopView,SkillEmergenceView,InstructionDecayView}.tsx`. Detail surface is `PatternDetailPage` (route `/patterns/$id`). Patterns are extracted by `intelligence.py:extract_patterns`. The 5-min cache is invalidated by `POST /api/patterns/intelligence/refresh` after an apply.
 
-![PatternDetailPage — full case-file drill view](../_screenshots/library/patterns-detail.png)
 
 ## `History` tab
 
-![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history-tab.png)
+![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/01.png)
+![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/02.png)
+![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/03.png)
 
 `HistoryTab`. Searchable session browse — every parsed session for the active runtime, filterable by project, model, range (today / 7d / 30d / all), sort (recent / tokens / cost / tools / errors / longest), and a free-text query. Reads `/api/sessions` and `/api/sessions/facets`.
 
@@ -39,7 +42,7 @@ Each row drills to `/session/$id` for per-session detail (turns, tools, context 
 
 ## `Outcomes` tab (URL slug `catalogue`)
 
-![Library · Outcomes — closing-loop receipts with 14-day pre/post comparison](../_screenshots/library/outcomes-tab.png)
+![Library · Outcomes — closing-loop receipts with 14-day pre/post comparison](../_screenshots/library/outcomes/01.png)
 
 `LibraryCatalogueTab`. Reads `/api/library/outcomes`.
 

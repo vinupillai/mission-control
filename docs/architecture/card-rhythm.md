@@ -6,13 +6,11 @@ loads_with: visualizations.md · stat-box-format.md
 
 # Card rhythm — peer alignment via subgrid
 
-![Peer cards subscribe to a parent grid's row tracks via CSS subgrid — kicker / description / body / footer all aligned](../_screenshots/chart-grammar/peer-card-alignment.png)
 
 CLAUDE.md rule 20e: **horizontally-arranged peer cards must align all four edges**. This is non-negotiable — a stair-step layout where one column is taller than its peer reads as careless every time.
 
 ## The rhythm
 
-![Single card with the four anatomy slots labelled — kicker / description / body / footer](../_screenshots/chart-grammar/anatomy-slots.png)
 
 Every horizontal card has a fixed vertical anatomy:
 

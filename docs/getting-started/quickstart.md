@@ -17,8 +17,6 @@ Five-minute path from clone to populated dashboard.
 
 ## Install
 
-![&#x60;./install.sh&#x60; output — prerequisite check, plist install, server-up confirmation](../_screenshots/quickstart/install-output.png)
-
 
 ```bash
 git clone <repo-url> mission-control
@@ -67,7 +65,6 @@ mc serve --reload      # auto-restart on Python file changes (backend dev)
 
 ## First-run flow
 
-![&#x60;/onboarding&#x60; — first detected runtime ready to Add + Activate](../_screenshots/quickstart/onboarding-first-run.png)
 
 If no runtimes have ever been ingested, the app redirects to `/onboarding` (the Discovery page). You'll see one card per registered runtime:
 
@@ -76,7 +73,6 @@ If no runtimes have ever been ingested, the app redirects to `/onboarding` (the 
 
 After at least one runtime is active, navigate to `/today`. The KPI strip populates within one ingest cycle.
 
-![&#x60;/today&#x60; — populated landing view after the first ingest pass](../_screenshots/quickstart/today-populated.png)
 
 Full lifecycle semantics + every UX flow: [Runtime lifecycle](../features/runtime-lifecycle.md).
 

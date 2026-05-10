@@ -289,14 +289,6 @@ behaviour is to skip when cache is fresh).
 
 ## Examples
 
-![&#x60;mc status&#x60; — server + sync + runtimes overview](../_screenshots/cli/mc-status.png)
-
-![&#x60;mc doctor&#x60; — 7 health checks, exits 0 on green](../_screenshots/cli/mc-doctor.png)
-
-![&#x60;mc summary&#x60; — KPIs for the active runtime](../_screenshots/cli/mc-summary-table.png)
-
-![&#x60;mc --json doctor &#x7C; jq&#x60; — every command supports &#x60;--json&#x60; for scripting](../_screenshots/cli/mc-json-output.png)
-
 
 ```bash
 # First run
