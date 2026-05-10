@@ -65,10 +65,7 @@ Click a row → expand diff inline. Click "Uninstall" on an applied row → open
 
 ## `/settings` — system settings
 
-![&#x60;/system&#x60; — server status, runtimes, last ingest pass, data sources, danger zone](../_screenshots/system/system-page/01.png)
-
 ![&#x60;/settings&#x60; — workspace + system-level configuration](../_screenshots/system/settings/01.png)
-![&#x60;/settings&#x60; — workspace + system-level configuration](../_screenshots/system/settings/02.png)
 
 `<SystemPage variant="settings">`. Reads `/api/health`. Renders:
 
@@ -83,7 +80,6 @@ The `Account` variant (`/account`) renders the same shell with a different kicke
 ## `/account` — account & workspace
 
 ![&#x60;/account&#x60; — same shell as Settings + Profile card](../_screenshots/system/account/01.png)
-![&#x60;/account&#x60; — same shell as Settings + Profile card](../_screenshots/system/account/02.png)
 
 `<SystemPage variant="account">`. Same panels as Settings plus the Profile card. The split exists for IA reasons — Settings is "system-level config", Account is "your local profile". Both are read-only today (Mission Control is local-only and has no real account).
 
