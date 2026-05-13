@@ -10,7 +10,7 @@ Mission Control — a local-only dashboard that observes AI coding runtimes (Cla
 
 Single laptop, single SQLite file, single process:
 
-- **`scripts/server.py`** — FastAPI app on `127.0.0.1:8765`. Serves `/api/*`, the OTLP ingest endpoints (`POST /v1/logs`, `POST /v1/metrics`), and the pre-built `ui/dist/` as static files. Runs three lifespan loops: JSONL sync (10s default, `MC_SYNC_INTERVAL` env override), notifier (30s), and the in-flight session watcher. Loaded by launchd (`com.missioncontrol.server`) at login; `KeepAlive=true` auto-restarts on crash.
+- **`scripts/server.py`** — FastAPI app on `127.0.0.1:8765`. Serves `/api/*`, the OTLP ingest endpoints (`POST /v1/logs`, `POST /v1/metrics`), and the pre-built `ui/dist/` as static files. Runs three lifespan loops: JSONL sync (10s default, `MC_SYNC_INTERVAL` env override), notifier (30s), and the in-flight session watcher. Default: foreground via `mc serve`. Persistent auto-start is opt-in per OS — see `docs/operations/auto-start.md` (macOS launchd, Linux systemd user unit, Windows Task Scheduler).
 - **Runtime adapters** — `scripts/runtimes/` package. Each runtime (Claude Code, Codex) is a single file that subclasses `RuntimeAdapter`. Self-registers in `registry.py` at import. The manifest (`manifest.py`) is the only seam between an adapter and the rest of the system.
 - **Data sources** — (1) `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) and `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (Codex), parsed by their respective adapters; (2) OTLP/HTTP JSON pushed by Claude Code itself when telemetry envs are set.
 - **Frontend** — Vite + React 18 + TS + Tailwind + TanStack Router (file-based) + React Query (per-runtime cache lanes via `useRuntimeQuery`) + Framer Motion + lucide-react. Five hubs: `/today`, `/live`, `/context`, `/harness`, `/library`. Plus system surfaces and drill pages.
@@ -40,13 +40,13 @@ Linear / Raycast / Vercel. Dark theme palette. Paired cards use subgrid + `[grid
 
 ## Acceptance contract
 
-- `./install.sh` runs clean (idempotent: prereqs → data dir → .env → pip → npm build → mc symlink → optional launchd).
+- `python install.py` runs clean on macOS / Linux / Windows (idempotent: prereqs → data dir → .env → pip → npm build → `mc` launcher → rates warm-fetch). Auto-start is opt-in per OS and documented separately in `docs/operations/auto-start.md`.
 - `mc serve` boots the dashboard at http://127.0.0.1:8765/ (FastAPI mounts `ui/dist/` with SPA fallback for client routes; `/api/*` and `/v1/*` are carved out and 404 cleanly).
 - OTEL events appear within 30s of restart.
 - MCP drill-down animates smoothly.
 - Queued Interactive task runs end-to-end.
 - Emergency stop kills only dispatched children.
-- `mc doctor` exits 0 (CLI: `bin/mc` → `scripts/cli.py`; install via `ln -s "$(pwd)/bin/mc" ~/.local/bin/mc`).
+- `mc doctor` exits 0 (CLI: `bin/mc` (POSIX) + `bin/mc.bat` (Windows) → `scripts/cli.py`; install via `python install.py`).
 - `npx playwright test` passes.
 
 ## Workspace context

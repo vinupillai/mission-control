@@ -184,7 +184,7 @@ first, then per-card detail shots.
 
 #### Quickstart — `quickstart/`
 
-- [ ] `quickstart/install-output.png` — terminal output of `./install.sh` (the prerequisites + plist install lines).
+- [ ] `quickstart/install-output.png` — terminal output of `python install.py` (the prerequisites + UI build + rates warm-fetch lines).
 - [ ] `quickstart/onboarding-first-run.png` — `/onboarding` with the first detected runtime.
 - [ ] `quickstart/today-populated.png` — `/today` after the first ingest pass.
 

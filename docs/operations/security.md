@@ -52,11 +52,17 @@ These are accepted risks for a local-only tool.
 ## Reset to clean state
 
 ```bash
-# Stop the server
-mc service stop
+# 1. Stop the server.
+#    Foreground: Ctrl+C
+#    macOS launchd auto-start:  launchctl bootout gui/$(id -u)/com.missioncontrol.server
+#    Linux systemd auto-start:  systemctl --user stop mission-control
+#    Windows Task Scheduler:    Stop-ScheduledTask -TaskName "MissionControl"
 
-# Wipe data
-rm -rf ~/.mission-control/
+# 2. Wipe data
+rm -rf ~/.mission-control/                            # macOS / Linux
+# Remove-Item -Recurse $env:USERPROFILE\.mission-control   # Windows PowerShell
+
+# 3. (macOS only, if you set up launchd auto-start) remove the plist
 rm -f ~/Library/LaunchAgents/com.missioncontrol.server.plist
 
 # Substrate is preserved — Claude Code (and future runtimes) are untouched

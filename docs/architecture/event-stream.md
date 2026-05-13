@@ -135,8 +135,11 @@ slacker would surface staleness only after the user already noticed.
 ## Failure modes
 
 **Server is stale.** If `_publish_post_sync_payloads` is in code but
-not in the running process (you edited `server.py` after `mc service
-start`), no events fire. `mc service restart` reloads.
+not in the running process (you edited `server.py` after starting the
+server), no events fire. Restart the server: Ctrl+C and `mc serve`
+again if you're running it foreground, or use the service-manager
+restart command if you configured auto-start (see
+[`auto-start.md`](../operations/auto-start.md)).
 
 **Hook key doesn't match the publish.** `setQueryData` succeeds (it
 writes to whatever key you give it) but no component is subscribed to

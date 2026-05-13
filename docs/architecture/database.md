@@ -213,7 +213,10 @@ The `.backup` command is online-safe; users can keep using the dashboard during 
 ## Wipe (clean reinstall)
 
 ```bash
-mc service stop
+# Stop the server first (Ctrl+C if foreground, or the appropriate
+# service-manager stop command if you set up auto-start — see
+# docs/operations/auto-start.md).
 rm ~/.mission-control/mission-control.db
-mc service start          # init_schema() rebuilds; next ingest pass repopulates from JSONL
+# Restart the server: `mc serve` (or whichever auto-start path you
+# chose). init_schema() rebuilds; next ingest pass repopulates from JSONL.
 ```

@@ -5,24 +5,27 @@ for first-run setup (`mc serve`), scripting / cron / pre-commit (`mc doctor`,
 `--json` output), terminal-only workflows when you don't want to leave your
 shell, and as the first stop when something seems off.
 
-The CLI ships as `scripts/cli.py` with a Bash wrapper at `bin/mc`.
-**You don't usually install it manually** — `./install.sh` symlinks
-`bin/mc` into `~/.local/bin/mc` for you. The next sections only matter if
-you want to relocate or re-symlink it after the fact.
+The CLI ships as `scripts/cli.py` with a Bash wrapper at `bin/mc` (POSIX) and a Batch wrapper at `bin/mc.bat` (Windows). **You don't usually install it manually** — `python install.py` drops the right launcher onto your PATH automatically. The next sections only matter if you want to relocate it after the fact.
 
 ## Install
 
-`./install.sh` does this for you. To do it manually:
+`python install.py` does this for you. To do it manually:
 
 ```bash
+# macOS / Linux
 ln -s "$(pwd)/bin/mc" ~/.local/bin/mc
+
+# Windows (PowerShell)
+copy bin\mc.bat $env:USERPROFILE\AppData\Local\Programs\mission-control\mc.bat
+```
+
+Then:
+
+```bash
 mc --help
 ```
 
-No pip install, no venv. The wrapper invokes `python3 scripts/cli.py`
-under the hood. Requires Python ≥ 3.10 (already a project prerequisite).
-If `python3` isn't on `PATH`, set `MC_PYTHON=/path/to/python3` and the
-wrapper will use it instead.
+No pip install, no venv. The wrapper invokes `python3 scripts/cli.py` (or `python scripts/cli.py` on Windows) under the hood. Requires Python ≥ 3.10 (already a project prerequisite). If `python3` isn't on `PATH`, set `MC_PYTHON=/path/to/python3` and the wrapper will use it instead.
 
 ## Environment
 
@@ -51,10 +54,10 @@ Global flags work on every command:
 | Command                       | What it does                                                                |
 | :---------------------------- | :-------------------------------------------------------------------------- |
 | **Server lifecycle**          |                                                                             |
-| `mc service status`           | Is the launchd-managed server loaded + responding? (post-install default)   |
-| `mc service restart`          | Cycle the running server (after pulling new code).                           |
-| `mc service logs [-f]`        | Tail `/tmp/mission-control-server.{log,err}`.                                |
-| `mc serve`                    | Start the server in the foreground (when launchd was skipped at install).   |
+| `mc serve`                    | Start the server in the foreground (the default way to run it).             |
+| `mc service status`           | (macOS only, when login auto-start is configured) Is the launchd-managed server loaded + responding? On Linux / Windows, prints a pointer to the auto-start doc. |
+| `mc service restart`          | (macOS only) Cycle the running launchd-managed server.                       |
+| `mc service logs [-f]`        | (macOS only) Tail `/tmp/mission-control-server.{log,err}`.                  |
 | `mc status`                   | Server up? When was the last sync? Which runtimes are present?              |
 | `mc doctor`                   | Seven diagnostic checks. Exits non-zero on red — wire into cron.            |
 | `mc sync`                     | Trigger an ingest pass (incremental by default, `--force` for re-parse).    |
@@ -79,40 +82,29 @@ Global flags work on every command:
 
 ## Command reference
 
-### `mc service`
+### `mc serve`
 
-Manage the launchd-loaded server (`com.missioncontrol.server`). After
-`./install.sh` the server is already running and auto-starts at login —
-this is just the management interface.
+**This is the default way to run the dashboard.** Starts the FastAPI server in the foreground; Ctrl+C to stop. Works the same on macOS, Linux, and Windows.
+
+Auto-builds `ui/dist/` on first run if missing, then execs `python3 -m uvicorn server:app --app-dir scripts ...`. Replaces the calling process so Ctrl-C terminates uvicorn cleanly.
+
+For persistent auto-start at login, see [`auto-start.md`](auto-start.md) — it's opt-in per OS (macOS launchd, Linux systemd user unit, Windows Task Scheduler).
+
+### `mc service` (macOS only, opt-in)
+
+Wraps `launchctl` for users who set up the launchd auto-start path described in [`auto-start.md`](auto-start.md). On Linux and Windows, this subcommand prints a one-line pointer to that doc and recommends `mc serve` — it does not pretend to manage services on platforms whose service managers it doesn't speak.
 
 ```
-mc service status        # is the server loaded + responding?
+mc service status        # is the launchd-managed server loaded + responding?
 mc service start         # load the plist (re-enables auto-start)
 mc service stop          # unload (no auto-start at next login)
 mc service restart       # cycle the running process (kickstart -k)
 mc service logs [-n N] [-f]   # tail /tmp/mission-control-server.{log,err}
 ```
 
-`status` exits non-zero when the plist is missing, unloaded, or the
-process is up but `/api/health` doesn't respond — useful for scripting
-("is the dashboard reachable right now?" without parsing `launchctl list`
-output).
+`status` reports informational status when the plist is absent (auto-start isn't configured — that's fine, just run `mc serve`). It exits non-zero when the plist is present but unloaded or unhealthy — useful for scripting on machines that have opted into auto-start.
 
-`restart` polls `/api/health` for up to 60 s before returning so the
-caller doesn't race the eager startup sync (which can take 30+ s on
-populated DBs).
-
-### `mc serve`
-
-Start the FastAPI server in the foreground. **Use this only when you
-disabled launchd at install (`./install.sh --no-launchd`), are running
-on a non-macOS machine, or want backend-hacking auto-restart.** For the
-default install, `com.missioncontrol.server` is already running — you
-don't need this.
-
-Auto-builds `ui/dist/` on first run if missing, then execs
-`python3 -m uvicorn server:app --app-dir scripts ...`. Replaces the
-calling process so Ctrl-C terminates uvicorn cleanly.
+`restart` polls `/api/health` for up to 60 s before returning so the caller doesn't race the eager startup sync (which can take 30+ s on populated DBs).
 
 ```
 mc serve [--host HOST] [--port N] [--reload] [--no-build] [--log-level LEVEL]
@@ -292,7 +284,7 @@ behaviour is to skip when cache is fresh).
 
 ```bash
 # First run
-./install.sh && mc serve
+python install.py && mc serve
 
 # Daily numbers
 mc summary --range 7d

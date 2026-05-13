@@ -18,13 +18,18 @@ Mission Control welcomes thoughtful suggestions from outside the codebase too �
 
 ## Developer setup
 
+Works the same on macOS, Linux, and Windows. Prerequisites: Python ≥ 3.10, Node ≥ 22.
+
 ```bash
 git clone https://github.com/<owner>/mission-control.git
 cd mission-control
-./install.sh
+python3 install.py        # macOS / Linux  (use `python install.py` on Windows)
+mc serve                  # starts the dashboard at http://127.0.0.1:8765/
 ```
 
-That installs Python dependencies, builds the UI, and registers the launchd plist. The dashboard comes up at `http://127.0.0.1:8765/`.
+`install.py` installs Python dependencies, builds the UI, drops an `mc` launcher onto your PATH, and warms the rate-card cache. `mc serve` runs the FastAPI server in the foreground. Press Ctrl+C to stop.
+
+For persistent auto-start at login, see [`docs/operations/auto-start.md`](docs/operations/auto-start.md) — it's opt-in per OS (launchd / systemd / Task Scheduler) and not part of the default contribution loop.
 
 For UI development with hot module replacement, run a second terminal:
 

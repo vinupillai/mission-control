@@ -10,35 +10,34 @@ Day-to-day commands for running Mission Control.
 
 ## Server
 
-
-`./install.sh` registers `com.missioncontrol.server` (RunAtLoad + KeepAlive)
-so the FastAPI app is always running. Manage it with `mc service`:
-
-```bash
-# Status (loaded? PID? /api/health responding?)
-mc service status
-
-# Cycle the running process (after `git pull`)
-mc service restart
-
-# Tail logs
-mc service logs -f
-
-# Unload (no auto-start at next login)
-mc service stop
-
-# Re-load
-mc service start
-```
-
-If you skipped launchd at install (`./install.sh --no-launchd`) or you're
-on a non-macOS box, run it manually:
+By default Mission Control runs in the foreground via `mc serve`:
 
 ```bash
 mc serve                         # foreground; Ctrl-C to stop
 mc serve --reload                # auto-restart on Python changes (backend dev)
-nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
+mc serve --port 8766             # alternate port (default 8765)
+mc serve --no-build              # skip the auto-rebuild of ui/dist
 ```
+
+To run in the background without a tty:
+
+```bash
+# macOS / Linux
+nohup mc serve --no-build > /tmp/mission-control-server.log 2>&1 &
+
+# Windows (PowerShell)
+Start-Process -WindowStyle Hidden mc -ArgumentList 'serve','--no-build' -RedirectStandardOutput $env:TEMP\mission-control-server.log
+```
+
+For **persistent auto-start at login**, see [`auto-start.md`](auto-start.md) — opt-in per OS:
+
+| OS | Service manager | Manage with |
+| :--- | :--- | :--- |
+| macOS | launchd | `mc service status / restart / stop / start / logs` |
+| Linux | systemd user unit | `systemctl --user status/restart/stop/start mission-control` |
+| Windows | Task Scheduler | `Get-/Start-/Stop-ScheduledTask -TaskName "MissionControl"` |
+
+`mc service` wraps `launchctl` on macOS for users who set up the launchd plist via the auto-start doc. On Linux / Windows it prints a one-line pointer to that doc rather than pretending to manage a non-existent service.
 
 ## Database
 
@@ -50,9 +49,12 @@ sqlite3 ~/.mission-control/mission-control.db ".backup ~/Backups/mc-$(date +%F).
 cp ~/Backups/mc-2026-05-04.db ~/.mission-control/mission-control.db
 
 # Wipe (clean reinstall — keeps substrates, just resets MC's view)
-mc service stop
+# Stop the server first (Ctrl+C if foreground, or `mc service stop` if you set up
+# launchd auto-start on macOS, or `systemctl --user stop mission-control` on Linux,
+# or `Stop-ScheduledTask -TaskName "MissionControl"` on Windows).
 rm ~/.mission-control/mission-control.db
-mc service start                 # init_schema() rebuilds; next ingest pass repopulates
+# Restart: `mc serve` (foreground), or the equivalent service-manager start command.
+# init_schema() rebuilds on next boot; next ingest pass repopulates.
 ```
 
 ## Per-runtime data wipe
@@ -107,7 +109,7 @@ Interactive `claude` sessions in **other terminals** survive — the PID-marker 
 |---|---|---|
 | Dashboard shows zeros | No active runtime | `/onboarding` → Add → Activate |
 | 422 on every API call | Frontend forgot `?runtime=` | `withRuntime()` injection broke; check `lib/api.ts` |
-| Dispatcher not running | launchd plist points at wrong python | Re-run `./install.sh` to rewrite |
+| Dispatcher not running on macOS auto-start | launchd plist points at wrong python | Re-do the auto-start setup in [`auto-start.md`](auto-start.md) with the current `$(command -v python3)` |
 | Replay page slow / blank | Session has > 3000 events; `max_events` cap hit | Reduce events or raise the URL `?max_events=` |
 | Onboarding shows old runtimes after Remove | Frontend cache stale | Hard refresh (⌘⇧R) — invalidates `useRuntimes` |
 

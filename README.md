@@ -139,7 +139,7 @@ Mission Control was built in deliberate construction phases. Each wave shipped w
 | **10** | Closing-loop | Apply / Audit / Uninstall sheet, substrate-write allowlist, write paths from `manifest.action_paths`, audit log surfacing receipts |
 | **11** | Engineer 360° | Opt-in monthly behavioural reports, paged diary view, map-reduce LLM synthesis pipeline, one-click SDK install |
 | **12** | SSE push | 22 event types streamed live; React Query cache-patcher via `setQueryData`; LiveChip gains No Activity idle state; replaces poll-only cadence |
-| **13** | Polish + install | launchd plist, `mc` CLI (17 subcommands, stdlib-only), idempotent `install.sh`, `mc doctor` health checks, formatCost auto-tier, sidebar live pulse |
+| **13** | Polish + install | cross-platform `install.py` (macOS / Linux / Windows), `mc` CLI (17 subcommands, stdlib-only), `mc doctor` health checks, formatCost auto-tier, sidebar live pulse, auto-start opt-in per OS |
 
 Every wave has its own commits (132 `feat:` commits across 240 total) and its own docs section. The dashboard is hand-crafted, not LLM-generated — see [coding rules](docs/engineering/coding-rules.md).
 

@@ -81,7 +81,7 @@ If you want persistent auto-start at login, see [auto-start.md](../operations/au
 
 ## Frontend install
 
-`install.sh` runs `npm install && npm run build` for you. If you want to do it manually:
+`install.py` runs `npm install && npm run build` for you. If you want to do it manually:
 
 ```bash
 cd ui && npm install

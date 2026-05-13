@@ -18,7 +18,7 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
                                        ▼
    ┌──────────────────────────────────────────────────────┐
    │  scripts/server.py — FastAPI on 127.0.0.1:8765       │
-   │  (loaded by launchd: com.missioncontrol.server)      │
+   │  (run via `mc serve`; auto-start opt-in per OS)      │
    │                                                      │
    │   /api/* (~80 endpoints)                             │
    │   /api/events/stream  (SSE)                          │
@@ -68,8 +68,10 @@ Two-process system. Single laptop. Single SQLite file. No cloud, no auth, no net
 `server.py` is the entire backend. Read-only with respect to runtime
 substrates — owns the dashboard's HTTP surface and runs the JSONL
 sync loop, the notifier outbound loop, and the live-session watcher.
-Loaded by launchd as `com.missioncontrol.server` (`RunAtLoad=true`,
-`KeepAlive=true`) so it auto-starts at login and respawns on crash.
+Started by `mc serve` (the default, foreground). For persistent login
+auto-start the user opts into a service manager per OS — macOS launchd,
+Linux systemd user unit, or Windows Task Scheduler — documented in
+[`auto-start.md`](../operations/auto-start.md).
 
 ## Data flow
 
@@ -110,7 +112,7 @@ The runtime-agnostic endpoints (health, runtimes registry, runtime manifest, syn
 |---|---|---|
 | `~/.mission-control/mission-control.db` | SQLite (WAL mode) | Sessions, tool calls, deltas, lifecycle, audit log |
 | `~/.mission-control/rates-cache.json` | JSON | Per-vendor model rate cards; refreshed every 24 h |
-| `/tmp/mission-control-server.{log,err}` | Plain text | launchd-captured stdout / stderr from the server |
+| `/tmp/mission-control-server.{log,err}` | Plain text | stdout / stderr from the server when launched via macOS launchd auto-start (other OSes use their own logging — `journalctl --user -u mission-control` on Linux, Event Viewer on Windows) |
 
 WAL mode lets readers proceed without blocking writers — important because the FastAPI handlers may be reading mid-ingest.
 

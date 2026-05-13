@@ -20,7 +20,7 @@ Welcome. This is the documentation home — every screen, every feature, every a
 
 2. **How you use it** — workspace switcher in the sidebar pivots every screen onto the active runtime. Five hubs: **Today** (daily landing), **Live** (right-now), **Context** (how the model's working memory is being used), **Harness** (the engineering scaffolding around the model), **Library** (patterns, history, and closing-loop receipts). Plus **Engineer 360°** — opt-in ceremonial reports that read your past prompts back to you as a paged diary. Drill pages for every session, replay, tool, and project. → [Features](features/).
 
-3. **How it's built** — single-process FastAPI app loaded by launchd. Reads runtime session logs every 10 s, writes to SQLite. Each runtime has one adapter file. The manifest seam means components never inspect runtime ids — they read labels and capabilities off the manifest. → [Architecture](architecture/).
+3. **How it's built** — single-process FastAPI app. Reads runtime session logs every 10 s, writes to SQLite. Each runtime has one adapter file. The manifest seam means components never inspect runtime ids — they read labels and capabilities off the manifest. → [Architecture](architecture/).
 
 4. **How you operate it** — local-only on `127.0.0.1`. No cloud, no auth. Backup is a `sqlite3 .backup` away. Wipe is a `rm` away. → [Operations](operations/).
 
