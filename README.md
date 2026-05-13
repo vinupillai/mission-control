@@ -12,7 +12,7 @@
 [![Endpoints](https://img.shields.io/badge/API_Endpoints-85-blue)](docs/reference/api.md)
 [![Routes](https://img.shields.io/badge/UI_Routes-24-purple)](docs/features/)
 [![Runtime](https://img.shields.io/badge/Runtime-Claude_Code_·_Codex_planned-orange)](docs/architecture/runtime-adapter.md)
-[![License](https://img.shields.io/badge/License-Personal-red)](#license)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](LICENSE)
 
 *The dashboard your AI coding agent runs against — running on your laptop, not someone's cloud.*
 *One SQLite file. Zero egress. Claude Code today; Codex planned.*
@@ -264,9 +264,15 @@ Every change in this repo earns its presence. The dashboard is artisan, not gene
 
 Mission Control stands on the shoulders of [FastAPI](https://fastapi.tiangolo.com/), [SQLite](https://www.sqlite.org/), [React](https://react.dev/), [Vite](https://vitejs.dev/), [Tailwind CSS](https://tailwindcss.com/), [TanStack Router](https://tanstack.com/router) + [Query](https://tanstack.com/query), [Framer Motion](https://www.framer.com/motion/), [lucide-react](https://lucide.dev/), [shadcn/ui](https://ui.shadcn.com/), [Playwright](https://playwright.dev/), and the [LiteLLM](https://github.com/BerriAI/litellm) rate-card project. The local-first thesis is grounded in [Ink & Switch's 2019 essay](https://www.inkandswitch.com/local-first/).
 
+## Contributing
+
+Contributions are welcome — bug reports, feature ideas, design questions, doc fixes, and code improvements. Mission Control is curated, single-maintainer software with an artisan-quality bar; please open an issue to discuss before submitting non-trivial PRs.
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guide: developer setup, local checks, commit sign-off (DCO), and the quality bar that governs reviews. By participating, you agree to abide by the [Contributor Covenant](CODE_OF_CONDUCT.md). Security issues should be reported privately per [`SECURITY.md`](SECURITY.md).
+
 ## License
 
-Personal project, no license declared. Don't redistribute.
+Mission Control is licensed under the [Apache License, Version 2.0](LICENSE). You are free to use, modify, and distribute the software under those terms. Contributions are licensed under Apache 2.0 by submission per §5 of the license ("Submission of Contributions"); no separate CLA is required.
 
 ---
 
