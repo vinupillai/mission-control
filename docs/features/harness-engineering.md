@@ -6,8 +6,13 @@ loads_with: visualizations.md · closing-loop-actions.md (apply CTAs)
 
 # Harness hub (`/harness`)
 
-![Harness hub — Overview tab](../_screenshots/harness/overview/01.png)
-![Harness hub — Overview tab](../_screenshots/harness/overview/02.png)
+*Harness hub at landing — Overview is the default tab. Top viewport: SurfaceHeader, vitals row across the 5 core signals (sessions / tokens / cost / error rate / cache hit / p95 latency), and the anomaly board with ranked-by-impact callouts.*
+
+![Harness hub Overview tab, top viewport: SurfaceHeader, 5-cell vitals strip, anomaly board with ranked callouts and inline Apply CTAs](../_screenshots/harness/overview/01.png)
+
+*Continuing below: harness narrative chart (area + line with install markers), cost & token economy stat strip, and the investment backlog rendered as the top-3 priority hero cards.*
+
+![Harness hub Overview, lower viewport: harness narrative area-and-line chart with install markers, cost and token economy stats, investment backlog with top-3 priority hero cards](../_screenshots/harness/overview/02.png)
 
 Pillar 2 — harness engineering. The pillar's question: "How is the system *around* the model evolving, and which surfaces deserve more investment?"
 
@@ -36,8 +41,13 @@ A range toggle (7d / 30d / All) lives on every tab except Charter. State is pers
 
 ## `Overview` tab
 
-![Harness · Overview — vitals row, anomaly board, narrative chart, investment backlog](../_screenshots/harness/overview/01.png)
-![Harness · Overview — vitals row, anomaly board, narrative chart, investment backlog](../_screenshots/harness/overview/02.png)
+*Overview tab top — vitals row reads as a one-line traffic-light scorecard, anomaly board flags primitives drifting outside band with inline Apply CTAs.*
+
+![Harness Overview tab: 5-cell vitals traffic-light strip, anomaly board with drift flags and inline Apply CTAs](../_screenshots/harness/overview/01.png)
+
+*Overview continued — narrative chart showing harness health over time with install markers anchoring change-points, investment backlog with leverage-ranked recommendations.*
+
+![Harness Overview, lower section: harness narrative area-and-line chart with change-point install markers, investment backlog ranked by leverage](../_screenshots/harness/overview/02.png)
 
 `HarnessOverviewTab`. The default landing tab and the daily-return surface. Section order:
 
@@ -68,7 +78,9 @@ Agent-loop iteration health. `HarnessLoopTab`. Iteration buckets (0 / 1–5 / 6�
 
 ## `Tools` tab
 
-![Harness · Tools — ranked tools with latency ribbons + error rates](../_screenshots/harness/tools/01.png)
+*Tools tab — every tool you use, ranked by call frequency, with latency ribbons (p50 / p95 / p99), error rates per tool, and an MCP-tool breakdown alongside native tools.*
+
+![Harness Tools tab: ranked tools list with p50/p95/p99 latency ribbons, per-tool error rates, MCP-tool breakdown](../_screenshots/harness/tools/01.png)
 
 Tool execution surface. `HarnessToolsTab`. Reads `/api/tools/by-count`, ranks tools by use, shows p50 / p95 / p99 latency ribbons, error rates, MCP-tool breakdown.
 
@@ -76,20 +88,29 @@ Apply paths from a tool row: write a wrapper skill, or install a usage hook.
 
 ## `MCP` tab
 
-![Harness · MCP — per-server latency violins, percentiles, idle-server insights](../_screenshots/harness/mcp/01.png)
+*MCP tab — per-server latency violins with percentile markers, plus idle-server insights that flag servers you've connected but barely use over the active range.*
+
+![Harness MCP tab: per-MCP-server latency violin plots with percentile markers, idle-server insights panel](../_screenshots/harness/mcp/01.png)
 
 `HarnessMcpTab`. Latency violins per server, percentiles, and idle-server insights (servers connected but receiving no calls in the active range).
 
 ## `Skills` tab
 
-![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/01.png)
-![Harness · Skills — autonomy ladder, promotion candidates, idle-skill insights](../_screenshots/harness/skills/02.png)
+*Skills tab — autonomy ladder from suggested → applied → verified, with promotion candidates surfaced from session telemetry queued at the boundary.*
+
+![Harness Skills tab, top: autonomy ladder with promotion candidates and idle-skill insights](../_screenshots/harness/skills/01.png)
+
+*Continuing the Skills tab — per-skill effectiveness deltas and the cost-per-invocation breakdown alongside install / uninstall controls.*
+
+![Harness Skills tab, lower section: per-skill effectiveness deltas, cost-per-invocation breakdown, install/uninstall controls](../_screenshots/harness/skills/02.png)
 
 `HarnessSkillsTab`. Skill autonomy ladder — promotion candidates surfaced from session telemetry, plus idle-skill insights (installed but un-invoked over the active range).
 
 ## `Sub-agents` tab
 
-![Harness · Sub-agents — project × agent-type pairs, dispatch counts, durations](../_screenshots/harness/subagents/01.png)
+*Sub-agents tab — project × agent-type pairs ranked by dispatch count, each cell carrying counts, error counts, and duration distributions.*
+
+![Harness Sub-agents tab: project-by-agent-type matrix with dispatch counts, error counts, and duration distributions per cell](../_screenshots/harness/subagents/01.png)
 
 `HarnessSubagentsTab`. Reads `/api/harness/subagents`.
 

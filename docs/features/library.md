@@ -25,7 +25,9 @@ Per-section views live in `widgets/PatternsBriefing/{CacheBustView,StuckLoopView
 
 ## `History` tab
 
-![Library · History — session browse with project / model / range / sort filters](../_screenshots/library/history/01.png)
+*Library History — every parsed session for the active runtime, browsable with filters (project / model / range / sort) and free-text search. Each row drills into per-session detail.*
+
+![Library History tab: filter chips for project / model / range / sort, free-text search, session rows with tokens / cost / tool count / error badges, click-through to per-session detail](../_screenshots/library/history/01.png)
 
 `HistoryTab`. Searchable session browse — every parsed session for the active runtime, filterable by project, model, range (today / 7d / 30d / all), sort (recent / tokens / cost / tools / errors / longest), and a free-text query. Reads `/api/sessions` and `/api/sessions/facets`.
 
@@ -33,7 +35,9 @@ Each row drills to `/session/$id` for per-session detail (turns, tools, context 
 
 ## `Outcomes` tab (URL slug `catalogue`)
 
-![Library · Outcomes — closing-loop receipts with 14-day pre/post comparison](../_screenshots/library/outcomes/01.png)
+*Library Outcomes — receipts for every applied closing-loop action, with a 14-day pre / post comparison (cost, cache hit, error rate, tool latency) per action.*
+
+![Library Outcomes tab: closing-loop action receipts, 14-day pre/post comparison panels per action covering cost, cache hit rate, error rate, tool latency](../_screenshots/library/outcomes/01.png)
 
 `LibraryCatalogueTab`. Reads `/api/library/outcomes`.
 

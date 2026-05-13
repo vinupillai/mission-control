@@ -67,7 +67,9 @@ The "preamble pattern" (CLAUDE.md rule 29) — every action carries identity + b
 
 ## Audit log (`actions_log`)
 
-![&#x60;/actions&#x60; — rolling audit log of every closing-loop write](../_screenshots/actions/audit/01.png)
+*The /actions page — append-only audit log of every closing-loop write. Each row shows kind, target path, status (preview / applied / failed / reverted), timestamps, expandable diff, and an Uninstall button.*
+
+![/actions audit log: rows showing action kind, target path, status (preview/applied/failed/reverted), timestamps, expandable diff, Uninstall button](../_screenshots/actions/audit/01.png)
 
 Append-only. Status transitions:
 

@@ -6,7 +6,9 @@ loads_with: runtime-adapter.md (the disk-detection layer beneath this) · system
 
 # Runtime lifecycle
 
-![&#x60;/onboarding&#x60; — first-run flow with detected runtimes](../_screenshots/lifecycle/onboarding/01.png)
+*The /onboarding screen at first run — Discovery flow. Each detected runtime renders a card with substrate preview (session-file count, total bytes on disk) before activation.*
+
+![/onboarding first-run flow: per-runtime Discovery cards with substrate preview (session-file count, total size on disk), Add / Activate buttons](../_screenshots/lifecycle/onboarding/01.png)
 
 A four-state user-controlled state machine layered on top of disk detection. The lifecycle is what determines whether Mission Control collects data for a runtime, not whether the runtime is installed.
 

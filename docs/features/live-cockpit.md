@@ -6,7 +6,9 @@ loads_with: visualizations.md (chart primitives)
 
 # Live hub (`/live`)
 
-![Live hub — Now view with attention panel + per-session pulse](../_screenshots/live/01.png)
+*The Live hub in its Now view — AttentionPanel up top (empty here, meaning nothing needs action right now), followed by the per-session pulse strip with project / cwd / model / token-fill / tools-today / live cockpit chart per concurrent session.*
+
+![Live hub Now view: AttentionPanel, per-session pulse strip with one card per concurrent session showing project, cwd, model, token-fill bar, tool count, live cockpit chart, alerts](../_screenshots/live/01.png)
 
 The right-now mode. A single focused page (`Now`) — urgency, decisions, and live sessions land on one coherent mission-control view via the AttentionPanel + per-session strip. `TabbedHubShape` auto-flattens hubs that have only one tab, so the page renders without a tab bar.
 

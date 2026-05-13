@@ -6,8 +6,13 @@ loads_with: visualizations.md · runtime-adapter.md (concept-shaped cache math)
 
 # Context hub (`/context`)
 
-![Context hub — Health tab](../_screenshots/context/health/01.png)
-![Context hub — Health tab](../_screenshots/context/health/05.png)
+*Context hub at landing — Health is the default tab. Top viewport shows the LeakHero dollar number and the navigation tabs.*
+
+![Context hub Health tab, top viewport: LeakHero dollar number, navigation tabs, breadcrumbs](../_screenshots/context/health/01.png)
+
+*Continuing down the Health tab: CompositionStream four-band streamgraph, SessionLeakTape per-session rows tinted by severity, and the AmortizationCard for runtimes whose cache concept exposes payback ratios.*
+
+![Context hub Health tab, lower viewport: CompositionStream streamgraph, SessionLeakTape session rows, AmortizationCard](../_screenshots/context/health/05.png)
 
 Pillar 1 — context management. Three tabs: **Health**, **Degradation**, **Cache**.
 
@@ -17,8 +22,13 @@ Auto-extracted candidate patterns live on the Library hub's `Patterns` tab as fo
 
 ## `Health` tab
 
-![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/01.png)
-![Context · Health tab — leak hero, composition stream, session leak tape, amortization card](../_screenshots/context/health/05.png)
+*Health tab top — the LeakHero is the single-number action signal: dollars spent on fresh-input tokens that could have been cache reads.*
+
+![Context Health tab, top: LeakHero dollar number with weekly comparison](../_screenshots/context/health/01.png)
+
+*Health tab continued — CompositionStream by category (input / cache_read / cache_create / output), SessionLeakTape with one tinted row per session, AmortizationCard showing invested / returned / payback / reads-per-create.*
+
+![Context Health tab, lower: CompositionStream four-band streamgraph, SessionLeakTape session rows tinted by leak severity, AmortizationCard with invested / returned / payback / reads-per-create](../_screenshots/context/health/05.png)
 
 `ContextHealthTab`. Reads `/api/context/health`.
 
@@ -48,7 +58,9 @@ Auto-extracted candidate patterns live on the Library hub's `Patterns` tab as fo
 
 ## `Degradation` tab
 
-![Context · Degradation tab — system-side decay + tool-cocktail coefficients](../_screenshots/context/degradation/01.png)
+*Degradation tab — personal accuracy curve as context fills (the system-side decay), the personal envelope band (P10/P50/P90), and the tool-cocktail table showing tool pairs whose co-occurrence correlates with degradation.*
+
+![Context Degradation tab: system-side decay curve, personal envelope band, tool-cocktail coefficients table](../_screenshots/context/degradation/01.png)
 
 `ContextDegradationTab`. Reads `/api/context/decay`, `/api/context/degradation`, `/api/personal-envelope`, `/api/cockpit-baseline`.
 
@@ -67,7 +79,9 @@ The decay curve tells you **at what fill % to compact**. The cocktail table tell
 
 ## `Cache` tab
 
-![Context · Cache tab — hit rate KPI, by-model breakdown, breakpoint advisor](../_screenshots/context/cache/01.png)
+*Cache tab — current hit rate KPI versus 30-day median, by-model breakdown donut + table, and the breakpoint advisor that names which prefix boundaries to stabilise.*
+
+![Context Cache tab: hit rate KPI with streak counter, by-model donut and table, breakpoint advisor with prefix-boundary recommendations](../_screenshots/context/cache/01.png)
 
 `ContextCacheTab`. Reads `/api/cache/insights`.
 

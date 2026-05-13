@@ -16,7 +16,9 @@ detail drill page.
 
 ## Anatomy
 
-![&#x60;/rates&#x60; — full page with sources, current rates, manual overrides, change log](../_screenshots/rates/page/01.png)
+*The /rates page — pricing sources panel up top (vendor links, LiteLLM upstream, manual overrides), the current rates table, and the change log with per-(provider, model) history.*
+
+![/rates page: pricing sources panel with vendor and LiteLLM links, current rates table, manual override controls, change log with per-(provider, model) history](../_screenshots/rates/page/01.png)
 
 
 ```

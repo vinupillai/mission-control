@@ -6,8 +6,13 @@ loads_with: visualizations.md (chart primitives) · stat-box-format.md (KPI tile
 
 # Today hub (`/today`)
 
-![Today hub — full landing view](../_screenshots/today/01.png)
-![Today hub — full landing view](../_screenshots/today/02.png)
+*The Today hub at first paint — the daily landing screen. Top viewport shows the SurfaceHeader, the DailyBriefingCard prescription, attention banner, today's-intent project chips, and the KPI tile strip with a live cost line on the right.*
+
+![Today hub, top viewport: SurfaceHeader, DailyBriefingCard prescription, attention banner, project intent chips, KPI tile strip with live cost line](../_screenshots/today/01.png)
+
+*Continuing below the fold: CumulativeMonthCard with month-to-date spend, the LiveSessionCard + CacheNudgeCard pair, the ModelFitCard recommendation, WhereTokensWent + PatternsCard, the activity heatmap by hour-of-day, and the RecentSessionsStrip.*
+
+![Today hub, lower viewport: cumulative month card, live session card, cache nudge, model fit card, where-tokens-went, patterns card, hour-of-day activity heatmap, recent sessions strip](../_screenshots/today/02.png)
 
 The screen you open first thing. Single-takeaway page. Top-to-bottom narrative: "what changed since yesterday → what to act on → here's the data behind it."
 

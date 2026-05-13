@@ -18,7 +18,9 @@ Engineer 360 is **opt-in and on-demand**. No background generation, no polling o
 
 ## Vertical anatomy
 
-![&#x60;/engineer-360&#x60; — empty hub before any report has been generated](../_screenshots/engineer-360/hub/01.png)
+*The /engineer-360 hub before any report has been generated — the framing copy ("an opt-in, ceremonial diary of your past prompts"), period selection, estimate-preset controls, and the Generate entry point.*
+
+![/engineer-360 hub in empty state: framing copy, period selection, estimate-preset controls, Generate button](../_screenshots/engineer-360/hub/01.png)
 
 
 ```
