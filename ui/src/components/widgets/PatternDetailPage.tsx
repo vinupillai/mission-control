@@ -1264,7 +1264,7 @@ function buildConcentrationInsight({
 }
 
 /** Compact project label — strips the user's home prefix and the leading
- *  "projects/" so common paths like "/Users/vinu/Documents/personal/projects/foo"
+ *  "projects/" so common paths like "/Users/<name>/Documents/personal/projects/foo"
  *  render as "foo". Falls back to the original string if no prefix matches. */
 function shortProject(project: string): string {
   const home = project.replace(/^\/Users\/[^/]+\//, '~/');

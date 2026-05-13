@@ -9,7 +9,7 @@
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Endpoints](https://img.shields.io/badge/API_Endpoints-85-blue)](docs/reference/api.md)
+[![Endpoints](https://img.shields.io/badge/API_Endpoints-86-blue)](docs/reference/api.md)
 [![Routes](https://img.shields.io/badge/UI_Routes-24-purple)](docs/features/)
 [![Runtime](https://img.shields.io/badge/Runtime-Claude_Code_·_Codex_planned-orange)](docs/architecture/runtime-adapter.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue)](LICENSE)
