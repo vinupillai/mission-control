@@ -185,6 +185,36 @@ case ":$PATH:" in
      hint "export PATH=\"\$HOME/.local/bin:\$PATH\"";;
 esac
 
+# ── rate-card cache warm-up ─────────────────────────────────────────────
+# Fetch the LiteLLM rate card now so the first dashboard view shows real
+# prices, not $0. Mission Control deliberately ships with no hardcoded
+# fallback prices (`scripts/runtimes/rates/loader.py`) — when the cache
+# is missing and the network is unreachable, every cost reads as $0
+# until the next successful fetch. Fetching during install means the
+# user's attention is on the terminal when a network problem surfaces.
+#
+# If the fetch fails here, the server's lifespan loop will still retry
+# on a short backoff (5min → 15min → 1h → 6h) until first success, so
+# this step is a polish, not a blocker — never exit non-zero on failure.
+step "Rate-card cache"
+if PYTHONPATH="$REPO_ROOT/scripts" python3 -c "
+import sys
+from runtimes.rates.fetcher import fetch_and_cache
+ok, err = fetch_and_cache(timeout_s=10.0)
+sys.exit(0 if ok else 1)
+" 2>/tmp/mc-rates-warm.err; then
+  ok "fetched current pricing from LiteLLM (refreshes every 24h)"
+  hint "cache: ~/.mission-control/rates.cache.json"
+else
+  warn "rates fetch failed — cost displays will read \$0 until first successful fetch"
+  if [[ -s /tmp/mc-rates-warm.err ]]; then
+    hint "details: $(head -1 /tmp/mc-rates-warm.err)"
+  fi
+  hint "the server retries on 5m / 15m / 1h / 6h backoff until success"
+  hint "or force a fetch manually:  mc rates --refresh --force"
+fi
+rm -f /tmp/mc-rates-warm.err
+
 # ── launchd (optional) ──────────────────────────────────────────────────
 if [[ $INSTALL_LAUNCHD -eq 1 ]]; then
   step "launchd"

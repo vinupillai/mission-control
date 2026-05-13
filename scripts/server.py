@@ -62,6 +62,15 @@ from runtimes.rates import (  # noqa: E402
 # data doesn't change minute-to-minute, so daily is the right cadence.
 RATES_REFRESH_INTERVAL_S = int(__import__("os").environ.get("MC_RATES_REFRESH_S", "86400"))
 
+# Adaptive retry backoff when the rate cache is empty (typical first-
+# install-offline case). The steady-state 24h cadence is too slow when
+# we haven't gotten a single successful fetch yet — the user would see
+# $0 prices for up to a day. Retry at 5m → 15m → 1h → 6h until the
+# first success, then settle into RATES_REFRESH_INTERVAL_S. State
+# resets to index 0 once a fetch succeeds.
+RATES_EMPTY_RETRY_BACKOFFS_S: list[int] = [300, 900, 3600, 21600]
+_rates_state: dict[str, int] = {"consecutive_failures": 0}
+
 # Instruction-decay sweep cadence — fires the heuristic-gated batch
 # analysis. 30 minutes by default (matches §3.3 of the spec); override
 # via env for testing. Per-sweep work is bounded (max 5 sessions, daily
@@ -121,10 +130,21 @@ async def lifespan(app: FastAPI):
             except asyncio.TimeoutError:
                 await asyncio.to_thread(_sync_once)
                 # Rates refresh — separate cadence from session ingest.
-                # The hook decides: only fire when the cache age exceeds
-                # the configured threshold. Default 24h; environments
-                # that need fresher rates set MC_RATES_REFRESH_S lower.
-                if (time.monotonic() - last_rates_refresh) >= RATES_REFRESH_INTERVAL_S:
+                # Cadence is adaptive: when the cache is empty (the
+                # typical first-install-offline case), retry on the
+                # short backoff schedule until first success; otherwise
+                # use the steady-state 24h interval. Default 24h;
+                # environments that need fresher rates set
+                # MC_RATES_REFRESH_S lower.
+                if _rates_cache_source() == "empty":
+                    idx = min(
+                        _rates_state["consecutive_failures"],
+                        len(RATES_EMPTY_RETRY_BACKOFFS_S) - 1,
+                    )
+                    rates_interval = RATES_EMPTY_RETRY_BACKOFFS_S[idx]
+                else:
+                    rates_interval = RATES_REFRESH_INTERVAL_S
+                if (time.monotonic() - last_rates_refresh) >= rates_interval:
                     last_rates_refresh = time.monotonic()
                     await asyncio.to_thread(_rates_refresh_if_stale)
                 # Instruction-decay sweep — runs every DECAY_SWEEP_INTERVAL_S.
@@ -166,25 +186,34 @@ def _seed_rate_history() -> None:
 
 
 def _rates_refresh_if_stale() -> None:
-    """The rate-refresh hook. Fires from the lifespan loop on a 24h
-    cadence and at server boot. Skips when the cache is younger than the
-    threshold; fetches when stale or missing. All errors are swallowed
-    and recorded in `LAST_RATES_SYNC` for the Discovery screen to surface."""
+    """The rate-refresh hook. Fires from the lifespan loop and at
+    server boot. Skips when the cache is fresh AND non-empty; fetches
+    otherwise. Tracks consecutive failures so the loop can use an
+    aggressive backoff while the cache is empty (typical first-install
+    offline case). All errors are swallowed and recorded in
+    `LAST_RATES_SYNC` for the Discovery screen to surface."""
     age = _rates_cache_age()
+    source = _rates_cache_source()
     threshold = float(RATES_REFRESH_INTERVAL_S)
-    if age is not None and age < threshold:
-        # Cache is fresh enough — leave it alone. The sync path is
+    if source == "cache" and age is not None and age < threshold:
+        # Cache is fresh AND non-empty — leave it alone. The sync path is
         # idempotent so this branch costs nothing.
         LAST_RATES_SYNC.update({
             "skipped": True,
             "age_seconds": age,
-            "source": _rates_cache_source(),
+            "source": source,
         })
         return
     t0 = time.monotonic()
     ok, err = _rates_fetch_and_cache()
     if ok:
         _rates_reset_cache()  # next load_rates() reads the fresh cache
+        _rates_state["consecutive_failures"] = 0
+    else:
+        # Bumped here so the loop's backoff index advances on each retry
+        # while the cache stays empty. Caps at len(BACKOFFS) - 1 via the
+        # min() in the loop.
+        _rates_state["consecutive_failures"] += 1
     LAST_RATES_SYNC.update({
         "at": datetime.now(timezone.utc).isoformat(),
         "duration_ms": int((time.monotonic() - t0) * 1000),
@@ -193,6 +222,7 @@ def _rates_refresh_if_stale() -> None:
         "skipped": False,
         "source": _rates_cache_source(),
         "upstream": _rates_upstream_url(),
+        "consecutive_failures": _rates_state["consecutive_failures"],
     })
 
 
