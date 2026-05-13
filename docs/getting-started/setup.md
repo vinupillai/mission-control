@@ -1,18 +1,24 @@
 ---
-purpose: comprehensive install + dependencies + first-run + macOS quirks
+purpose: comprehensive install + dependencies + first-run + per-OS quirks
 canonical_for: setup
-loads_with: quickstart.md (5-minute path) · day-to-day.md (day-to-day) · security.md (security review)
+loads_with: quickstart.md (5-minute path) · day-to-day.md (day-to-day) · security.md (security review) · ../operations/auto-start.md (login auto-start, per-OS)
 ---
 
 # Setup
 
-Comprehensive walk-through. The 5-minute path is at `quickstart.md`; this is the deeper reference.
+Comprehensive walk-through. The 5-minute path is at `quickstart.md`; this is the deeper reference. Mission Control works on macOS, Linux, and Windows — `install.py` is the single cross-platform entry point.
 
 ## System requirements
 
-- **macOS 11 (Big Sur) or later** — the auto-start plist uses launchd; the parity harness uses installed Chrome (`channel: 'chrome'` in `playwright.config.ts`) because the bundled chromium-headless-shell needs macOS 12+.
-- **Python ≥ 3.10** — the codebase uses `dict[str, Any]` PEP 585 generics and `X | Y` PEP 604 union syntax. macOS-shipped 3.9 will fail at import time.
-- **Node ≥ 22** — required by Vite 4.5 and the Node `--experimental-strip-types` flag.
+- **Python ≥ 3.10** — the codebase uses `dict[str, Any]` PEP 585 generics and `X | Y` PEP 604 union syntax. macOS-shipped 3.9 will fail at import time; use brew, pyenv, or python.org.
+- **Node ≥ 22** — required by Vite 4.5 and Node's native `--experimental-strip-types` flag.
+- **Git** to clone the repo.
+
+OS-specific notes:
+
+- **macOS 11+** — fully supported. The parity harness uses installed Chrome (`channel: 'chrome'` in `playwright.config.ts`) because the bundled chromium-headless-shell needs macOS 12+ (the test harness is dev-only, not required to run the dashboard).
+- **Linux** — fully supported.
+- **Windows 10/11** — fully supported via the same `install.py` flow. Use `python` instead of `python3` if that's how your Python is on PATH.
 
 ## Why Vite 4.5 + Node 22 (not Vite 5+)
 
@@ -22,42 +28,56 @@ Pinned for macOS 11 compatibility. Vite 5+ pulls in esbuild ≥ 0.21 whose darwi
 
 ## Install steps
 
-
 ```bash
 git clone <repo> mission-control
 cd mission-control
-./install.sh
-open http://127.0.0.1:8765/
+python3 install.py        # macOS / Linux
+# or:
+python install.py         # Windows / wherever `python` is the python3 alias
 ```
 
-That's the whole setup. `install.sh` registers a launchd plist (`com.missioncontrol.server`) that boots the FastAPI backend on `127.0.0.1:8765` and auto-restarts it on crash — open the URL and you're in.
+Then:
 
-`install.sh` does the following, in order, idempotently:
+```bash
+mc serve
+```
+
+And open `http://127.0.0.1:8765/`. That's the whole setup. `mc serve` runs in the foreground — close the terminal to stop the dashboard.
+
+`install.py` does the following, in order, idempotently:
 
 1. Verifies prerequisites (Python ≥ 3.10, Node ≥ 22 unless `--skip-ui`).
-2. Creates `~/.mission-control/` (data dir; honours `MC_DATA_DIR`).
-3. Scaffolds `.env` (chmod 600) — only when no `.env` exists yet.
-4. Installs Python deps (`pip install --user -r scripts/requirements.txt`, or into the active venv if one is detected; auto-falls-back to `--break-system-packages --user` on PEP-668 systems like brew Python ≥ 3.12).
+2. Creates the data directory (`~/.mission-control/` on Unix, `%USERPROFILE%\.mission-control\` on Windows; honours `MC_DATA_DIR`).
+3. Scaffolds `.env` from `.env.example` (chmod 600 on POSIX).
+4. Installs Python deps (`pip install -r scripts/requirements.txt`, with `--user` outside a venv and a PEP 668 retry with `--break-system-packages` if needed).
 5. Builds the frontend (`cd ui && npm install && npm run build`).
-6. Symlinks `bin/mc` into `~/.local/bin/mc` so the CLI is on your PATH.
-7. Registers a launchd plist (skipped with `--no-launchd`):
-   - **`com.missioncontrol.server`** — the FastAPI app on `127.0.0.1:8765`. `RunAtLoad=true`, `KeepAlive=true`. Manage with `mc service {status|start|stop|restart|logs}`.
+6. Installs a `mc` launcher onto your PATH:
+   - **macOS / Linux:** symlinks `bin/mc` → `~/.local/bin/mc`.
+   - **Windows:** writes `mc.bat` to `%USERPROFILE%\AppData\Local\Programs\mission-control\`.
+7. Warms the rate-card cache so the first dashboard view shows real prices, not $0.
 
-Re-running `./install.sh` is safe: it never destroys `.env`, the database, or a symlink that points elsewhere — it just upgrades deps and rebuilds the UI.
+Re-running `install.py` is safe: it never destroys `.env`, the database, or an existing launcher that points elsewhere — it just upgrades deps and rebuilds the UI.
 
-### `install.sh` flags
+### `install.py` flags
 
-| Flag           | Effect                                                           |
-| :------------- | :--------------------------------------------------------------- |
-| `--no-launchd` | Skip the launchd plist (dashboard won't auto-start at login; run `mc serve` in a terminal instead). |
-| `--bin-dir DIR` | Install the `mc` symlink somewhere other than `~/.local/bin`.   |
-| `--skip-ui`    | Don't build the frontend (api-only setup).                       |
-| `--skip-deps`  | Don't run pip / npm install (dirs + symlink + .env only).        |
-| `-h` / `--help` | Print the inline help.                                          |
+| Flag | Effect |
+| :--- | :--- |
+| `--bin-dir DIR` | Install the `mc` launcher somewhere other than the default location. |
+| `--skip-ui` | Don't build the frontend (api-only setup). |
+| `--skip-deps` | Don't run pip / npm install (dirs + launcher + .env only). |
+| `-h` / `--help` | Print the inline help. |
 
-## Python interpreter pinning (launchd plist)
+## Auto-start at login (optional, per-OS)
 
-The `com.missioncontrol.server` plist points at the `python3` resolved by `command -v` at install time. **Don't hardcode `/usr/bin/python3`** — that's macOS-shipped 3.9 and breaks on PEP 585 / 604 syntax used in the codebase. If you upgrade Python, re-run `./install.sh` to rewrite the plist with the new path.
+`install.py` deliberately does **not** set up auto-start. The dashboard runs when you run `mc serve` — close the terminal and it stops. This is the same default on every OS.
+
+If you want persistent auto-start at login, see [auto-start.md](../operations/auto-start.md). It documents per-OS setup:
+
+- **macOS** — launchd plist (`~/Library/LaunchAgents/`)
+- **Linux** — systemd user unit (`~/.config/systemd/user/`)
+- **Windows** — Task Scheduler at-logon trigger, or a proper Windows Service via NSSM
+
+`mc service` (currently macOS-only) wraps `launchctl` for the launchd path; on Linux and Windows, it prints a pointer to the auto-start doc rather than pretending to manage a non-existent service.
 
 ## Frontend install
 
@@ -141,25 +161,27 @@ If `health.sessions_indexed === 0` and you haven't dismissed onboarding before, 
 ## File system layout
 
 ```
-mission-control/                    # the repo
+mission-control/                    # the repo (every OS)
 ├── scripts/                        # Python backend
 ├── ui/                             # React frontend
 └── docs/                           # documentation
 
-~/.mission-control/                 # data dir
+~/.mission-control/                 # data dir (Unix); %USERPROFILE%\.mission-control on Windows
 ├── mission-control.db              # SQLite WAL
-└── rates-cache.json                # Per-vendor model rates
+└── rates.cache.json                # Per-vendor model rates
 
-~/.claude/                          # Claude Code substrate
+~/.claude/                          # Claude Code substrate (Unix); %USERPROFILE%\.claude on Windows
 ├── projects/                       # Session JSONLs
 ├── settings.json                   # Backed up before edits
-├── skills/  agents/  commands/     # Where applies write
+├── skills/  agents/  commands/     # Where closing-loop actions write
 └── CLAUDE.md                       # Global memory
 
 # Codex substrate (~/.codex/) will land here when Codex support ships.
 
-~/Library/LaunchAgents/             # launchd plists
-└── com.missioncontrol.server.plist
+# Auto-start artifacts (only if opted in via docs/operations/auto-start.md):
+#   macOS:   ~/Library/LaunchAgents/com.missioncontrol.server.plist
+#   Linux:   ~/.config/systemd/user/mission-control.service
+#   Windows: a Task Scheduler entry named "MissionControl"
 ```
 
 ## Environment variables

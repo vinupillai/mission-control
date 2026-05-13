@@ -46,28 +46,34 @@ A local-only observability dashboard for AI coding runtimes. Reads `~/.claude/pr
 
 ## Quick Start
 
+Works the same on macOS, Linux, and Windows. Prerequisites: **Python ≥ 3.10** and **Node ≥ 22**.
+
 ```bash
 git clone <repo> mission-control
 cd mission-control
-./install.sh
+python3 install.py
 ```
 
 ```
-  Mission Control · install
-  ✓ Python 3.13 detected
-  ✓ Data dir created at ~/.mission-control/
-  ✓ pip install -r requirements.txt
-  ✓ npm install + vite build → ui/dist (1.3 MB)
-  ✓ Symlinked mc → ~/.local/bin/mc
-  ✓ Loaded com.missioncontrol.server (launchd)
-  ✓ Server is up at http://127.0.0.1:8765/
+  ✓ python 3.13.4  (/usr/local/bin/python3)
+  ✓ node v22.10.0  (/usr/local/bin/node)
+  ✓ data dir       ~/.mission-control
+  ✓ .env scaffolded from .env.example
+  ✓ installed (user-site)
+  ✓ ui/dist built  7.0 MB
+  ✓ symlinked      ~/.local/bin/mc → bin/mc
+  ✓ fetched current pricing from LiteLLM (refreshes every 24h)
 ```
+
+Then start the dashboard:
 
 ```bash
-open http://127.0.0.1:8765/
+mc serve
 ```
 
-That's it. The launchd plist keeps the server alive across reboots; `mc service stop` if you want it off. For dev mode (separate Vite HMR server), see [Quickstart](docs/getting-started/quickstart.md).
+And open `http://127.0.0.1:8765/` in your browser.
+
+That's it. The dashboard runs while `mc serve` is running; close the terminal and it stops. For login auto-start (macOS launchd / Linux systemd / Windows Task Scheduler), see [auto-start.md](docs/operations/auto-start.md) — it's opt-in, not part of the default install. For UI dev mode with HMR, see [Quickstart](docs/getting-started/quickstart.md).
 
 ## Where Do I Start?
 
@@ -109,7 +115,7 @@ That's it. The launchd plist keeps the server alive across reboots; `mc service 
 | **Engineer 360°** | Opt-in monthly report — paged diary view, map-reduce LLM pipeline, one-click SDK install |
 | **Rate cards** | LiteLLM + vendor + manual override; per-runtime scope, change log, vendor URL backed |
 | **`mc` CLI** | 17 subcommands, stdlib-only, `--json` everywhere, scripts against the same FastAPI server |
-| **launchd-managed server** | `KeepAlive=true` plist registered at install; `mc service status / restart / logs` to control |
+| **Cross-platform install** | `python install.py` works on macOS, Linux, and Windows; auto-start is opt-in per OS — see [auto-start.md](docs/operations/auto-start.md) |
 | **Parity harness** | 4 Playwright specs walk every surface × every runtime; catches vendor leaks, capability gates, persistence bugs |
 | **Charts as design** | One paradigm per question — number, sparkline, donut, ranked bar, heatmap, streamgraph, bubble, waterfall, timeline |
 | **Number discipline** | `lib/format.ts` auto-tiers currency above $10K, 2-dp duration, locale grouping; never inline `toFixed` |
@@ -178,14 +184,14 @@ The seam is the **runtime manifest**. Each adapter returns a `RuntimeManifest` d
 ## A Live Session in 8 Steps
 
 ```bash
-./install.sh                              # idempotent — pip + npm + symlink + launchd
-mc service status                         # ✓ loaded, responding on 127.0.0.1:8765
-mc doctor                                 # 7 health checks, exits 0
+python install.py                         # idempotent — pip + npm + launcher + rates cache
+mc serve                                  # start the dashboard at http://127.0.0.1:8765/
+mc doctor                                 # health checks (run in another terminal)
 mc summary --range 7d                     # KPIs for the active runtime
 mc sessions --limit 10                    # recent sessions, latest first
 mc replay <session-id> | jq .events       # replay events as structured JSON
 mc rates --json | jq .sources             # see where rate cards come from
-open http://127.0.0.1:8765/replay/<id>    # the rich UI for the same session
+# open http://127.0.0.1:8765/replay/<id>  # the rich UI for the same session
 ```
 
 Eight commands. From cold install to hand-off into the dashboard. No setup wizard, no auth, no telemetry. The Python and JS run entirely on `127.0.0.1` and read only files your AI runtime has already written.
@@ -196,7 +202,7 @@ Eight commands. From cold install to hand-off into the dashboard. No setup wizar
 - **Frontend**: Vite + React 18 + TS strict + Tailwind + TanStack Router (file-based) + React Query (per-runtime cache lanes) + Framer Motion + lucide-react. ~49,500 LOC across 192 files.
 - **Storage**: Single `~/.mission-control/mission-control.db`. Idempotent migrations via `_migrate_add_column`.
 - **Bind**: `127.0.0.1:8765`. FastAPI mounts `ui/dist/` with SPA fallback; `/api/*` and `/v1/*` are carved out and 404 cleanly.
-- **Process**: launchd-managed (`com.missioncontrol.server`), `KeepAlive=true`, auto-starts at login.
+- **Process**: foreground `mc serve` by default; auto-start opt-in per OS via [auto-start.md](docs/operations/auto-start.md).
 - **Tests**: 4 Playwright specs (parity, drill-ins, persistence, recovery walk) — every surface × every runtime.
 
 → [Setup + version pins](docs/getting-started/setup.md)

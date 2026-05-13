@@ -813,15 +813,30 @@ def _service_query() -> dict[str, Any]:
 
 
 def cmd_service(args: argparse.Namespace) -> int:
+    """
+    Service management. Currently macOS-only (wraps launchd). On Linux and
+    Windows, auto-start is per-OS and documented as an advanced topic — see
+    docs/operations/auto-start.md.
+    """
+    import platform as _platform  # noqa: PLC0415
+
+    if _platform.system() != "Darwin":
+        print(f"{yellow('!')} `mc service` is currently macOS-only (launchd wrapper).")
+        print(f"  On Linux / Windows, run {green('mc serve')} directly to start the dashboard.")
+        print(f"  For persistent auto-start, see {dim('docs/operations/auto-start.md')}")
+        return 0
+
     action = getattr(args, "action", "status")
     port = int(os.environ.get("MC_PORT", "8765"))
 
     if action == "status":
         state = _service_query()
         if not state["plist_present"]:
-            print(f"{red('✗')} plist not installed at {_SERVER_PLIST}")
-            print(f"  run {green('./install.sh')} from the repo root to set it up")
-            return 1
+            print(f"{yellow('!')} auto-start not configured  ({dim('no plist at ' + str(_SERVER_PLIST))})")
+            print(f"  Mission Control is running fine — auto-start is opt-in on every OS.")
+            print(f"  Run {green('mc serve')} to start the dashboard now.")
+            print(f"  See {dim('docs/operations/auto-start.md')} to enable login auto-start on macOS.")
+            return 0
         if not state["loaded"]:
             print(f"{yellow('!')} plist present but unloaded")
             print(f"  {dim('mc service start')} to load it")
@@ -854,7 +869,9 @@ def cmd_service(args: argparse.Namespace) -> int:
 
     if action == "start":
         if not _SERVER_PLIST.exists():
-            print(f"{red('✗')} plist not installed at {_SERVER_PLIST}")
+            print(f"{yellow('!')} auto-start not configured  ({dim('no plist at ' + str(_SERVER_PLIST))})")
+            print(f"  Run {green('mc serve')} to start the dashboard now without auto-start.")
+            print(f"  See {dim('docs/operations/auto-start.md')} to enable login auto-start on macOS.")
             return 1
         r = subprocess.run(["launchctl", "load", str(_SERVER_PLIST)], capture_output=True, text=True)
         if r.returncode == 0:
