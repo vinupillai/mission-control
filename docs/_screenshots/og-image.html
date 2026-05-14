@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mission Control — OG image</title>
+<style>
+  :root {
+    --bg:        #0a0a0f;
+    --bg-card:   #11131a;
+    --border:    #1f2230;
+    --fg:        #e6e8ee;
+    --muted:     #8b94a7;
+    --dim:       #5a6378;
+    --accent:    #22d3ee;   /* cyan-400 */
+    --accent-2:  #38bdf8;   /* sky-400 */
+    --good:      #4ade80;   /* green-400 */
+    --warn:      #fbbf24;   /* amber-400 */
+    --bad:       #f87171;   /* red-400 */
+  }
+  html, body { margin: 0; padding: 0; background: #050507; }
+  body {
+    font-family: -apple-system, system-ui, "Segoe UI", Inter, Roboto, sans-serif;
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .num, .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, Monaco, "JetBrains Mono", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .og {
+    width: 1200px;
+    height: 630px;
+    background:
+      radial-gradient(circle at 80% 20%, rgba(34, 211, 238, 0.10), transparent 50%),
+      radial-gradient(circle at 10% 90%, rgba(56, 189, 248, 0.06), transparent 55%),
+      var(--bg);
+    position: relative;
+    overflow: hidden;
+    box-sizing: border-box;
+    padding: 44px 56px 44px 56px;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    gap: 24px;
+    overflow: hidden;
+  }
+
+  /* faint grid texture */
+  .og::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size: 32px 32px;
+    pointer-events: none;
+  }
+
+  /* ───── header row ───── */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    z-index: 2;
+    position: relative;
+  }
+  .logo {
+    width: 44px; height: 44px;
+    display: grid; place-items: center;
+  }
+  .brand-name {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .brand-meta {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .brand-meta .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--good);
+    box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.15);
+  }
+
+  /* ───── center: split into hero (left) + stats (right) ───── */
+  .body {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 48px;
+    align-items: center;
+    z-index: 2;
+    position: relative;
+  }
+
+  .kicker {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--accent);
+    margin-bottom: 16px;
+    font-weight: 600;
+  }
+  .hero-title {
+    font-size: 50px;
+    font-weight: 700;
+    line-height: 1.06;
+    letter-spacing: -0.025em;
+    color: var(--fg);
+    margin: 0 0 16px 0;
+  }
+  .hero-title .em {
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .hero-sub {
+    font-size: 19px;
+    line-height: 1.45;
+    color: var(--muted);
+    margin: 0;
+    max-width: 540px;
+  }
+
+  /* ───── stats card on the right ───── */
+  .stats {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 24px 24px 24px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    box-shadow: 0 24px 60px -20px rgba(0,0,0,0.5),
+                0 0 0 1px rgba(34, 211, 238, 0.08) inset;
+  }
+  .stats-head {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  .stats-title {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .stats-tag {
+    font-size: 11px;
+    color: var(--good);
+    background: rgba(74, 222, 128, 0.10);
+    border: 1px solid rgba(74, 222, 128, 0.22);
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+  }
+
+  .stat {
+    display: flex; flex-direction: column;
+  }
+  .stat-kicker {
+    font-size: 11px;
+    color: var(--dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+  .stat-num {
+    font-size: 28px;
+    line-height: 1;
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .stat-num.accent { color: var(--accent); }
+  .stat-num.good   { color: var(--good); }
+  .stat-num.warn   { color: var(--warn); }
+  .stat-sub {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .spark-row {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+  }
+  .spark-label {
+    display: flex; justify-content: space-between;
+    font-size: 11px;
+    color: var(--dim);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+
+  /* ───── footer / search keywords ───── */
+  .footer {
+    z-index: 2;
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
+  }
+  .keywords {
+    font-size: 14px;
+    color: var(--muted);
+    letter-spacing: 0.005em;
+  }
+  .keywords .sep {
+    color: var(--dim);
+    margin: 0 10px;
+  }
+  .repo {
+    font-size: 13px;
+    color: var(--dim);
+  }
+</style>
+</head>
+<body>
+
+<div class="og">
+
+  <!-- ── Header: logo + brand + connection chip ── -->
+  <div class="header">
+    <div class="logo">
+      <!-- Concentric-ring target glyph, matching the in-app sidebar mark -->
+      <svg viewBox="0 0 44 44" width="44" height="44" fill="none" stroke-width="2.2">
+        <circle cx="22" cy="22" r="20" stroke="#22d3ee" stroke-opacity="0.85"/>
+        <circle cx="22" cy="22" r="13" stroke="#22d3ee" stroke-opacity="0.55"/>
+        <circle cx="22" cy="22" r="6"  stroke="#22d3ee" stroke-opacity="0.85"/>
+        <circle cx="22" cy="22" r="2"  fill="#22d3ee"/>
+      </svg>
+    </div>
+    <div class="brand-name">Mission Control</div>
+    <div class="brand-meta">
+      <span class="dot"></span>
+      <span class="mono">Local · 127.0.0.1:8765</span>
+    </div>
+  </div>
+
+  <!-- ── Body: hero text on left, stat tile on right ── -->
+  <div class="body">
+
+    <!-- LEFT: hero -->
+    <div class="hero">
+      <div class="kicker">Local-First Observability for Claude Code</div>
+      <h1 class="hero-title">
+        Track every <span class="em">token</span>,<br/>
+        every <span class="em">cache hit</span>,<br/>
+        every <span class="em">context</span> turn.
+      </h1>
+      <p class="hero-sub">
+        The local dashboard your AI coding agent runs against — token spend, prompt-cache amortization, context-window health, MCP drill-ins. One SQLite file. Zero egress.
+      </p>
+    </div>
+
+    <!-- RIGHT: stat tile (mirrors the real "Your Monday" card) -->
+    <div class="stats">
+
+      <div class="stats-head">
+        <div class="stats-title">Today · so far</div>
+        <div class="stats-tag">● 1 live</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-kicker">Today's burn</div>
+        <div class="stat-num accent num">$ 46.56</div>
+        <div class="stat-sub">15.1% of weekday avg</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-kicker">Cache reuse</div>
+        <div class="stat-num good num">99.7%</div>
+        <div class="stat-sub">7-day streak ≥ 90.0%</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-kicker">Tool calls</div>
+        <div class="stat-num num">60</div>
+        <div class="stat-sub">across 3 turns</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-kicker">Tokens</div>
+        <div class="stat-num num">84.11 M</div>
+        <div class="stat-sub">cache amortized</div>
+      </div>
+
+      <!-- mini sparkline -->
+      <div class="spark-row">
+        <div class="spark-label">
+          <span>Burn · 60 days</span>
+          <span class="mono">peak $ 660</span>
+        </div>
+        <svg viewBox="0 0 360 50" width="100%" height="44" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="g" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%"  stop-color="#22d3ee" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <path d="M0,42 L20,38 L40,40 L60,32 L80,28 L100,30 L120,22 L140,26 L160,18 L180,20 L200,12 L220,16 L240,8 L260,14 L280,6 L300,10 L320,4 L340,12 L360,8 L360,50 L0,50 Z"
+                fill="url(#g)"/>
+          <path d="M0,42 L20,38 L40,40 L60,32 L80,28 L100,30 L120,22 L140,26 L160,18 L180,20 L200,12 L220,16 L240,8 L260,14 L280,6 L300,10 L320,4 L340,12 L360,8"
+                fill="none" stroke="#22d3ee" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>

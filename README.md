@@ -2,7 +2,7 @@
 
 # Mission Control
 
-**Local-first observability for AI coding runtimes.**
+**The local Claude Code dashboard for token spend, prompt cache, and context-window observability.**
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -11,11 +11,13 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Endpoints](https://img.shields.io/badge/API_Endpoints-86-blue)](docs/reference/api.md)
 [![Routes](https://img.shields.io/badge/UI_Routes-24-purple)](docs/features/)
-[![Runtime](https://img.shields.io/badge/Runtime-Claude_Code_·_Codex_planned-orange)](docs/architecture/runtime-adapter.md)
+[![Runtime](https://img.shields.io/badge/Runtime-Claude_Code-orange)](docs/architecture/runtime-adapter.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue)](LICENSE)
 
-*The dashboard your AI coding agent runs against — running on your laptop, not someone's cloud.*
-*One SQLite file. Zero egress. Claude Code today; Codex planned.*
+![Mission Control — local Claude Code dashboard for token spend, prompt cache, context-window health](docs/_screenshots/og-image.png) 
+
+*The local-first Claude Code dashboard — track token spend, prompt cache amortization, context-window health, MCP tool usage, and harness diagnostics on your laptop.*
+*One SQLite file. Zero egress. Zero telemetry.*
 
 </div>
 
@@ -38,11 +40,13 @@ Mission Control is the architectural inverse: a single-process FastAPI runtime, 
 
 ## What is Mission Control?
 
-A local-only observability dashboard for AI coding runtimes. Reads `~/.claude/projects/<hash>/<sid>.jsonl` (Claude Code) every 10 seconds. Aggregates into a single SQLite database. Renders five hubs of analysis. Writes back into your runtime substrate when you want it to.
+**Mission Control is a local-first observability dashboard for Claude Code.** It tracks token spend per session, prompt-cache hit rates and amortization, context-window saturation, MCP tool usage, model-fit recommendations, and harness-engineering diagnostics — without sending your prompts, completions, or session metadata to any vendor cloud.
 
-- **Local-first by construction** — single process on `127.0.0.1:8765`, single SQLite file at `~/.mission-control/mission-control.db`, no telemetry, no external dependencies, no network egress
-- **Multi-runtime by design** — Claude Code today; Codex and Gemini CLI planned. Each new runtime is one adapter file in `scripts/runtimes/` plus one line in `registry.py`
-- **Closing-loop actions** — write skills, hooks, sub-agents, slash commands, and CLAUDE.md from inside the dashboard, with an audit log
+It reads `~/.claude/projects/<hash>/<sid>.jsonl` (the session logs Claude Code already writes to your filesystem) every 10 seconds, aggregates into a single SQLite database at `~/.mission-control/mission-control.db`, renders five hubs of analysis in a React UI served from the same local port, and writes back into your Claude Code substrate (skills, hooks, sub-agents, slash commands, CLAUDE.md) when you want it to.
+
+- **Local-first by construction** — single process on `127.0.0.1:8765`, single SQLite file, no telemetry, no external dependencies, no network egress, no auth
+- **Architecturally extensible** — built around a `RuntimeAdapter` pattern with a manifest-driven UI seam; new runtime adapters are a single file in `scripts/runtimes/` plus one line in `registry.py`
+- **Closing-loop actions** — write Claude Code skills, hooks, sub-agents, slash commands, and `CLAUDE.md` from inside the dashboard, with an audit log of every change
 
 ## Quick Start
 
@@ -85,7 +89,7 @@ That's it. The dashboard runs while `mc serve` is running; close the terminal an
 | Look up an API endpoint | [API reference](docs/reference/api.md) |
 | Understand the runtime adapter pattern | [Runtime adapter](docs/architecture/runtime-adapter.md) |
 | Wire OTEL ingest from Claude Code | [OTLP ingest](docs/architecture/otel-ingest.md) |
-| Add a new runtime (Gemini CLI etc.) | [Multi-runtime seam](docs/architecture/multi-runtime-seam.md) |
+| Understand the runtime-adapter extensibility seam | [Multi-runtime seam](docs/architecture/multi-runtime-seam.md) |
 | Write skills / hooks / agents from the UI | [Closing-loop actions](docs/features/closing-loop-actions.md) |
 | See per-session model recommendations | [Model fit](docs/features/model-fit.md) |
 | Run a what-if cost simulation | [Rates](docs/features/rates.md) |
@@ -102,7 +106,7 @@ That's it. The dashboard runs while `mc serve` is running; close the terminal an
 | **5 hubs** | Today (daily landing) · Live (right-now) · Context (Pillar 1 — context-window health) · Harness (Pillar 2 — engineering scaffolding) · Library (patterns + history + receipts) |
 | **24 routes, 50 widgets** | Hub tabs, drill-pages (session, replay, tool, project, cost), system surfaces, ceremonial reports |
 | **85 API endpoints** | One FastAPI app, raw SQL only, mandatory `?runtime=` query parameter on every data endpoint |
-| **Runtime adapter** | Claude Code today (`~/.claude/projects`); Codex planned. Registered in `runtimes/registry.py`; base class makes the next adapter a one-file change |
+| **Runtime adapter** | Reads Claude Code session logs from `~/.claude/projects`. `RuntimeAdapter` base class + `runtimes/registry.py`; the seam makes additional adapters a one-file change |
 | **Manifest-driven UI** | `RuntimeManifest` carries `vocab`, `substrate`, `action_paths`, `capabilities` — components never inspect runtime ids |
 | **JSONL ingest** | 10s polling loop, mtime-aware incremental parse, per-row try/except (no batch poisoning) |
 | **OTLP/HTTP ingest** | `POST /v1/logs` and `POST /v1/metrics` accept Claude Code's OTEL stream; always returns 200 |
@@ -131,7 +135,7 @@ Mission Control was built in deliberate construction phases. Each wave shipped w
 | **2** | API + UI shell | Pattern-matching HTTP router, `/api/sessions` + detail endpoints, dark-themed React shell, sessions table + token chart |
 | **3** | OTLP ingest | Schema v2 (deadletter, cost_ledger_daily, model_pricing), JSON OTLP parser, namespace router with per-row failure isolation, always-200 fault tolerance |
 | **4** | Runtime adapter | `RuntimeAdapter` base class, registry, manifest seam, Claude Code adapter promoted from inline parsing |
-| **5** | Multi-runtime seam | Capability flags, vocab-driven labels, mandatory `runtime=` query parameter on every endpoint, parity Playwright harness — architecture ready for the next adapter (Codex planned) |
+| **5** | Multi-runtime seam | Capability flags, vocab-driven labels, mandatory `runtime=` query parameter on every endpoint, parity Playwright harness — architecture ready for additional runtime adapters |
 | **6** | Harness hub | Component-aligned IA — Charter / Loop / Tools / MCP / Skills / Sub-agents / Persistence / Context tabs, leverage-scoring YAML loader |
 | **7** | Replay redesign | Composition stack, stacked context-fill chart, phase strip, cost overlay, diagnostics, scrubber, last-seen arrow + offscreen pill |
 | **8** | Rates + simulator | `/rates` page with LiteLLM + vendor + manual sources, manual override scope filter, what-if cost simulator on Today |
@@ -177,7 +181,7 @@ Every wave has its own commits (132 `feat:` commits across 240 total) and its ow
                                        └──────────────────────────────┘
 ```
 
-The seam is the **runtime manifest**. Each adapter returns a `RuntimeManifest` describing vocab (every brand label), substrate (paths and write roots), action paths (per `action_kind`: skill / hook / agent / command / memory), and capabilities (granular concept flags). Components branch on capabilities and read text from vocab — they never inspect runtime ids. Adding Gemini CLI is one new file.
+The seam is the **runtime manifest**. Each adapter returns a `RuntimeManifest` describing vocab (every brand label), substrate (paths and write roots), action paths (per `action_kind`: skill / hook / agent / command / memory), and capabilities (granular concept flags). Components branch on capabilities and read text from vocab — they never inspect runtime ids. Adding a new runtime is a single adapter file plus one line in the registry.
 
 → [Architecture overview](docs/architecture/overview.md) · [Runtime adapter](docs/architecture/runtime-adapter.md) · [Multi-runtime seam](docs/architecture/multi-runtime-seam.md)
 
@@ -207,9 +211,9 @@ Eight commands. From cold install to hand-off into the dashboard. No setup wizar
 
 → [Setup + version pins](docs/getting-started/setup.md)
 
-## Multi-Runtime by Design
+## Architecturally Extensible
 
-Mission Control supports any number of registered runtimes side-by-side. The architectural invariants that make this safe:
+Mission Control is built around a runtime-adapter seam so additional runtimes can be added safely. The architectural invariants that make this work:
 
 1. `useRuntimeQuery` is the **only** data hook — direct `useQuery` imports forbidden in components; per-runtime React Query cache lanes are automatic.
 2. All HTTP goes through `api.*` — `withRuntime()` injects the active runtime id into every request.
@@ -240,11 +244,34 @@ If you can't find something in 2 clicks, that's a doc bug — please flag it.
 
 ## Built For
 
-- **Solo developers** spending $50–$500/month on AI coding agents who want to *understand* the bill rather than just see it
+- **Claude Code power users** spending $50–$500/month on AI coding who want to *understand* the bill — per session, per model, per tool, per project — rather than just see the monthly total
 - **Engineers in regulated industries** (banking, insurance, healthcare, defence) who can't ship telemetry to a vendor cloud and need a local-first observability path
 - **Platform teams** evaluating AI tooling against compliance frameworks (GDPR Article 28, MAS TRM, BAFIN BAIT, EU AI Act)
 - **Researchers and authors** who want a reference implementation of "AI cost discipline at production scale" they can install in a sandbox, audit, fork, and write about
 - **Anyone** who finds it healthy that the dashboard observing their AI agent runs on the same machine as the agent
+
+## Frequently Asked Questions
+
+**How do I track Claude Code token spend locally?**
+Install Mission Control with `python install.py`, then run `mc serve`. It reads the JSONL session logs Claude Code already writes to `~/.claude/projects/<hash>/<sid>.jsonl` and aggregates token spend per session, model, project, tool, and day. The dashboard runs entirely on `127.0.0.1:8765` — no data leaves your laptop.
+
+**Can I see my Claude Code prompt cache hit rate?**
+Yes — the Context hub surfaces per-session cache amortization with the Anthropic-style `cache_create_input_tokens` and `cache_read_input_tokens` split, computes savings against a no-cache counterfactual at day-of rates, and shows cache-write-vs-read trends across sessions. The Live hub shows real-time hit rates as sessions run.
+
+**How do I see which Claude Code sessions are most expensive?**
+The Today hub ranks sessions by cost (and lets you filter by project, model, or date range). Click any session to drill into a per-event replay with cost overlay, composition stack, and tool-by-tool breakdown — so you can see exactly where the tokens went and whether a model swap would have saved money.
+
+**Is Mission Control an alternative to ccusage?**
+ccusage is a CLI for daily token totals; Mission Control is a full local dashboard with five hubs of analysis, per-session replay, model-fit recommendations, what-if cost simulation, MCP tool drill-pages, prompt-cache amortization curves, and closing-loop actions that let you write skills/hooks/sub-agents/`CLAUDE.md` back into Claude Code from inside the UI. Both are local-first; the scope is much broader.
+
+**Does Mission Control send my prompts or completions to any vendor?**
+No. The architecture is local-only by construction — single FastAPI process bound to `127.0.0.1`, single SQLite file at `~/.mission-control/mission-control.db`, no telemetry, no external dependencies, no auth. Network egress is limited to a once-per-24h rate-card refresh from the LiteLLM project (which you can disable). Suitable for air-gapped use after the rate-card cache is warmed.
+
+**What is prompt-cache amortization and why does it matter?**
+Anthropic's prompt cache lets you pay a one-time `cache_create` cost to write tokens into cache, then a much cheaper `cache_read` cost on subsequent reads. *Amortization* is the per-session question: did the cache writes pay for themselves through later reads, or did you just pay extra? Mission Control computes the amortization ratio per session, surfaces sessions where the cache failed to amortize, and rolls up monthly savings vs. a no-cache counterfactual.
+
+**Does Mission Control work with AI coding tools other than Claude Code?**
+The current public release is focused on Claude Code. The architecture is built around a runtime-adapter seam, so additional runtimes can be added safely (a single adapter file plus one line in the registry).
 
 ## Coding DNA
 
@@ -284,7 +311,7 @@ Mission Control is licensed under the [Apache License, Version 2.0](LICENSE). Yo
 
 <div align="center">
 
-**The dashboard your AI coding agent runs against — running on your laptop, not someone's cloud.**
+**The local Claude Code dashboard — track token spend, prompt cache amortization, and context-window health on your laptop.**
 
 [Quickstart](docs/getting-started/quickstart.md) · [Documentation](docs/) · [CLI](docs/operations/cli.md) · [API](docs/reference/api.md) · [Architecture](docs/architecture/) · [Engineering](docs/engineering/)
 
