@@ -293,6 +293,16 @@ Every change in this repo earns its presence. The dashboard is artisan, not gene
 
 → [Full coding rules](docs/engineering/coding-rules.md)
 
+## In the press
+
+The thinking and numbers behind Mission Control, written up for two audiences:
+
+- **Substack** — [*The Token Trap: Why AI Costs Compound Despite Falling Prices*](https://vinupillai.substack.com/p/the-token-trap-why-ai-costs-compound)  
+  *Why per-token prices are falling but enterprise AI bills keep climbing — and what the seven structural cost mechanisms look like once you read the session logs already on your laptop.*
+
+- **Medium** — [*I Audited 88,329 AI Calls. Here's What's Wrong With Your Bill*](https://medium.com/@vinu.pillai/token-tax-we-unknowingly-pay-bb24a972c748)  
+  *A forensic accounting of where the money in agentic AI actually goes — seven cost mechanisms surfaced from a Sunday-afternoon scan of one developer's `~/.claude/projects/`.*
+
 ## Acknowledgments
 
 Mission Control stands on the shoulders of [FastAPI](https://fastapi.tiangolo.com/), [SQLite](https://www.sqlite.org/), [React](https://react.dev/), [Vite](https://vitejs.dev/), [Tailwind CSS](https://tailwindcss.com/), [TanStack Router](https://tanstack.com/router) + [Query](https://tanstack.com/query), [Framer Motion](https://www.framer.com/motion/), [lucide-react](https://lucide.dev/), [shadcn/ui](https://ui.shadcn.com/), [Playwright](https://playwright.dev/), and the [LiteLLM](https://github.com/BerriAI/litellm) rate-card project. The local-first thesis is grounded in [Ink & Switch's 2019 essay](https://www.inkandswitch.com/local-first/).
