@@ -31,6 +31,8 @@ Flags:
     --skip-deps    Don't run pip / npm install (dirs + symlink + .env only).
     --bin-dir DIR  Where to install the `mc` launcher (default: ~/.local/bin
                    on POSIX; %USERPROFILE%\\AppData\\Local\\Programs on Windows).
+    --yes          Non-interactive: auto-patch shell rc if needed (CI-friendly).
+    --no-patch-path  Never modify shell rc; just print a manual hint instead.
     -h | --help    Print this help.
 """
 from __future__ import annotations
@@ -258,15 +260,15 @@ def _humansize(bytes_: int) -> str:
 
 
 # ── mc launcher ─────────────────────────────────────────────────────────────
-def install_mc_launcher(bin_dir: Optional[str]) -> None:
+def install_mc_launcher(bin_dir: Optional[str], *, auto_yes: bool, no_patch_path: bool) -> None:
     step("CLI")
     if IS_WINDOWS:
-        _install_mc_windows(bin_dir)
+        _install_mc_windows(bin_dir, auto_yes=auto_yes, no_patch_path=no_patch_path)
     else:
-        _install_mc_posix(bin_dir)
+        _install_mc_posix(bin_dir, auto_yes=auto_yes, no_patch_path=no_patch_path)
 
 
-def _install_mc_posix(bin_dir: Optional[str]) -> None:
+def _install_mc_posix(bin_dir: Optional[str], *, auto_yes: bool, no_patch_path: bool) -> None:
     target_dir = Path(bin_dir) if bin_dir else (Path.home() / ".local" / "bin")
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "mc"
@@ -286,10 +288,10 @@ def _install_mc_posix(bin_dir: Optional[str]) -> None:
     else:
         target.symlink_to(source)
         ok(f"symlinked  {target} -> {source}")
-    _warn_if_not_on_path(target_dir)
+    _ensure_on_path(target_dir, auto_yes=auto_yes, no_patch_path=no_patch_path)
 
 
-def _install_mc_windows(bin_dir: Optional[str]) -> None:
+def _install_mc_windows(bin_dir: Optional[str], *, auto_yes: bool, no_patch_path: bool) -> None:
     target_dir = Path(bin_dir) if bin_dir else (Path.home() / "AppData" / "Local" / "Programs" / "mission-control")
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "mc.bat"
@@ -301,18 +303,254 @@ def _install_mc_windows(bin_dir: Optional[str]) -> None:
         encoding="utf-8",
     )
     ok(f"wrote launcher  {target}")
-    _warn_if_not_on_path(target_dir)
+    _ensure_on_path(target_dir, auto_yes=auto_yes, no_patch_path=no_patch_path)
 
 
-def _warn_if_not_on_path(directory: Path) -> None:
+def _ensure_on_path(directory: Path, *, auto_yes: bool, no_patch_path: bool) -> None:
+    """If `directory` isn't on PATH, offer to patch the user's shell rc / Windows registry.
+
+    Behaviour matrix:
+      already on PATH        → silent (the happy path)
+      no_patch_path=True     → print a manual hint, never modify rc/registry
+      auto_yes=True          → patch without prompting (CI-friendly)
+      interactive TTY        → prompt the user [Y/n], patch on yes
+      non-interactive non-TTY  → print a manual hint, never modify
+    """
     path_entries = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     if directory in path_entries:
         return
-    warn(f"{directory} is not on $PATH — add it to use the `mc` command")
+
+    warn(f"{directory} is not on $PATH")
+
+    if no_patch_path:
+        _print_manual_path_hint(directory)
+        return
+
     if IS_WINDOWS:
-        hint(f"powershell: setx PATH \"%PATH%;{directory}\"")
+        _patch_windows_path(directory, auto_yes=auto_yes)
+        return
+
+    _patch_posix_rcs(directory, auto_yes=auto_yes)
+
+
+# ── POSIX: patch shell rc(s) ────────────────────────────────────────────────
+def _patch_posix_rcs(directory: Path, *, auto_yes: bool) -> None:
+    """Patch every shell rc the user clearly maintains.
+
+    Why patch ALL existing rc files rather than just the login shell's:
+    macOS users routinely have a login shell of bash but interactive sessions
+    in zsh (iTerm profile, VS Code terminal, etc.). Patching only the login
+    shell silently fails for those interactive sessions. Patching every rc
+    we find guarantees the export reaches whichever shell the user actually
+    opens, at the cost of touching files they may not be using.
+    """
+    candidates = _collect_rc_targets(directory)
+    if not candidates:
+        _print_manual_path_hint(directory)
+        return
+
+    # Filter out rcs that already contain the directory (idempotent)
+    to_patch: list[tuple[Path, str]] = []
+    already: list[Path] = []
+    for rc_path, line in candidates:
+        try:
+            existing = rc_path.read_text(encoding="utf-8", errors="replace") if rc_path.exists() else ""
+        except OSError:
+            existing = ""
+        if str(directory) in existing:
+            already.append(rc_path)
+        else:
+            to_patch.append((rc_path, line))
+
+    for rc in already:
+        ok(f"{directory} already configured in {rc}")
+
+    if not to_patch:
+        if already:
+            hint("open a new terminal (or `source` the rc) to pick up the change")
+        return
+
+    # Decide whether to patch
+    targets_str = ", ".join(str(rc) for rc, _ in to_patch)
+    if auto_yes:
+        proceed = True
+    elif not IS_TTY:
+        _print_manual_path_hint(directory)
+        return
     else:
-        hint(f'add to your shell rc:  export PATH="{directory}:$PATH"')
+        try:
+            answer = input(f"  Add it to your PATH via {targets_str}? [Y/n] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            _print_manual_path_hint(directory)
+            return
+        proceed = (answer == "" or answer in ("y", "yes"))
+
+    if not proceed:
+        _print_manual_path_hint(directory)
+        return
+
+    # Append to each target
+    block_template = (
+        "\n"
+        "# Added by mission-control install.py — adds local bin to PATH so `mc` is callable\n"
+        "{line}\n"
+    )
+    patched: list[Path] = []
+    for rc_path, line in to_patch:
+        rc_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with rc_path.open("a", encoding="utf-8") as f:
+                f.write(block_template.format(line=line))
+        except OSError as e:
+            warn(f"couldn't write to {rc_path} ({e})")
+            continue
+        patched.append(rc_path)
+        ok(f"appended PATH to {rc_path}")
+
+    if patched:
+        hint("open a new terminal (or `source` the rc) to use `mc` in this session")
+
+
+def _collect_rc_targets(directory: Path) -> list[tuple[Path, str]]:
+    """Return all (rc_path, export-line) targets we should consider patching.
+
+    We patch ANY rc file the user maintains, not just the one matching their
+    login shell — see the docstring on _patch_posix_rcs for why.
+    """
+    home = Path.home()
+    posix_export = f'export PATH="{directory}:$PATH"'
+    fish_export = f"set -gx PATH {directory} $PATH"
+
+    targets: list[tuple[Path, str]] = []
+
+    # zsh — universal on modern macOS, common on Linux
+    zshrc = home / ".zshrc"
+    if zshrc.exists():
+        targets.append((zshrc, posix_export))
+
+    # bash — macOS uses .bash_profile for login shells; Linux uses .bashrc
+    if platform.system() == "Darwin":
+        bash_profile = home / ".bash_profile"
+        if bash_profile.exists():
+            targets.append((bash_profile, posix_export))
+    else:
+        bashrc = home / ".bashrc"
+        if bashrc.exists():
+            targets.append((bashrc, posix_export))
+
+    # fish — distinct syntax
+    fish_rc = home / ".config" / "fish" / "config.fish"
+    if fish_rc.exists():
+        targets.append((fish_rc, fish_export))
+
+    # Fallback: ~/.profile if it exists and we haven't picked up anything else
+    if not targets:
+        profile = home / ".profile"
+        if profile.exists():
+            targets.append((profile, posix_export))
+
+    return targets
+
+
+# ── Windows: patch HKCU\Environment\Path via winreg ─────────────────────────
+def _patch_windows_path(directory: Path, *, auto_yes: bool) -> None:
+    """Append `directory` to the user-level Windows PATH via the registry.
+
+    Uses winreg (Python stdlib) to edit HKCU\\Environment\\Path, then
+    broadcasts WM_SETTINGCHANGE so new shells / Explorer pick up the change.
+    Falls back to printing a `setx` instruction if winreg is unavailable or
+    the write fails (corporate-locked machines, permission issues).
+    """
+    try:
+        import winreg  # type: ignore[import-not-found]
+    except ImportError:
+        _print_manual_path_hint(directory)
+        return
+
+    # Idempotency: already in user PATH?
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, "Environment", 0,
+            winreg.KEY_READ,
+        ) as key:
+            try:
+                current_value, value_type = winreg.QueryValueEx(key, "Path")
+            except FileNotFoundError:
+                current_value, value_type = "", winreg.REG_EXPAND_SZ
+    except OSError as e:
+        warn(f"couldn't read HKCU\\Environment ({e})")
+        _print_manual_path_hint(directory)
+        return
+
+    entries = [p for p in current_value.split(";") if p]
+    if any(Path(p) == directory for p in entries):
+        ok(f"{directory} already configured in user PATH")
+        return
+
+    # Decide whether to patch
+    if auto_yes:
+        proceed = True
+    elif not IS_TTY:
+        _print_manual_path_hint(directory)
+        return
+    else:
+        try:
+            answer = input(f"  Add it to your user PATH (HKCU\\Environment)? [Y/n] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            _print_manual_path_hint(directory)
+            return
+        proceed = (answer == "" or answer in ("y", "yes"))
+
+    if not proceed:
+        _print_manual_path_hint(directory)
+        return
+
+    new_value = (current_value + ";" + str(directory)) if current_value else str(directory)
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, "Environment", 0,
+            winreg.KEY_READ | winreg.KEY_WRITE,
+        ) as key:
+            winreg.SetValueEx(key, "Path", 0, value_type or winreg.REG_EXPAND_SZ, new_value)
+    except (PermissionError, OSError) as e:
+        warn(f"couldn't write HKCU\\Environment\\Path ({e})")
+        _print_manual_path_hint(directory)
+        return
+
+    ok(f"appended PATH to HKCU\\Environment (user registry)")
+    _broadcast_windows_env_change()
+    hint("open a new terminal to pick up the change (Explorer / VS Code / IDE may need a restart too)")
+
+
+def _broadcast_windows_env_change() -> None:
+    """Send WM_SETTINGCHANGE so already-running processes refresh env vars.
+
+    Without this, new cmd / PowerShell windows will still read the old PATH
+    until the user re-logs in. The broadcast is best-effort — failures are silent.
+    """
+    try:
+        import ctypes
+        HWND_BROADCAST = 0xFFFF
+        WM_SETTINGCHANGE = 0x001A
+        SMTO_ABORTIFHUNG = 0x0002
+        result = ctypes.c_long()
+        ctypes.windll.user32.SendMessageTimeoutW(  # type: ignore[attr-defined]
+            HWND_BROADCAST, WM_SETTINGCHANGE, 0, "Environment",
+            SMTO_ABORTIFHUNG, 5000, ctypes.byref(result),
+        )
+    except Exception:
+        pass
+
+
+def _print_manual_path_hint(directory: Path) -> None:
+    hint("add it manually to use the `mc` command directly:")
+    if IS_WINDOWS:
+        hint(f'  powershell:  setx Path "$env:Path;{directory}"')
+    else:
+        hint(f'  shell rc:    export PATH="{directory}:$PATH"')
+    hint(f'fallback (works without PATH change):  python3 {REPO_ROOT / "scripts" / "cli.py"} serve')
 
 
 # ── rates warm-fetch ────────────────────────────────────────────────────────
@@ -373,6 +611,8 @@ def main() -> int:
     parser.add_argument("--skip-ui", action="store_true", help="Don't build the frontend.")
     parser.add_argument("--skip-deps", action="store_true", help="Don't run pip / npm install.")
     parser.add_argument("--bin-dir", default=None, help="Where to install the mc launcher.")
+    parser.add_argument("--yes", "-y", action="store_true", help="Non-interactive: auto-patch shell rc if needed.")
+    parser.add_argument("--no-patch-path", action="store_true", help="Never modify shell rc; print manual hint instead.")
     args = parser.parse_args()
 
     os.chdir(REPO_ROOT)
@@ -383,7 +623,7 @@ def main() -> int:
     setup_env_file()
     install_python_deps(args.skip_deps)
     build_ui(args.skip_ui)
-    install_mc_launcher(args.bin_dir)
+    install_mc_launcher(args.bin_dir, auto_yes=args.yes, no_patch_path=args.no_patch_path)
     warm_rates_cache()
     print_finale()
     return 0
